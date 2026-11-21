@@ -13,8 +13,10 @@ import { LetterSheet } from "./letter-sheet";
 import { usePrintNames } from "./use-print-names";
 import { usePrintSettings } from "./print-settings";
 import { ageOn, formatDate, formatDateTime, SEX_LABELS } from "../lib/format";
-import { letterChecks, parseLetter, readPurpose, writePurpose } from "../lib/letter";
+import { documentHref, letterChecks, parseLetter, readPurpose, writePurpose } from "../lib/letter";
 import { DEFAULT_HONORIFIC, HONORIFIC_OPTIONS } from "../lib/paper";
+import { DateInput } from "./date-input";
+import { RequiredMark } from "./field-label";
 
 export { DocumentPrint } from "./document-print";
 
@@ -30,7 +32,8 @@ const PURPOSE_PHRASES = [
 const STATUS_LABELS = { draft: "下書き", finalized: "確定", discarded: "破棄済み" };
 
 // 文書の編集。左に入力、右に印刷と同じ紙面のプレビュー。下書きは自動保存し、医師が確定すると変更できない（修正は複製して行う）。
-export function DocumentEditor({ documentId }) {
+// returnTo: 開いた画面（カルテなど）。「戻る」「破棄」はそこへ戻す。なければ患者ページ。
+export function DocumentEditor({ documentId, returnTo = "" }) {
   const api = useEyeApi();
   const router = useRouter();
   const printNames = usePrintNames();
@@ -238,7 +241,7 @@ export function DocumentEditor({ documentId }) {
 
   async function openPrint() {
     if (editable && !(await flush())) return;
-    router.push(`/documents/${documentId}/print`);
+    router.push(`/documents/${documentId}/print${returnTo ? `?from=${encodeURIComponent(returnTo)}` : ""}`);
   }
 
   async function finalize() {
@@ -261,7 +264,7 @@ export function DocumentEditor({ documentId }) {
     try {
       await api(`/v1/eye/documents/${documentId}/discard`, { method: "POST", body: { expectedRevision: revisionRef.current } });
       dirtyRef.current = false;
-      router.push(`/patients/${document.patientId}`);
+      router.push(returnTo || `/patients/${document.patientId}`);
     } catch (nextError) {
       setDialog("");
       setError(nextError.message);
@@ -271,7 +274,7 @@ export function DocumentEditor({ documentId }) {
   async function duplicate() {
     try {
       const payload = await api(`/v1/eye/documents/${documentId}/duplicate`, { method: "POST", body: {} });
-      router.push(`/documents/${payload.document.documentId}`);
+      router.push(documentHref(payload.document.documentId, returnTo));
     } catch (nextError) {
       setError(nextError.message);
     }
@@ -308,6 +311,8 @@ export function DocumentEditor({ documentId }) {
   if (!document || !form) return <main className="eye-page"><p className="loading">読み込み中…</p></main>;
 
   const patient = document.patientSnapshot || {};
+  const backHref = returnTo || `/patients/${document.patientId}`;
+  const backToChart = returnTo.startsWith("/encounters/");
   const age = ageOn(patient.birthDate, document.issueDate || undefined);
   const blockers = checks.filter((item) => item.level === "blocker");
   const warnings = [...checks.filter((item) => item.level === "warning"), ...(source?.level === "warning" ? [source] : [])];
@@ -332,7 +337,7 @@ export function DocumentEditor({ documentId }) {
     <main className={`eye-page doc-page${editable ? " is-editing" : " is-reading"}`}>
       <header className="doc-head">
         <div className="doc-head-main">
-          <Link className="back-link" href={`/patients/${document.patientId}`}>← {patient.displayName}</Link>
+          <Link className="back-link" href={backHref}>← {backToChart ? `カルテ（${patient.displayName}）` : patient.displayName}</Link>
           <h1>
             {form.title} <span className={`tag ${document.status === "finalized" ? "tag-ok" : document.status === "discarded" ? "tag-warn" : "tag-draft"}`}>{STATUS_LABELS[document.status] || document.status}</span>
           </h1>
@@ -369,7 +374,7 @@ export function DocumentEditor({ documentId }) {
         <p className="alert alert-ok doc-done" role="status">
           確定しました。この文書は患者の文書の一覧（カルテの文書タブ・患者ページ）に並びます。
           <button className="btn btn-primary btn-sm" onClick={openPrint} type="button">印刷する</button>
-          <Link className="btn btn-ghost btn-sm" href={`/patients/${document.patientId}`}>文書の一覧へ</Link>
+          <Link className="btn btn-ghost btn-sm" href={backHref}>{backToChart ? "カルテへ戻る" : "文書の一覧へ"}</Link>
         </p>
       ) : null}
 
@@ -431,7 +436,7 @@ export function DocumentEditor({ documentId }) {
             {isReferral ? (
               <section className="doc-card" aria-labelledby="doc-purpose-heading">
                 <div className="doc-card-head">
-                  <h2 id="doc-purpose-heading">紹介目的 <em className="doc-required">必須</em></h2>
+                  <h2 id="doc-purpose-heading">紹介目的<RequiredMark /></h2>
                   {purpose ? (
                     <span aria-label="緊急度" className="doc-seg" role="group">
                       <button aria-pressed={!purpose.urgent} className="btn btn-chip" onClick={() => setPurpose(purposeValue, false)} type="button">通常</button>
@@ -506,7 +511,7 @@ export function DocumentEditor({ documentId }) {
               <summary>文書の設定（表題・発行日）</summary>
               <div className="doc-settings-grid">
                 <label className="field"><span>表題</span><input className="input" onChange={(event) => change({ title: event.target.value })} value={form.title} /></label>
-                <label className="field"><span>発行日</span><input className="input" onChange={(event) => change({ issueDate: event.target.value })} type="date" value={form.issueDate} /></label>
+                <label className="field"><span>発行日</span><DateInput className="input" onChange={(event) => change({ issueDate: event.target.value })} value={form.issueDate} /></label>
               </div>
             </details>
           </div>

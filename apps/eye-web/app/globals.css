@@ -422,6 +422,55 @@ fieldset:disabled .input {
   width: auto;
 }
 
+/* 日付の欄（components/date-input.js）: 文字の欄 + カレンダーのボタン。表示は 2026/11/21 */
+.date-input {
+  align-items: center;
+  display: inline-flex;
+  max-width: 100%;
+  position: relative;
+}
+
+.date-input .date-input-text {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  padding-right: 32px;
+  width: 100%;
+}
+
+.date-input .input-date.date-input-text,
+.date-input .date-input-text.input-date {
+  width: 12ch;
+}
+
+.date-input-button {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-soft);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  margin-left: -30px;
+  width: 28px;
+  z-index: 1;
+}
+
+.date-input-button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.date-input-picker {
+  bottom: 0;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  width: 1px;
+}
+
 .input::placeholder {
   color: var(--placeholder);
   font-weight: 400;
@@ -460,11 +509,32 @@ fieldset:disabled .input::placeholder {
   font-weight: 700;
 }
 
-.field em {
+/* 必須・任意の印（components/field-label.js）。全画面でこの 1 つだけを使う */
+.field-mark {
+  background: var(--red-soft);
+  border: 1px solid var(--red-line);
+  border-radius: 4px;
   color: var(--red);
+  display: inline-block;
   font-size: var(--fs-xs);
   font-style: normal;
-  margin-left: 4px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin-left: 6px;
+  padding: 0 4px;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.field-mark::after {
+  content: attr(data-mark);
+}
+
+.field-mark.is-optional {
+  background: none;
+  border-color: var(--line-strong);
+  color: var(--text-soft);
+  font-weight: 400;
 }
 
 .field-row {

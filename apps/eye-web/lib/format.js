@@ -1,4 +1,4 @@
-import { APPOINTMENT_STATUS_LABELS as CONTRACT_APPOINTMENT_STATUS_LABELS, formatBirthDateJp } from "@halunasu/eye-contracts";
+import { APPOINTMENT_STATUS_LABELS as CONTRACT_APPOINTMENT_STATUS_LABELS, formatBirthDateJp, formatEraDate } from "@halunasu/eye-contracts";
 import { displayDrugName } from "./drug-name.js";
 
 export const EYE_LABELS = { od: "右眼", os: "左眼", ou: "両眼" };
@@ -32,6 +32,34 @@ export function formatDate(iso) {
   if (!iso) return "";
   const [year, month, day] = iso.slice(0, 10).split("-");
   return `${year}/${month}/${day}`;
+}
+
+// 画面の日付は formatDate（2026/11/21）にそろえる。紙（紹介状など）は和暦の formatEraDate（令和8年11月21日）。
+export { formatEraDate };
+
+// 幅の狭いところ（サムネイル・グラフの目盛り）: 今年は「11/21」、それ以外は「2025/11/21」（年を2桁にしない）。
+export function formatDateCompact(iso, today = todayIso()) {
+  if (!iso) return "";
+  return iso.slice(0, 4) === today.slice(0, 4) ? formatDate(iso).slice(5) : formatDate(iso);
+}
+
+// 日付の欄の入力を読む。2026/11/21・2026-11-21・2026.11.21・20261121・2026年11月21日、年を省いた 11/21・1121（今年）。
+// 戻り値は YYYY-MM-DD。読めなければ ""。数字は全角でもよい。
+export function parseDateInput(value, today = todayIso()) {
+  const text = String(value ?? "").normalize("NFKC").trim().replace(/\s+/gu, "");
+  if (!text) return "";
+  let match = /^(\d{4})(\d{2})(\d{2})$/u.exec(text) || /^(\d{4})[/.\-年](\d{1,2})[/.\-月](\d{1,2})日?$/u.exec(text);
+  let parts = match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  if (!parts) {
+    match = /^(\d{2})(\d{2})$/u.exec(text) || /^(\d{1,2})[/.\-月](\d{1,2})日?$/u.exec(text);
+    if (match) parts = [Number(today.slice(0, 4)), Number(match[1]), Number(match[2])];
+  }
+  if (!parts) return "";
+  const [year, month, day] = parts;
+  if (year < 1868 || year > 2200 || month < 1 || month > 12 || day < 1) return "";
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCMonth() !== month - 1) return "";
+  return date.toISOString().slice(0, 10);
 }
 
 export function formatDateTime(iso) {

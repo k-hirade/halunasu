@@ -458,7 +458,7 @@ async function runDoctorFlow(browser) {
   // 設定（デジカルの施設管理と同じ形）: 最初は医療機関情報。［編集］のダイアログで入れた値が紙に載る
   await page.goto(`${baseUrl}/settings`);
   await page.getByRole("heading", { name: "医療機関情報" }).waitFor();
-  assert.deepEqual(await page.locator(".settings-nav-item").allInnerTexts().then((items) => items.map((text) => text.replace(/\d+$/u, "").trim())), ["医療機関情報", "利用者管理", "診療時間・予約枠", "カルテの承認", "受付ラベル・患者マーク", "セット", "定型文", "記載の型", "よく使う薬剤", "検査会社・院内検査項目", "基準値（バイタル・検査）", "文書雛形", "帳票設定", "その他設定", "操作記録", "経営データ集計", "データ出力"]);
+  assert.deepEqual(await page.locator(".settings-nav-item").allInnerTexts().then((items) => items.map((text) => text.replace(/\d+$/u, "").trim())), ["医療機関情報", "利用者管理", "診療時間・予約枠", "カルテの承認", "受付ラベル・患者マーク", "セット", "定型文", "記載の型", "よく使う薬剤", "検査会社・院内検査項目", "検査の組み合わせ", "基準値（バイタル・検査）", "文書雛形", "帳票設定", "その他設定", "操作記録", "経営データ集計", "データ出力"]);
   await page.getByRole("button", { name: "✎ 編集" }).click();
   const facilityDialog = page.getByRole("dialog", { name: "医療機関情報の編集" });
   await facilityDialog.getByLabel("医療機関名").fill("スモーク眼科クリニック");
@@ -604,6 +604,15 @@ async function runDoctorFlow(browser) {
     await page.getByRole("button", { name: "＋取込" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("ファイル", { exact: true }).setInputFiles(path);
+    if (fields.checkEye) {
+      // 眼の画像は眼を選ぶまで取り込めない（最初から「両眼」にしない）。文書の種類は「指定なし」のまま取り込める（#108）
+      assert.equal(await dialog.getByLabel("ファイルの眼").inputValue(), "");
+      assert.equal(await dialog.getByRole("button", { name: "取り込む", exact: true }).isDisabled(), true);
+      await dialog.getByText("眼（右眼・左眼・両眼）を選んでから取り込みます").waitFor();
+      await dialog.getByLabel("ファイルの種類").selectOption("referral_in");
+      assert.equal(await dialog.getByLabel("ファイルの眼").inputValue(), "");
+      assert.equal(await dialog.getByRole("button", { name: "取り込む", exact: true }).isDisabled(), false);
+    }
     await dialog.getByLabel("ファイルの種類").selectOption(fields.kind);
     if (fields.eye !== undefined) await dialog.getByLabel("ファイルの眼").selectOption(fields.eye);
     if (fields.takenOn) await dialog.getByLabel("検査日").fill(fields.takenOn);
@@ -611,7 +620,7 @@ async function runDoctorFlow(browser) {
     await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
   }
-  await uploadFile(pngPath, { kind: "oct", title: "OCT 黄斑" });
+  await uploadFile(pngPath, { kind: "oct", eye: "ou", title: "OCT 黄斑", checkEye: true });
   await page.getByRole("button", { name: "OCT 黄斑" }).click();
   await page.locator(".dialog-viewer img.file-preview").waitFor();
   await page.getByRole("button", { name: "閉じる" }).click();
@@ -839,7 +848,28 @@ async function runDoctorFlow(browser) {
   // 医療機関情報の入力が差出人に入る
   await page.locator(".doc-preview-pane .ls-from").filter({ hasText: "スモーク眼科クリニック" }).filter({ hasText: "FAX 03-1234-5679" }).waitFor();
   const documentUrl = page.url();
-  assert.match(await page.locator("textarea.document-body").inputValue(), /アレルギー・副作用歴】\nペニシリン系（発疹）/u);
+  assert.match(documentUrl, /\?from=%2Fencounters%2F/u, "a document opened from the chart remembers the chart");
+  // 様式11の順（備考にアレルギー）。紙の日付は和暦だけ（#99）。差出人の医師は下書きでも出る
+  const referralBody = await page.locator("textarea.document-body").inputValue();
+  assert.deepEqual([...referralBody.matchAll(/^【([^】]+)】/gmu)].map((match) => match[1]), ["傷病名", "紹介目的", "既往歴及び家族歴", "症状経過及び検査結果", "治療経過", "現在の処方", "備考"]);
+  assert.match(referralBody, /【備考】\nアレルギー・副作用歴: ペニシリン系（発疹）/u);
+  const sheetText = await page.locator(".doc-preview-pane .letter-sheet").innerText();
+  assert.match(sheetText, /令和\d+年\d+月\d+日/u);
+  assert.doesNotMatch(sheetText, /\d{4}-\d{2}-\d{2}|\d{4}\/\d{2}\/\d{2}/u, "one date style on the letter");
+  assert.notEqual((await page.locator(".doc-preview-pane .ls-sign-name").innerText()).trim(), "", "the sender doctor shows on a draft");
+  // 「← カルテ」で元のカルテへ戻る。もう一度「紹介状を作成」を押すと、新しく作らず「続きから」を先に出す（#85）
+  await page.getByRole("link", { name: /^← カルテ/u }).click();
+  await page.waitForURL(/\/encounters\//u);
+  await page.getByRole("tab", { name: "ファイル" }).click();
+  await page.locator(".cl-files-list").getByText("診療情報提供書").first().waitFor();
+  await page.locator(".cl-files-tools .cl-menu > summary").filter({ hasText: "文書作成" }).click();
+  await page.getByRole("button", { name: "紹介状を作成" }).click();
+  const continueDialog = page.getByRole("dialog", { name: "紹介状を作成" });
+  await continueDialog.getByRole("heading", { name: "続きから（下書き）" }).waitFor();
+  assert.equal(await continueDialog.getByRole("button", { name: /^診療情報提供書/u }).count(), 1);
+  await continueDialog.getByRole("button", { name: /^診療情報提供書/u }).click();
+  await page.waitForURL(documentUrl);
+  await page.getByRole("heading", { name: /診療情報提供書/ }).waitFor();
   // 紹介目的が空の紹介状は確定できない
   await page.locator(".doc-checks").getByText("紹介目的が空です。").waitFor();
   await page.getByRole("button", { name: "確定する" }).click();
@@ -853,7 +883,7 @@ async function runDoctorFlow(browser) {
   await page.locator(".doc-preview-pane .ls-to-inst").filter({ hasText: "県立中央病院 御中" }).waitFor();
   assert.equal(await page.locator(".doc-preview-pane .ls-to-doctor").count(), 0, "no doctor line when addressed to the institution");
   await page.getByRole("button", { name: "印刷プレビュー" }).click();
-  await page.waitForURL(/\/documents\/[^/]+\/print$/u);
+  await page.waitForURL(/\/documents\/[^/]+\/print(\?|$)/u);
   await page.locator(".sheet").getByText("県立中央病院").waitFor();
   await page.locator(".sheet .ls-to-inst").filter({ hasText: "県立中央病院 御中" }).waitFor();
   assert.equal(await page.locator(".sheet .print-watermark").count(), 1);
@@ -888,7 +918,8 @@ async function runDoctorFlow(browser) {
   await page.locator('summary[aria-label="文書のその他の操作"]').click();
   await page.getByRole("button", { name: "下書きを破棄" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "破棄する" }).click();
-  await page.waitForURL(/\/patients\//u);
+  // 破棄したら、文書を開いた元のカルテへ戻る（患者ページではない）
+  await page.waitForURL(/\/encounters\//u);
 
   assert.deepEqual(pageErrors, []);
   await context.close();
@@ -2490,7 +2521,12 @@ async function assertChartMainRep2(page) {
   await printMenu.getByRole("link", { name: "カルテ（2 号紙）" }).waitFor();
   await printMenu.getByRole("button", { name: "紹介状・診断書などの文書…" }).waitFor();
   assert.equal(await printMenu.getByRole("button", { name: "会計連絡票（確定後）" }).isDisabled(), true);
-  await page.locator(".actionbar-print > summary").click();
+  // 「紹介状・診断書などの文書…」は左の欄を切り替えるのではなく、文書の選択を直接開く（#85）
+  await printMenu.getByRole("button", { name: "紹介状・診断書などの文書…" }).click();
+  const documentPicker = page.getByRole("dialog", { name: "文書を作成" });
+  await documentPicker.getByRole("button", { name: "紹介状を新しく作成" }).waitFor();
+  await documentPicker.getByRole("button", { name: "閉じる" }).click();
+  await documentPicker.waitFor({ state: "detached" });
   // 警告一覧: 行ごとに「今回は確認しない」にでき、元に戻せる
   await bar.getByRole("button", { name: /次へ/u }).click();
   const warnings = page.getByRole("dialog", { name: /警告一覧/u });

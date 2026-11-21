@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { formatDate } from "../lib/format";
+import { formatDate, formatDateCompact } from "../lib/format";
 import { LABEL_CHAR_WIDTH, placeLabels } from "../lib/label-layout.mjs";
 import { edgeMarkPath, iopAxis, thinLabels, vaAxis, vaPoint } from "../lib/trend-scale.mjs";
 import { IOP_METHOD_LABELS, VA_CORRECTION_TYPE_LABELS } from "../lib/format";
@@ -176,7 +176,7 @@ function SeriesChart({ kind, title, unit = "", points, series, shown, toggle, pl
               </g>
             );
           }) : null}
-          {labels.map((item) => <text className="axis" key={item.key} textAnchor="middle" x={item.x} y={height - 4}>{formatDate(item.iso).slice(2)}</text>)}
+          {labels.map((item) => <text className="axis" key={item.key} textAnchor="middle" x={item.x} y={height - 4}>{formatDateCompact(item.iso)}</text>)}
         </svg>
       </div>
     </section>

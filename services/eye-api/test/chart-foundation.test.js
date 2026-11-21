@@ -111,6 +111,34 @@ test("searches masters by prefix first, then by substring, with eye items first"
   assert.equal(index.search({ type: "drug", q: "ら", limit: 2 }).length, 2);
 });
 
+test("puts the clinic's often-used master items first", () => {
+  const index = createMasterIndex({
+    drug: [
+      { code: "1", name: "点眼用ラタノ（架空）", kana: "テンガンヨウラタノ", eye: true },
+      { code: "3", name: "ラタノ点眼（架空）", kana: "ラタノテンガン", eye: true },
+      { code: "4", name: "キサラタン点眼液", kana: "キサラタンテンガンエキ", generic: "ラタノプロスト点眼液", eye: true }
+    ]
+  });
+  const results = index.search({ type: "drug", q: "らたの", usage: new Map([["1", 5], ["3", 2]]) });
+  assert.deepEqual(results.map((item) => [item.code, item.usedCount || 0]), [["1", 5], ["3", 2], ["4", 0]]);
+});
+
+test("master search ranks by the clinic's learning-list counts", async () => {
+  const stores = createStores();
+  const masterIndex = createMasterIndex(fixtureMasters());
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const patient = await createPatient(stores, doctor);
+  const search = async () => (await request(stores, "GET", `/v1/eye/masters/search?type=drug&q=${encodeURIComponent("てんがん")}`, undefined, doctor, { masterIndex })).body.results;
+  const before = await search();
+  assert.ok(before.length >= 2);
+  const picked = before.at(-1);
+  const draft = await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-11-09", visitType: "initial", content: { prescriptions: [{ kind: "eye_drop", name: picked.name, drugCode: picked.code, eye: "ou", timesPerDay: 2 }] } }, doctor);
+  assert.equal((await request(stores, "POST", `/v1/eye/encounters/${draft.body.encounter.encounterId}/finalize`, { expectedRevision: 1 }, doctor)).statusCode, 200);
+  const after = await search();
+  assert.equal(after[0].code, picked.code, "the drug used in a finalized chart comes first");
+  assert.equal(after[0].usedCount, 1);
+});
+
 test("serves the master search API with authentication and validation", async () => {
   const stores = createStores();
   const masterIndex = createMasterIndex(fixtureMasters());

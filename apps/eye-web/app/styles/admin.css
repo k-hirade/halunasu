@@ -212,6 +212,13 @@
   gap: 12px;
 }
 
+/* 検査の組み合わせ: 検査・処置のチェックを段組みで並べる */
+.admin-code-grid {
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+
 .admin-textarea {
   font-family: inherit;
   line-height: 1.6;
@@ -250,17 +257,6 @@
   color: var(--text-soft);
   font-size: var(--fs-sm);
   font-weight: 700;
-}
-
-.admin-required {
-  background: var(--red-soft);
-  border: 1px solid var(--red-line);
-  border-radius: 4px;
-  color: var(--red);
-  font-size: var(--fs-xs);
-  font-style: normal;
-  margin-left: 6px;
-  padding: 0 4px;
 }
 
 .admin-static {

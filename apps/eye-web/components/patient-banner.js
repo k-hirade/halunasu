@@ -7,7 +7,8 @@ import { isSuspectedDiagnosis } from "@halunasu/eye-contracts";
 import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { PatientPhoto } from "./patient-photo";
-import { diagnosisText, EYE_LABELS, formatDate, patientLine } from "../lib/format";
+import { diagnosisText, EYE_LABELS, formatDate, patientLine, todayIso } from "../lib/format";
+import { DateInput } from "./date-input";
 
 const ALLERGY_CATEGORY_LABELS = { drug: "薬剤", food: "食物", contrast: "造影剤", latex: "ラテックス", other: "その他" };
 const SEVERITY_LABELS = { unknown: "程度不明", mild: "軽度", moderate: "中等度", severe: "重篤" };

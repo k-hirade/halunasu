@@ -116,6 +116,25 @@ test("document templates fill patient and chart values into a draft and keep fin
   assert.equal(fillTemplate("{{ 患者氏名 }}/{{x}}", { 患者氏名: "A" }), "A/{{x}}");
 });
 
+test("exam-request and next-visit presets are clinic settings; empty means the built-in presets", async () => {
+  const stores = createStores();
+  const director = await signedHeaders(stores.platformStore, "director");
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const before = await request(stores, "GET", "/v1/eye/bootstrap", undefined, doctor);
+  assert.deepEqual(before.body.clinicConfig.presets, { examRequest: [], nextVisit: [] }, "nothing is copied until the clinic saves its own");
+  const path = "/v1/eye/clinic-config/presets";
+  assert.equal((await request(stores, "PUT", path, { value: { examRequest: [{ label: "x", codes: ["va"] }] } }, doctor)).statusCode, 403);
+  assert.equal((await request(stores, "PUT", path, { value: { examRequest: [{ label: "", codes: ["va"] }] } }, director)).statusCode, 400);
+  assert.equal((await request(stores, "PUT", path, { value: { examRequest: [{ label: "x", codes: ["va;drop"] }] } }, director)).statusCode, 400);
+  const saved = await request(stores, "PUT", path, { value: { examRequest: [{ label: "視・圧・眼底", codes: ["va", "iop", "fundus_dilated", "va"] }], nextVisit: [{ presetId: "va_iop", label: "視力と眼圧", codes: ["va", "iop"], active: false }] } }, director);
+  assert.equal(saved.statusCode, 200);
+  assert.deepEqual(saved.body.value.examRequest[0].codes, ["va", "iop", "fundus_dilated"]);
+  assert.match(saved.body.value.examRequest[0].presetId, /^epst_/u);
+  assert.equal(saved.body.value.nextVisit[0].active, false);
+  const after = await request(stores, "GET", "/v1/eye/bootstrap", undefined, doctor);
+  assert.equal(after.body.clinicConfig.presets.examRequest[0].label, "視・圧・眼底");
+});
+
 test("visit report counts arrivals per day and month for administrators and records the export", async () => {
   const stores = createStores();
   const director = await signedHeaders(stores.platformStore, "director");

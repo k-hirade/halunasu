@@ -715,7 +715,8 @@
 }
 
 .ls-grid .ls-col-head {
-  width: 30mm;
+  /* 様式11の見出し（既往歴及び家族歴・症状経過及び検査結果）が 1 行に収まる幅 */
+  width: 40mm;
 }
 
 .ls-grid th,
@@ -760,6 +761,11 @@
   color: var(--red);
   font-size: 9pt;
   padding: 0 6px;
+}
+
+.ls-blank-note {
+  color: var(--paper-muted);
+  font-size: 9pt;
 }
 
 .ls-grid tr.is-empty th {

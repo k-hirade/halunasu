@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   eraYearLabel,
   formatBirthDateJp,
+  formatEraDate,
   normalizeKanaName,
   parseBirthDateQuery,
   patientSearchVariants,
@@ -65,4 +66,13 @@ test("formats birth dates in the Japanese era", () => {
   assert.equal(formatBirthDateJp(""), "");
   assert.equal(eraYearLabel("2019-05-01"), "令和元年");
   assert.equal(eraYearLabel("1950-03-04"), "昭和25年");
+});
+
+test("formats a date in the Japanese era for letters", () => {
+  assert.equal(formatEraDate("2026-11-21"), "令和8年11月21日");
+  assert.equal(formatEraDate("2019-05-01"), "令和元年5月1日");
+  assert.equal(formatEraDate("1950-01-02"), "昭和25年1月2日");
+  assert.equal(formatEraDate("2026-08-04T09:00:00Z"), "令和8年8月4日");
+  assert.equal(formatEraDate("1860-01-01"), "");
+  assert.equal(formatEraDate(""), "");
 });

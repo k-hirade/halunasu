@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useEyeApi } from "./eye-api";
 import { formatDate, todayIso } from "../lib/format";
 import { AUDIT_CATEGORY_LABELS, AUDIT_EVENT_LABELS, auditRangeFor, auditTargetLabel } from "../lib/settings";
+import { DateInput } from "./date-input";
 
 const PAGE_SIZE = 100;
 const RANGE_OPTIONS = [["day", "日付で見る"], ["today", "今日"], ["week", "7日間"], ["month", "30日間"], ["custom", "期間を指定"]];
@@ -123,15 +124,15 @@ export function AuditLogSection({ masters, defaultPreset = "week" }) {
         {rangePreset === "day" ? (
           <span className="audit-day-stepper">
             <button aria-label="前の日" className="btn btn-ghost btn-sm" onClick={() => setDay(shiftDate(day, -1))} type="button">‹</button>
-            <input aria-label="記録の日付" className="input input-date" max={today} onChange={(event) => { if (event.target.value) setDay(event.target.value); }} type="date" value={day} />
+            <DateInput aria-label="記録の日付" className="input input-date" max={today} onChange={(event) => { if (event.target.value) setDay(event.target.value); }} value={day} />
             <button aria-label="次の日" className="btn btn-ghost btn-sm" disabled={day >= today} onClick={() => setDay(shiftDate(day, 1))} type="button">›</button>
           </span>
         ) : null}
         {rangePreset === "custom" ? (
           <span className="audit-range-inputs">
-            <input aria-label="開始日" className="input input-date" max={today} onChange={(event) => setCustom({ ...custom, from: event.target.value })} type="date" value={custom.from} />
+            <DateInput aria-label="開始日" className="input input-date" max={today} onChange={(event) => setCustom({ ...custom, from: event.target.value })} value={custom.from} />
             <span aria-hidden="true">〜</span>
-            <input aria-label="終了日" className="input input-date" max={today} onChange={(event) => setCustom({ ...custom, to: event.target.value })} type="date" value={custom.to} />
+            <DateInput aria-label="終了日" className="input input-date" max={today} onChange={(event) => setCustom({ ...custom, to: event.target.value })} value={custom.to} />
           </span>
         ) : null}
         <label className="audit-filter-field">

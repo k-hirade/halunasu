@@ -42,6 +42,9 @@ import { ensureEncounterFor, requestWaitingRefresh } from "../lib/consult-flow";
 import { displayDrugName } from "../lib/drug-name";
 import { ApprovalBar, ApprovalTag } from "./chart-approval";
 import { useBillingHandoff } from "./use-billing-handoff";
+import { DateInput } from "./date-input";
+import { DocumentPickerDialog } from "./document-picker";
+import { clinicPresets } from "../lib/presets";
 
 const SIDES = ["od", "os"];
 // 次へ（→）で選ぶ受付の状態。再計待は表示用の派生、取消はカルテのある受付にはできないので出さない。
@@ -606,6 +609,8 @@ export function EncounterEditor({ encounterId }) {
       }
     }
     const added = `セット「${orderSet.name}」を追加しました。${dxNote}`;
+    // 使った回数を残す（よく使うセットを上に出す。失敗してもカルテには関係しない）
+    if (orderSet.setId) api(`/v1/eye/order-sets/${orderSet.setId}/used`, { method: "POST", body: {} }).catch(() => {});
     if (notifyAllergies(addedRx.map((row) => row.name), added)) return true;
     setNotice(added);
     return false;
@@ -625,6 +630,7 @@ export function EncounterEditor({ encounterId }) {
       update(path, append(getIn(content, path) || ""));
     }
     setNotice(`定型文「${phrase.label || phrase.text.slice(0, 12)}」を挿入しました。`);
+    if (phrase.phraseId) api(`/v1/eye/phrases/${phrase.phraseId}/used`, { method: "POST", body: {} }).catch(() => {});
   }
 
   function insertText(text) {
@@ -986,6 +992,7 @@ export function EncounterEditor({ encounterId }) {
               encounterDate={meta.encounterDate}
               encounterId={encounterId}
               nextDays={nextDays}
+              planPresets={clinicPresets(bootstrap.clinicConfig?.presets, "nextVisit")}
               invalid={errorField}
               justAdded={justAdded}
               onClearAll={() => setDialog("clear-acts")}
@@ -1080,7 +1087,7 @@ export function EncounterEditor({ encounterId }) {
                   <button className="btn btn-ghost" disabled title="処置・行為の眼鏡・CL 欄で「発行する」にすると印刷できます" type="button">眼鏡処方箋・CL 指示書（未発行）</button>
                 )}
                 {context?.canWriteDocuments ? (
-                  <button className="btn btn-ghost" onClick={(event) => { closeMenu(event); openLeft("files"); }} type="button">紹介状・診断書などの文書…</button>
+                  <button className="btn btn-ghost" onClick={(event) => { closeMenu(event); setDialog("documents"); }} type="button">紹介状・診断書などの文書…</button>
                 ) : null}
                 {context?.canReceive ? (
                   finalizedView ? <Link className="btn btn-ghost" href={`/billing?date=${meta.encounterDate}`} onClick={closeMenu}>会計連絡票（会計連携で印刷）</Link>
@@ -1129,6 +1136,8 @@ export function EncounterEditor({ encounterId }) {
           <div className="dialog-actions"><button autoFocus className="btn btn-primary" onClick={() => setDialog(null)} type="button">閉じる</button></div>
         </Modal>
       ) : null}
+      {/* 印刷メニューの文書: 文書の選択を直接開く（下書きがあれば「続きから」が先頭）。文書を閉じるとこのカルテへ戻る */}
+      {dialog === "documents" ? <DocumentPickerDialog encounterId={finalizedView ? encounterId : ""} onClose={() => setDialog(null)} patientId={encounter.patientId} /> : null}
       {dialog === "shortcuts" ? <ShortcutHelpDialog categories={ORDER_CATEGORIES} leftTabs={LEFT_TABS} onClose={() => setDialog(null)} /> : null}
       {dialog === "set-create" ? (
         <SetCreateDialog
@@ -1139,7 +1148,7 @@ export function EncounterEditor({ encounterId }) {
           onCreated={async (orderSet, folders) => {
             setDialog(null);
             try {
-              const payload = await api("/v1/eye/order-sets");
+              const payload = await api("/v1/eye/order-sets?sort=usage");
               setSets({ orderSets: payload.orderSets, setFolders: payload.setFolders });
             } catch {
               setSets({ orderSets: [orderSet, ...orderSets.filter((item) => item.setId !== orderSet.setId)], setFolders: folders });
@@ -1272,6 +1281,7 @@ export function EncounterEditor({ encounterId }) {
           onSubmit={submitExamRequest}
           plannedCodes={new Set((content.orders || []).filter((row) => row.kind !== "comment" && row.status === "planned").map((row) => row.code).filter(Boolean))}
           previous={previous ? { date: previous.encounterDate, orders: previous.content?.orders || [] } : null}
+          presets={clinicPresets(bootstrap.clinicConfig?.presets, "examRequest")}
           statusLabel={APPOINTMENT_STATUS_LABELS[EXAM_REQUEST_STATUS]}
         />
       ) : null}
@@ -1325,7 +1335,7 @@ function VisitMetaDialog({ meta, updateMeta, onClose }) {
       <h2 id="visit-heading">カルテ更新</h2>
       <label className="field">
         <span>診療日</span>
-        <input className="input input-date" onChange={(event) => updateMeta({ encounterDate: event.target.value })} type="date" value={meta.encounterDate} />
+        <DateInput className="input input-date" onChange={(event) => updateMeta({ encounterDate: event.target.value })} value={meta.encounterDate} />
       </label>
       <label className="field">
         <span>区分</span>

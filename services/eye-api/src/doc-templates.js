@@ -8,6 +8,7 @@ import {
   documentVaLine,
   prescriptionLabel
 } from "../../../packages/eye-core/src/index.js";
+import { formatEraDate } from "../../../packages/eye-contracts/src/index.js";
 
 // 文書雛形の差し込み。雛形の本文の {{患者氏名}} などを、文書の患者・差し込み元のカルテ・患者プロファイルの値に置き換える。
 // 知らない差し込み名はそのまま残す（入力の欄として見える）。値が無いときは空にする。
@@ -15,7 +16,7 @@ import {
 export const TEMPLATE_PLACEHOLDERS = Object.freeze([
   ["患者氏名", "患者の氏名"],
   ["フリガナ", "患者のフリガナ"],
-  ["生年月日", "生年月日（YYYY年M月D日）"],
+  ["生年月日", "生年月日（和暦 昭和25年1月2日）"],
   ["年齢", "発行日の年齢"],
   ["性別", "男・女"],
   ["傷病名", "病名（治癒を除く・1行ずつ）"],
@@ -27,8 +28,8 @@ export const TEMPLATE_PLACEHOLDERS = Object.freeze([
   ["方針", "カルテの方針（Plan）"],
   ["アレルギー", "アレルギー・副作用歴"],
   ["既往歴", "既往歴"],
-  ["受診日", "差し込み元のカルテの日付"],
-  ["発行日", "文書の発行日"],
+  ["受診日", "差し込み元のカルテの日付（和暦）"],
+  ["発行日", "文書の発行日（和暦）"],
   ["医療機関名", "差出人の医療機関名"],
   ["医師名", "差出人の医師名"]
 ]);
@@ -74,9 +75,10 @@ export function fillTemplate(body, values) {
   return String(body || "").replace(PLACEHOLDER, (match, name) => (Object.hasOwn(values, name) ? values[name] : match));
 }
 
+// 紙の日付は和暦にそろえる（紹介状の発行日・生年月日と同じ）。明治より前は西暦。
 function japaneseDate(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})/u.exec(String(value || ""));
-  return match ? `${match[1]}年${Number(match[2])}月${Number(match[3])}日` : "";
+  return match ? formatEraDate(match[0]) || `${match[1]}年${Number(match[2])}月${Number(match[3])}日` : "";
 }
 
 function ageText(birthDate, on) {

@@ -12,6 +12,7 @@ import { DEFAULT_DEPARTMENTS, doctorName, useDoctors } from "./use-doctors";
 import { ageOn, APPOINTMENT_PURPOSE_LABELS, APPOINTMENT_STATUS_LABELS, patientLine, SEX_LABELS, todayIso } from "../lib/format";
 import { birthWithEra } from "../lib/reception-table";
 import { outsideHoursNotice } from "../lib/booking-hours";
+import { RequiredMark } from "./field-label";
 import { isImeKey } from "../lib/modal";
 import { receptionPrintHref, registerInitialFromQuery } from "../lib/reception-extras";
 
@@ -209,7 +210,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
         </div>
       ) : (
         <div className="ap-row">
-          <label className="ap-label" htmlFor="ap-date">予約日</label>
+          <label className="ap-label" htmlFor="ap-date">予約日<RequiredMark /></label>
           <div className="ap-value ap-date">
             <input className="input" id="ap-date" onChange={(event) => setForm({ ...form, date: event.target.value })} required type="date" value={form.date} />
             <button aria-expanded={calendarOpen} className="btn btn-ghost btn-sm" onClick={() => setCalendarOpen(true)} type="button">予約状況</button>
@@ -217,7 +218,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
         </div>
       )}
       <div className="ap-row">
-        <span className="ap-label">患者</span>
+        <span className="ap-label">患者<RequiredMark /></span>
         <div className="ap-value">
           {patient ? (
             <div className="picked-patient">
@@ -295,7 +296,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
         </select>
       </div>
       <div className="ap-row">
-        <label className="ap-label" htmlFor="ap-time">予約時間</label>
+        <label className="ap-label" htmlFor="ap-time">予約時間<RequiredMark optional /></label>
         <div className="ap-value ap-time">
           {/* 刻みは施設管理の予約枠（未設定は 5 分）。診療時間外・休診日は注意だけ出す（登録はできる） */}
           <input className="input" id="ap-time" onChange={(event) => setForm({ ...form, time: event.target.value })} step={schedule.configured ? schedule.slotMinutes * 60 : 300} type="time" value={form.time} />

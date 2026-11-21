@@ -70,6 +70,13 @@ export function eraYearLabel(iso = "") {
   return `${era.name}${year === 1 ? "元" : year}年`;
 }
 
+// 和暦の年月日（令和8年11月21日 / 昭和25年1月2日）。紹介状などの紙の日付に使う。明治より前・不正な日付は ""。
+export function formatEraDate(iso = "") {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})/u.exec(String(iso ?? ""));
+  const year = parts ? eraYearLabel(parts[0]) : "";
+  return year ? `${year}${Number(parts[2])}月${Number(parts[3])}日` : "";
+}
+
 function eraOf(iso) {
   return ERAS.find((era) => iso >= era.from && iso <= era.to) || null;
 }

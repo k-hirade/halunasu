@@ -12,7 +12,7 @@ import {
   prescriptionLabel
 } from "@halunasu/eye-core";
 import { useEyeApi } from "./eye-api";
-import { formatDate, todayIso } from "../lib/format";
+import { formatDate, formatEraDate, todayIso } from "../lib/format";
 
 // 「カルテから挿入」。元にするカルテの日付を選び、項目を選んで本文のカーソル位置に入れる。
 // 既にある本文は書き換えない（追記だけ）。カルテが後で変わっても、入れた文は変わらない。
@@ -158,7 +158,7 @@ function buildGroups(detail, { abnormalOnly, phrases }) {
   })));
   const hasVa = ["od", "os"].some((side) => exam[side]?.vaUncorrected || exam[side]?.vaCorrected);
   const hasIop = ["od", "os"].some((side) => Number.isFinite(exam[side]?.iop));
-  add("exam", abnormalOnly ? "検査・所見（所見は異常のみ）" : "検査・所見（すべて）", `【検査所見】（${encounter.encounterDate}）`, [
+  add("exam", abnormalOnly ? "検査・所見（所見は異常のみ）" : "検査・所見（すべて）", `【検査所見】（${formatEraDate(encounter.encounterDate) || encounter.encounterDate}）`, [
     hasVa ? { id: "va", text: documentVaLine(exam), defaultOn: true } : null,
     hasIop ? { id: "iop", text: documentIopLine(exam), defaultOn: true } : null,
     ...documentFindingLines(content.findings, { abnormalOnly }).map((item) => ({ id: `f-${item.side}-${item.key}`, text: item.text, defaultOn: true }))

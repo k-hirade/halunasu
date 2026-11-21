@@ -382,6 +382,16 @@ const STATES = {
   "editor-profile": { path: editorPath, run: async (page) => { await page.getByRole("button", { name: "既往・内服を編集" }).first().click(); await page.getByRole("dialog").first().waitFor(); } },
   "editor-allergy": { path: editorPath, run: async (page) => { await page.getByRole("button", { name: "アレルギー・病名" }).first().click(); await page.waitForTimeout(400); } },
   "editor-print-menu": { path: editorPath, run: async (page) => { await page.locator(".actionbar-print > summary").click(); } },
+  // 印刷メニューの「紹介状・診断書などの文書…」は文書の選択を直接開く（下書きがあれば「続きから」が先頭）
+  "editor-print-documents": {
+    path: editorPath,
+    run: async (page) => {
+      await page.locator(".actionbar-print > summary").click();
+      await page.getByRole("button", { name: "紹介状・診断書などの文書…" }).click();
+      await page.getByRole("dialog", { name: "文書を作成" }).waitFor();
+      await page.waitForTimeout(300);
+    }
+  },
   "editor-more": { path: editorPath, run: async (page) => { await page.locator(".actionbar-more > summary").click(); } },
   "editor-booking": { path: editorPath, run: async (page) => { await page.getByRole("button", { name: "予約を取る" }).click(); await page.getByRole("dialog").first().waitFor(); } },
   "editor-bottom": { path: editorPath, run: async (page) => { await page.evaluate(() => { for (const el of document.querySelectorAll(".chart-center, .chart-columns, main, body, html")) el.scrollTop = el.scrollHeight; window.scrollTo(0, document.documentElement.scrollHeight); }); await page.waitForTimeout(300); } },
@@ -684,7 +694,7 @@ Object.assign(STATES, {
     path: editorPath,
     run: async (page, view) => {
       await leftTab("ファイル").run(page, view);
-      await page.locator(".cl-files-table, .cl-files .empty").first().waitFor();
+      await page.locator(".cl-files-list, .cl-files .empty").first().waitFor();
     }
   },
   "editor-tab-interview": leftTab("問診"),
@@ -703,6 +713,17 @@ Object.assign(STATES, {
   "editor-info-edit": leftDialog("患者情報", async (page) => {
     await page.getByRole("button", { name: "患者情報を編集" }).click();
   }),
+  // 文書作成 ▾ → 紹介状: 準備で作った紹介状の下書きがあるので、すぐには作らず「続きから」を出す
+  "editor-files-continue": {
+    path: editorPath,
+    run: async (page, view) => {
+      await leftTab("ファイル").run(page, view);
+      await page.locator(".cl-files-tools .cl-menu > summary").filter({ hasText: "文書作成" }).click();
+      await page.getByRole("button", { name: "紹介状を作成" }).click();
+      await page.getByRole("dialog", { name: "紹介状を作成" }).waitFor();
+      await page.waitForTimeout(300);
+    }
+  },
   "editor-files-menu": {
     path: editorPath,
     run: async (page, view) => {
@@ -720,7 +741,7 @@ Object.assign(STATES, {
     }
   }
 });
-for (const name of ["editor-tab-history", "editor-tab-interview", "editor-tab-allergy", "editor-tab-vitals", "editor-tab-summary", "editor-allergy-edit", "editor-regular-add", "editor-vitals-add", "editor-interview-add", "editor-summary-edit", "editor-info-edit", "editor-files-menu", "editor-dx-send"]) {
+for (const name of ["editor-tab-history", "editor-tab-interview", "editor-tab-allergy", "editor-tab-vitals", "editor-tab-summary", "editor-allergy-edit", "editor-regular-add", "editor-vitals-add", "editor-interview-add", "editor-summary-edit", "editor-info-edit", "editor-files-menu", "editor-files-continue", "editor-dx-send"]) {
   const original = STATES[name].run;
   STATES[name].run = async (page, view) => {
     if (view.width >= 768 && view.height <= 500) await page.locator(".encounter-actions").getByRole("button", { name: "患者の情報", exact: true }).click();

@@ -7,6 +7,7 @@ import { SectionHead, SettingsDialog } from "./settings-master";
 import { formatDateTime } from "../lib/format";
 import { facilityBaseValue } from "../lib/settings";
 import { facilityDisplayValue, FACILITY_EDIT_FIELDS as FACILITY_FIELDS } from "../lib/admin";
+import { RequiredMark } from "./field-label";
 
 // 古い API（追加の欄を返さない）では、追加の欄を出さない
 const ADDED_FIELDS = new Set(["nameKana", "representative", "representativeKana", "prescriptionRoute", "invoiceRegistrationNumber"]);
@@ -102,7 +103,7 @@ export function FacilitySection({ canEdit }) {
           <div className="facility-form admin-facility-form">
             {fieldsFor(data).map((field) => (
               <label className="field admin-row-field" key={field.key}>
-                <span className="admin-row-label">{field.label}{field.required ? <em className="admin-required">必須</em> : null}</span>
+                <span className="admin-row-label">{field.label}{field.required ?<RequiredMark /> : null}</span>
                 {field.options ? (
                   <select aria-label={field.label} className="input" onChange={(event) => setEditing((current) => ({ ...current, [field.key]: event.target.value }))} value={editing[field.key] || ""}>
                     {field.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { calculateEyeDropBottles, groupRps, planItemsFromPreset, setPlanItemsEye, mergePlanItems } from "@halunasu/eye-core";
-import { NEXT_VISIT_PLAN_PRESETS, PLAN_ITEM_EYE_LABELS, RP_SHARED_FIELDS } from "@halunasu/eye-contracts";
+import { PLAN_ITEM_EYE_LABELS, RP_SHARED_FIELDS } from "@halunasu/eye-contracts";
+import { defaultPresets } from "../lib/presets";
 import { AdherenceLine, showAdherence } from "./encounter-extras";
 import { formatTime, OpticalSection, parseNumber } from "./encounter-sections";
 import { NumberField } from "./exam-inputs";
@@ -55,7 +56,7 @@ function OpticalSummary({ content, editable, encounterId, update, open, setOpen 
 // 束を押すと「選択中」になり、右のオーダー欄で選んだ薬・行為はその束に入る（選択していなければ新しい束）。
 export function ActsColumn({
   content, update, editable, drugPresets, catalog, nextDays, selectedRp, onSelectRp, encounterId, encounterDate,
-  suggestion, bookAction, onDropCopy, onClearAll, invalid = null, justAdded = "", opticalRequest = 0, onRowsRemoved = () => {}, onOpticalRemoved = () => {}
+  suggestion, bookAction, onDropCopy, onClearAll, invalid = null, justAdded = "", opticalRequest = 0, onRowsRemoved = () => {}, onOpticalRemoved = () => {}, planPresets = null
 }) {
   const [dropping, setDropping] = useState(false);
   // 眼鏡・CL の窓: オーダー欄の「眼鏡処方箋」「コンタクトレンズ指示書」を押すたびに開く（opticalRequest が増える）
@@ -165,6 +166,7 @@ export function ActsColumn({
           content={content}
           editable={editable}
           encounterDate={encounterDate}
+          presets={planPresets}
           suggestion={suggestion}
           update={update}
         />
@@ -506,14 +508,16 @@ function OrderGroup({ group, content, update, editable, selected, onSelect, poin
 }
 
 // 次回予定（トプコンの診療予定: 項目 × 部位）と次回の受診時期。次回のカルテで「前回予定」の検査として入る。
-export function NextPlan({ content, update, editable, catalog, encounterDate, suggestion, bookAction }) {
+// presets: 院の次回予定の組み合わせ（lib/presets.js の clinicPresets）。渡さなければ既定。
+export function NextPlan({ content, update, editable, catalog, encounterDate, suggestion, bookAction, presets = null }) {
+  const planPresets = presets || defaultPresets();
   const nextVisit = content.nextVisit || {};
   const items = nextVisit.planItems || [];
   const weeks = nextVisit.intervalWeeks;
   const nextDate = weeks ? addDays(encounterDate, Math.round(weeks * 7)) : "";
   const [code, setCode] = useState("");
   const setItems = (next) => update(["nextVisit", "planItems"], next);
-  const addPreset = (presetId) => setItems(mergePlanItems(items, planItemsFromPreset(presetId, { catalog })));
+  const addPreset = (presetId) => setItems(mergePlanItems(items, planItemsFromPreset(presetId, { catalog, presets: planPresets })));
   const addItem = () => {
     const item = catalog.find((entry) => entry.code === code);
     if (!item) return;
@@ -577,7 +581,7 @@ export function NextPlan({ content, update, editable, catalog, encounterDate, su
               </div>
             ) : null}
             <div aria-label="予定のプリセット" className="plan-presets" role="group">
-              {NEXT_VISIT_PLAN_PRESETS.filter((preset) => preset.codes.length).map((preset) => (
+              {planPresets.map((preset) => (
                 <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.presetId)} type="button">{preset.label}</button>
               ))}
             </div>

@@ -7,6 +7,8 @@ import { useEyeApi } from "./eye-api";
 import { ConfirmBox, Modal, useChangedSince } from "./modal";
 import { formatDate, formatDiopter, todayIso } from "../lib/format";
 import { hasPreopValues, preopSummary } from "../lib/preop";
+import { DateInput } from "./date-input";
+import { FieldLabel } from "./field-label";
 
 // IOL 管理と術前検査ビューワー（トプコン IMAGEnet eカルテの「IOL管理」「術前検査ビューワー」に倣う）。患者ページのタブから使う。
 const SIDES = [["od", "右眼", "R"], ["os", "左眼", "L"]];
@@ -185,14 +187,15 @@ function IolDialog({ record, onSubmit, onCancel }) {
     <Modal as="form" busy={busy} className="dialog dialog-wide iol-dialog" dirty={dirty} labelledBy="iol-dialog-heading" onClose={onCancel} onSubmit={submit}>
       <h2 id="iol-dialog-heading">IOL の記録（{eyeLabel}）</h2>
       <div className="iol-form">
+        {/* 必須の型番を先頭に（ほかは空でも保存できる） */}
+        <label className="field is-wide"><FieldLabel required>レンズ（型番）</FieldLabel><input aria-label="レンズ（型番）" autoFocus className="input" maxLength={100} onChange={set("model")} required value={draft.model} /></label>
         <label className="field"><span>眼</span>
           <select className="input" onChange={set("eye")} value={draft.eye}>{SIDES.map(([side, label]) => <option key={side} value={side}>{label}</option>)}</select>
         </label>
         <label className="field"><span>状態</span>
           <select className="input" onChange={set("status")} value={draft.status}>{Object.entries(IOL_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         </label>
-        <label className="field"><span>手術日</span><input className="input" onChange={set("surgeryDate")} type="date" value={draft.surgeryDate} /></label>
-        <label className="field is-wide"><span>レンズ（型番）</span><input className="input" maxLength={100} onChange={set("model")} required value={draft.model} /></label>
+        <label className="field"><span>手術日</span><DateInput className="input" onChange={set("surgeryDate")} value={draft.surgeryDate} /></label>
         <label className="field"><span>メーカー</span><input className="input" maxLength={100} onChange={set("manufacturer")} value={draft.manufacturer} /></label>
         <label className="field"><span>種類</span>
           <select className="input" onChange={set("lensType")} value={draft.lensType}>{Object.entries(LENS_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>

@@ -9,6 +9,7 @@ import { clearPrintNames } from "./use-print-names";
 import { formatDateTime } from "../lib/format";
 import { eyeRolesOf, LOGIN_ID_PATTERN, nextProductRoles, temporaryPassword, USER_ROLE_OPTIONS } from "../lib/admin";
 import { matchesSearch, MEMBER_STATUS_LABELS, memberRoleText, sortMembers, staffSearchValues } from "../lib/settings";
+import { RequiredMark } from "./field-label";
 
 const PRINT_NAME_MAX = 40;
 
@@ -238,8 +239,8 @@ function NewUserDialog({ orgId, platformApi, onClose, onSaved }) {
   return (
     <SettingsDialog busy={busy} error={error} onClose={onClose} onSubmit={submit} submitLabel="登録" title="利用者の新規登録" wide>
       <div className="admin-form admin-user-form">
-        <label className="field admin-row-field"><span className="admin-row-label">ログイン ID<em className="admin-required">必須</em></span><input aria-label="ログイン ID" autoCapitalize="none" autoComplete="off" className="input" maxLength={64} onChange={(event) => setDraft({ loginId: event.target.value })} spellCheck={false} value={draft.loginId} /></label>
-        <label className="field admin-row-field"><span className="admin-row-label">利用者名<em className="admin-required">必須</em></span><input aria-label="利用者名" autoComplete="off" className="input" maxLength={100} onChange={(event) => setDraft({ displayName: event.target.value })} placeholder="例: 山田 花子" value={draft.displayName} /></label>
+        <label className="field admin-row-field"><span className="admin-row-label">ログイン ID<RequiredMark /></span><input aria-label="ログイン ID" autoCapitalize="none" autoComplete="off" className="input" maxLength={64} onChange={(event) => setDraft({ loginId: event.target.value })} spellCheck={false} value={draft.loginId} /></label>
+        <label className="field admin-row-field"><span className="admin-row-label">利用者名<RequiredMark /></span><input aria-label="利用者名" autoComplete="off" className="input" maxLength={100} onChange={(event) => setDraft({ displayName: event.target.value })} placeholder="例: 山田 花子" value={draft.displayName} /></label>
         <RoleFields draft={draft} setDraft={setDraft} />
         <label className="field admin-row-field"><span className="admin-row-label">メールアドレス</span><input aria-label="メールアドレス" autoComplete="off" className="input" maxLength={200} onChange={(event) => setDraft({ email: event.target.value })} type="email" value={draft.email} /></label>
         <PasswordNotice password={password} />
@@ -339,7 +340,7 @@ function EditUserDialog({ member, manageable, self, api, orgId, platformApi, onC
               </span>
             </div>
             {password ? <PasswordNotice password={password} /> : null}
-            <label className="field admin-row-field"><span className="admin-row-label">利用者名<em className="admin-required">必須</em></span><input aria-label="利用者名" autoComplete="off" className="input" maxLength={100} onChange={(event) => setDraft({ displayName: event.target.value })} value={draft.displayName} /></label>
+            <label className="field admin-row-field"><span className="admin-row-label">利用者名<RequiredMark /></span><input aria-label="利用者名" autoComplete="off" className="input" maxLength={100} onChange={(event) => setDraft({ displayName: event.target.value })} value={draft.displayName} /></label>
             <RoleFields draft={draft} self={self} setDraft={setDraft} />
             <label className="field admin-row-field"><span className="admin-row-label">メールアドレス</span><input aria-label="メールアドレス" autoComplete="off" className="input" maxLength={200} onChange={(event) => setDraft({ email: event.target.value })} type="email" value={draft.email} /></label>
           </>

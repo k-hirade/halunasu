@@ -4,7 +4,7 @@ import { UnapprovedTag } from "./chart-approval";
 import { isUnapproved } from "../lib/approval";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { NEXT_VISIT_PLAN_PRESETS } from "@halunasu/eye-contracts";
+import { defaultPresets } from "../lib/presets";
 import { WarnIcon } from "./chart-icons";
 import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
@@ -502,8 +502,9 @@ export function AmendDialog({ onConfirm, onCancel }) {
 
 // 検査依頼（デジカルの［検査依頼］）: 診察の途中で、検査をしてほしい項目を選んで検査室へ回す。
 // 選んだ項目は今日のカルテの検査・処置に「予定」として入り（受付一覧・検査室の予定に出る）、受付は「検査中」になる。
+// presets: 院の検査依頼の組み合わせ（lib/presets.js の clinicPresets）。渡さなければ既定。
 // 開いたときは前回の確定カルテの検査を前回の眼のまま選んでおく（previous: { date, orders }）。眼は項目ごとに変えられる（lib/exam-request.js）。
-export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, encounterDate = "", error = "", previous = null, onSubmit, onCancel }) {
+export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, encounterDate = "", error = "", previous = null, onSubmit, onCancel, presets = null }) {
   // 過去の日のカルテでは「今日の」「本日の」と出さず「11/20 の」と出す
   const day = examDayLabel(encounterDate);
   const exams = examRequestItems(catalog);
@@ -537,7 +538,7 @@ export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointm
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       {fromPrevious ? <p className="muted small">前回（{formatDate(previous.date)}）の検査を選んであります。要らない項目は外してください。</p> : null}
       <div aria-label="よく使う組み合わせ" className="exam-request-presets" role="group">
-        {NEXT_VISIT_PLAN_PRESETS.filter((preset) => preset.codes.length).map((preset) => (
+        {(presets || defaultPresets()).map((preset) => (
           <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.codes)} type="button">＋{preset.label}</button>
         ))}
       </div>

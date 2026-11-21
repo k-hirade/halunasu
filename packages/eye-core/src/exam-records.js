@@ -220,9 +220,9 @@ export function mergePlanItems(items = [], additions = []) {
   return merged;
 }
 
-// プリセット（視・圧 など）から予定の行を作る。部位は全行同じ（既定は両眼）。
-export function planItemsFromPreset(presetId, { eye = "ou", catalog = DEFAULT_ORDER_CATALOG } = {}) {
-  const preset = NEXT_VISIT_PLAN_PRESETS.find((item) => item.presetId === presetId);
+// プリセット（視・圧 など）から予定の行を作る。部位は全行同じ（既定は両眼）。presets は院の設定（なければ既定）。
+export function planItemsFromPreset(presetId, { eye = "ou", catalog = DEFAULT_ORDER_CATALOG, presets = NEXT_VISIT_PLAN_PRESETS } = {}) {
+  const preset = presets.find((item) => item.presetId === presetId);
   if (!preset) throw new Error(`unknown plan preset: ${presetId}`);
   const byCode = new Map(catalog.map((item) => [item.code, item]));
   return preset.codes.map((code) => ({

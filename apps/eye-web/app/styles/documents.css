@@ -99,14 +99,6 @@
   margin: 0;
 }
 
-.doc-required {
-  color: var(--red);
-  font-size: var(--fs-xs);
-  font-style: normal;
-  font-weight: 700;
-  margin-left: 4px;
-}
-
 /* 確定前の確認: 色は状態だけ（左端の帯と点） */
 .doc-checks {
   background: var(--surface);
@@ -676,4 +668,40 @@
   .doc-insert-item {
     min-height: 40px;
   }
+}
+
+/* 文書の選択（印刷メニューの「紹介状・診断書などの文書…」・同じ種類の下書きがあるとき）: 上に「続きから」、下に「新しく作る」 */
+.doc-picker {
+  max-width: 520px;
+}
+
+.doc-picker-group h3 {
+  font-size: var(--fs-sm);
+  margin: 12px 0 6px;
+}
+
+.doc-picker-list {
+  display: grid;
+  gap: 6px;
+}
+
+.doc-picker .btn.doc-picker-item {
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 2px;
+  justify-content: stretch;
+  justify-items: start;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  width: 100%;
+}
+
+.doc-picker-name {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-weight: 700;
 }

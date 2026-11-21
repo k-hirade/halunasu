@@ -182,3 +182,9 @@ test("plans next-visit items per eye and turns them into planned orders once", (
   assert.equal(content.orders[0].sourceEncounterId, "eenc_prev");
   assert.deepEqual(validateEncounterContent(content), content);
 });
+
+test("next-visit items can come from the clinic's own presets", () => {
+  const presets = [{ presetId: "epst_1", label: "眼底セット", codes: ["va", "fundus_dilated"] }];
+  assert.deepEqual(planItemsFromPreset("epst_1", { presets }).map((item) => item.code), ["va", "fundus_dilated"]);
+  assert.throws(() => planItemsFromPreset("va_iop", { presets }), /unknown plan preset/u);
+});

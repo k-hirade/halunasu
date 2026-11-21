@@ -94,3 +94,14 @@ function trimBlankLines(lines) {
   while (end > start && !lines[end - 1].trim()) end -= 1;
   return lines.slice(start, end);
 }
+
+// 文書を開くときの URL。from（開いた画面のパス）を付けると、文書の「戻る」「破棄」で元の画面（カルテなど）へ戻る。
+export function documentHref(documentId, from = "") {
+  return `/documents/${documentId}${from ? `?from=${encodeURIComponent(from)}` : ""}`;
+}
+
+// 戻り先として受け付けるのは、この画面の中のパスだけ（外のサイトへは戻さない）。
+export function safeReturnPath(value) {
+  const path = String(value || "");
+  return /^\/(?!\/)[A-Za-z0-9_\-/]*(\?[A-Za-z0-9_\-=&%.]*)?$/u.test(path) ? path : "";
+}

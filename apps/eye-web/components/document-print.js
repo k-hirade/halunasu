@@ -8,9 +8,11 @@ import { usePrintNames } from "./use-print-names";
 import { usePrintSettings } from "./print-settings";
 import { PrintMessage, PrintShell } from "./print-shell";
 import { formatDateTime } from "../lib/format";
+import { documentHref } from "../lib/letter";
 
 // 文書の印刷。保存済みの内容を出す（編集画面は保存してからこのページへ移る）。
-export function DocumentPrint({ documentId }) {
+// returnTo: 文書を開いた画面（カルテなど）。文書に戻ったあとの戻り先として引き継ぐ。
+export function DocumentPrint({ documentId, returnTo = "" }) {
   const api = useEyeApi();
   const printNames = usePrintNames();
   const printSettings = usePrintSettings();
@@ -21,7 +23,7 @@ export function DocumentPrint({ documentId }) {
     api(`/v1/eye/documents/${documentId}`).then((payload) => setDocument(payload.document)).catch((nextError) => setError(nextError.message));
   }, [api, documentId]);
 
-  const back = { backHref: `/documents/${documentId}`, backLabel: "文書に戻る" };
+  const back = { backHref: documentHref(documentId, returnTo), backLabel: "文書に戻る" };
   if (error) return <PrintMessage {...back}><p className="alert alert-danger" role="alert">{error}</p></PrintMessage>;
   if (!document) return <PrintMessage {...back}><p className="loading">読み込み中…</p></PrintMessage>;
 
@@ -35,7 +37,7 @@ export function DocumentPrint({ documentId }) {
     alerts.push(
       <p className="print-alert is-draft" key="draft">
         <strong>下書き（未確定）</strong>です。紙には「下書き・未確定」の透かしが入ります。最終保存 {formatDateTime(document.updatedAt)}。
-        <Link href={`/documents/${documentId}`}>文書に戻って確定する →</Link>
+        <Link href={back.backHref}>文書に戻って確定する →</Link>
       </p>
     );
   }

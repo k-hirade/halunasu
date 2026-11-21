@@ -8,6 +8,7 @@ import { useMasterSearch } from "./chart-shared";
 import { Modal, useChangedSince } from "./modal";
 import { COMMON_DIAGNOSES } from "./patient-banner";
 import { EYE_LABELS, formatDate } from "../lib/format";
+import { DateInput } from "./date-input";
 
 const OUTCOMES = [["", "継続"], ["cured", "治癒"], ["discontinued", "中止"], ["deceased", "死亡"], ["transferred", "移行（転医）"], ["other", "その他"]];
 const OUTCOME_LABELS = Object.fromEntries(OUTCOMES);
@@ -354,7 +355,7 @@ function DiagnosisEditDialog({ item, onSave, onCancel, onDelete }) {
           </label>
           <label className="field">
             <span>開始日</span>
-            <input aria-label="開始日" className="input input-date" onChange={(event) => set({ startDate: event.target.value })} type="date" value={draft.startDate || ""} />
+            <DateInput aria-label="開始日" className="input input-date" onChange={(event) => set({ startDate: event.target.value })} value={draft.startDate || ""} />
           </label>
           <fieldset className="field plain-fieldset">
             <legend className="field-legend">転帰</legend>
@@ -366,7 +367,7 @@ function DiagnosisEditDialog({ item, onSave, onCancel, onDelete }) {
               ))}
             </div>
             {draft.status === "resolved" ? (
-              <label className="inline-field"><span>転帰日</span><input aria-label="転帰日" className="input input-date" onChange={(event) => set({ endDate: event.target.value })} type="date" value={draft.endDate || ""} /></label>
+              <label className="inline-field"><span>転帰日</span><DateInput aria-label="転帰日" className="input input-date" onChange={(event) => set({ endDate: event.target.value })} value={draft.endDate || ""} /></label>
             ) : null}
           </fieldset>
           <label className="field">
@@ -429,7 +430,7 @@ function BulkOutcomeDialog({ defaultDate, onSave, onCancel }) {
     <Modal busy={busy} className="dialog" dirty={dirty} labelledBy="dx-bulk-heading" onClose={onCancel}>
       <h2 id="dx-bulk-heading">一括転帰</h2>
       <p className="muted small">選んだ病名のうち、転帰がまだ入っていないものにだけ入れます。</p>
-      <label className="field"><span>転帰日</span><input aria-label="転帰日" className="input input-date" onChange={(event) => setEndDate(event.target.value)} type="date" value={endDate} /></label>
+      <label className="field"><span>転帰日</span><DateInput aria-label="転帰日" className="input input-date" onChange={(event) => setEndDate(event.target.value)} value={endDate} /></label>
       <label className="field">
         <span>転帰</span>
         <select aria-label="転帰" className="input" onChange={(event) => setOutcome(event.target.value)} value={outcome}>
