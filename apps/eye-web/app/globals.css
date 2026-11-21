@@ -1321,6 +1321,23 @@ fieldset:disabled .input::placeholder {
   color: var(--on-accent);
 }
 
+/* カルテ・検査の 1 行の帯: 長いアレルギーは省略して、押すと全文 */
+.allergy-badge.is-collapsible {
+  cursor: pointer;
+  font-family: inherit;
+  line-height: inherit;
+  max-width: min(26em, 40vw);
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.allergy-badge.is-collapsible.is-open {
+  max-width: none;
+  white-space: normal;
+}
+
 .allergy-badge.is-unknown {
   background: var(--amber-soft);
   border-color: var(--amber-line);

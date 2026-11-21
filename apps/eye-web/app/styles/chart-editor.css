@@ -46,16 +46,26 @@
   margin: 0 0 8px;
 }
 
-/* 成功・案内のトースト。画面下（操作帯の上）に重ねて出し、レイアウトは動かさない。引き出し（z 45）より上 */
+/* 確定済み（読み取り）の帯。右に［修正する］ */
+.chart-readonly-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+/* 成功・案内のトースト。画面の右下（操作帯の上・右のオーダー欄の下端）に重ねて出し、レイアウトは動かさない
+   （入力欄の多い中央に被せない）。引き出し（z 45）より上、ダイアログ（z 50）より下（ダイアログのボタンを隠さない） */
 .chart-toast-slot {
   bottom: calc(var(--actionbar-h, 72px) + 12px);
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   left: 16px;
   pointer-events: none;
   position: fixed;
   right: 16px;
-  z-index: 60;
+  z-index: 48;
 }
 
 .chart-toast {
@@ -69,7 +79,7 @@
   font-size: var(--fs-sm);
   gap: 8px;
   margin: 0;
-  max-width: min(520px, 100%);
+  max-width: min(400px, 100%);
   padding: 8px 8px 8px 14px;
   pointer-events: auto;
 }
@@ -89,6 +99,32 @@
 
 .chart-toast-close:hover {
   background: rgba(255, 255, 255, 0.15);
+}
+
+/* 登録済みのアレルギー・副作用の知らせ（薬を足したとき）。見落とさないよう赤の枠で長めに出す */
+.chart-toast.is-alert {
+  background: var(--red-soft);
+  border: 2px solid var(--red);
+  color: var(--red);
+  font-weight: 600;
+}
+
+.chart-toast.is-alert .chart-toast-close:hover {
+  background: var(--red-line);
+}
+
+/* 削除の「元に戻す」 */
+.chart-toast-action {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  flex: 0 0 auto;
+  font: inherit;
+  font-weight: 600;
+  min-height: 28px;
+  padding: 0 10px;
 }
 
 @keyframes chart-toast-in {
@@ -1208,6 +1244,13 @@
   box-shadow: 0 0 0 1px var(--teal);
 }
 
+/* 選択中の Rp の説明（緑の枠の意味） */
+.rp-selected-note {
+  color: var(--teal-dark);
+  font-size: var(--fs-xs);
+  margin: 0 0 4px;
+}
+
 .rp-group.is-carried {
   box-shadow: inset 3px 0 0 var(--amber);
 }
@@ -2296,6 +2339,17 @@
   font-weight: 800;
   margin-right: 4px;
   padding: 0 4px;
+}
+
+/* 前回から写した欄の印（所見・方針・次回など）。処方の「引継」と同じ琥珀色 */
+.carried-mark {
+  align-items: center;
+  color: var(--amber);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  gap: 6px;
+  margin: 2px 0 4px;
 }
 
 .rx-carried {

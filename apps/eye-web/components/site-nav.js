@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { BRAND_NAME, ORGANIZATION_STORAGE_KEY, PRODUCT_NAME } from "../lib/brand";
-import { countWaiting, WAITING_COUNT_EVENT } from "../lib/consult-flow";
+import { countWaiting, WAITING_COUNT_EVENT, WAITING_REFRESH_EVENT } from "../lib/consult-flow";
 import { todayIso } from "../lib/format";
 import { arrangeItems, TEXT_SIZE_STORAGE_KEY } from "../lib/display-prefs";
 import { THEME_STORAGE_KEY } from "../lib/theme";
@@ -21,6 +21,18 @@ import { applyTextSize, useDisplayPrefs } from "./use-display-prefs";
 // 診察待ちの人数をほかの画面で取り直す間隔。診察画面（/）では画面側の 15 秒ごとの更新をそのまま使う。
 const BADGE_REFRESH_MS = 60000;
 const ROLE_LABELS = { admin: "管理者", doctor: "医師", orthoptist: "視能訓練士", nurse: "看護師", medical_clerk: "医療事務", viewer: "閲覧" };
+// 前回読んだヘッダーの中身（利用者名・権限のアイコン・医療機関名）。読み込みのたびにアイコンや名前が遅れて出て
+// 配置が動かないよう、最初の描画の前にこれで場所を取り、読み終えたら新しい値に置き換える
+const HEADER_CACHE_KEY = "halunasu-eye-header";
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function readHeaderCache() {
+  try {
+    return JSON.parse(window.localStorage.getItem(HEADER_CACHE_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
 
 // ヘッダー左の画面名（デジカルの「受付 ○○クリニック」の「受付」にあたる）
 export function screenName(pathname) {
@@ -117,6 +129,13 @@ export function SiteNav() {
   const display = useDisplayPrefs(context);
   const userMenuRef = useRef(null);
   const screen = screenName(pathname);
+  const [cached, setCached] = useState(null);
+  useIsoLayoutEffect(() => {
+    const saved = readHeaderCache();
+    if (!saved) return;
+    setCached(saved);
+    if (saved.clinicName) setClinicName((current) => current || saved.clinicName);
+  }, []);
 
   // 暗室表示はページ描画前に <head> のスクリプトが適用済み。ここでは状態を読むだけにする。
   useEffect(() => {
@@ -173,7 +192,8 @@ export function SiteNav() {
     return () => window.removeEventListener(WAITING_COUNT_EVENT, onCount);
   }, []);
 
-  // 診察画面以外では、画面を移ったときと 60 秒ごと（タブが見えている間だけ）に取り直す
+  // 診察画面以外では、画面を移ったときと 60 秒ごと（タブが見えている間だけ）に取り直す。
+  // 受付の状態を変えた画面（カルテの「次へ」など）からの合図でも、すぐ取り直す
   useEffect(() => {
     if (pathname === "/") return undefined;
     let cancelled = false;
@@ -186,7 +206,13 @@ export function SiteNav() {
     refresh();
     const handle = setInterval(refresh, BADGE_REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
-    return () => { cancelled = true; clearInterval(handle); document.removeEventListener("visibilitychange", refresh); };
+    window.addEventListener(WAITING_REFRESH_EVENT, refresh);
+    return () => {
+      cancelled = true;
+      clearInterval(handle);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(WAITING_REFRESH_EVENT, refresh);
+    };
   }, [api, pathname]);
 
   const openSearch = useCallback((query = "") => {
@@ -248,22 +274,39 @@ export function SiteNav() {
     }
   }
 
-  const userName = context?.displayName || session?.loginId || "";
-  const roleText = (context?.eyeRoles || []).map((role) => ROLE_LABELS[role] || role).join("・");
+  // 読み終えるまでは前回の中身で場所を取る（同じ利用者のときだけ）
+  const view = context || (cached && (!session?.loginId || cached.loginId === session.loginId) ? cached : null);
+  useEffect(() => {
+    if (!context) return;
+    try {
+      window.localStorage.setItem(HEADER_CACHE_KEY, JSON.stringify({
+        loginId: context.loginId || session?.loginId || "",
+        displayName: context.displayName || "",
+        eyeRoles: context.eyeRoles || [],
+        canManageSettings: Boolean(context.canManageSettings),
+        canManageSets: Boolean(context.canManageSets),
+        clinicName
+      }));
+    } catch {
+      // 保存できない環境では毎回読み込んでから出す
+    }
+  }, [context, clinicName, session?.loginId]);
+  const userName = view?.displayName || session?.loginId || "";
+  const roleText = (view?.eyeRoles || []).map((role) => ROLE_LABELS[role] || role).join("・");
   // 表示名に役割がすでに含まれている（「院長（管理者・医師）」など）ときは重ねて出さない
   const roles = roleText && !userName.includes(roleText) ? roleText : "";
   const settingsOnPage = pathname.startsWith("/settings");
   // 施設管理は管理者だけ。管理者でない医師はセットの管理だけ開ける（中身は設定画面が権限で絞る）
-  const settingsItem = context?.canManageSettings
+  const settingsItem = view?.canManageSettings
     ? { href: "/settings", label: "施設管理" }
-    : context?.canManageSets ? { href: "/settings#sets", label: "セット管理" } : null;
+    : view?.canManageSets ? { href: "/settings#sets", label: "セット管理" } : null;
   const badgeLabel = waiting ? `診察待 ${waiting}人` : "";
   // 施設管理（管理者）またはセット管理（管理者でない医師）のアイコン。管理者は操作記録・経営データ集計も並べる。
   // 並びと出す・隠すは「表示の設定」（権限の無い項目は設定に関係なく出さない）。最初の 2 つの後ろに検索を置く
   const allowedTools = [
     ...DESTINATIONS,
     ...(settingsItem ? [{ id: "settings", href: settingsItem.href, label: settingsItem.label, match: (path) => path.startsWith("/settings") }] : []),
-    ...(context?.canManageSettings ? ADMIN_DESTINATIONS : []),
+    ...(view?.canManageSettings ? ADMIN_DESTINATIONS : []),
     { id: "dark", label: "暗室" }
   ];
   const tools = arrangeItems(allowedTools, display.prefs.nav);

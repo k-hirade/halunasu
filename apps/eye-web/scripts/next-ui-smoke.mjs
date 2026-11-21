@@ -299,14 +299,26 @@ async function runDoctorFlow(browser) {
   await statusDialog.getByRole("button", { name: "決定" }).click();
   await page.getByText("確定 v1").first().waitFor();
   await page.locator(".exam-confirmed").first().waitFor();
-  // 確定済みの直接編集: そのまま書くと修正になり、次へで新しい版（v2）になる。版履歴から前の版を開ける
-  await page.getByText(/このまま直すと修正になり/u).waitFor();
+  // 確定済みは読み取りの表示。「修正する」で理由を入れてから直し、次へで新しい版（v2）になる。版履歴から前の版を開ける
+  await page.locator(".chart-readonly-bar").getByText(/確定済み（v1）。読み取りの表示です。/u).waitFor();
+  assert.equal(await findingsText.evaluate((node) => node.readOnly), true, "a finalized chart is read-only");
+  await page.locator(".chart-readonly-bar").getByRole("button", { name: "修正する" }).click();
+  const amendDialog = page.getByRole("dialog", { name: "確定済みのカルテを修正" });
+  assert.equal(await amendDialog.getByRole("button", { name: "修正を始める" }).isDisabled(), true, "an amendment needs a reason");
+  await amendDialog.getByRole("textbox").fill("所見の追記");
+  await amendDialog.getByRole("button", { name: "修正を始める" }).click();
+  await page.getByText(/確定済み v1 を修正中です（理由: 所見の追記）/u).waitFor({ timeout: 15_000 });
   await findingsText.fill("右眼の霧視。前房清明。");
   await page.getByRole("textbox", { name: "方針", exact: true }).fill("点眼継続。");
-  await page.getByText(/確定済み v1 を修正中です/u).waitFor({ timeout: 15_000 });
+  await page.getByText("保存済み").waitFor({ timeout: 15_000 });
   await page.keyboard.press("ControlOrMeta+Enter");
-  await page.getByRole("dialog", { name: /警告一覧|カルテを確定します/u }).getByRole("button", { name: /次へ/u }).click();
-  await page.getByRole("dialog", { name: "患者ステータス選択" }).getByRole("button", { name: "決定" }).click();
+  // 前の版で確認した警告は畳む（新しい警告が無ければ一覧を出さずに受付の状態へ）
+  const amendStatus = page.getByRole("dialog", { name: "患者ステータス選択" });
+  await Promise.race([amendStatus.waitFor(), page.getByRole("dialog", { name: /警告一覧/u }).waitFor()]);
+  if (await page.getByRole("dialog", { name: /警告一覧/u }).count()) await page.getByRole("dialog", { name: /警告一覧/u }).getByRole("button", { name: /次へ/u }).click();
+  // 修正の確定: 理由は修正を始めたときの一言が入っている
+  assert.equal(await amendStatus.getByLabel(/修正の理由/u).inputValue(), "所見の追記");
+  await amendStatus.getByRole("button", { name: "決定" }).click();
   await page.getByText("確定 v2").first().waitFor();
   await assertChartMainSendRep2(page);
   await chartMenuItem(page, /^版履歴/u);
@@ -2361,6 +2373,11 @@ async function assertChartMainRep2(page) {
   const warnings = page.getByRole("dialog", { name: /警告一覧/u });
   const rows = warnings.locator(".warnings-table tbody tr");
   await rows.first().waitFor();
+  // 開いたときは［確認して次へ］にカーソルを置かない（Q のあとの Enter で引き継ぎ処方まで確認済みにしない）
+  assert.equal(await warnings.evaluate((node) => node === document.activeElement), true, "the warnings dialog itself has focus, not the proceed button");
+  await page.keyboard.press("Enter");
+  assert.equal(await warnings.isVisible(), true, "Enter right after opening does not proceed");
+  assert.ok(await warnings.getByRole("button", { name: /を直す$/u }).count() > 0, "each warning row can open the place to fix it");
   const before = await rows.count();
   await warnings.getByRole("button", { name: /を今回は確認しない$/u }).first().click();
   assert.equal(await rows.count(), before - 1, "a dismissed warning leaves the table");
@@ -2368,6 +2385,14 @@ async function assertChartMainRep2(page) {
   await warnings.getByRole("button", { name: "元に戻す" }).click();
   assert.equal(await rows.count(), before);
   await warnings.getByRole("button", { name: "戻って編集" }).click();
+  // 「次へ」の要確認の数字を押すと、確定に進まずに一覧だけを開く
+  if (await bar.locator(".finalize-count").count()) {
+    await bar.locator(".finalize-count").click();
+    const preview = page.getByRole("dialog", { name: "確認事項の一覧" });
+    await preview.locator(".warnings-table tbody tr").first().waitFor();
+    assert.equal(await preview.getByRole("button", { name: /次へ/u }).count(), 0, "the list opened from the count does not finalize");
+    await preview.getByRole("button", { name: "閉じる" }).click();
+  }
 }
 
 // 確定済みのカルテ: ［¥ 送信］が押せ、確認ダイアログに会計連携と同じ品目が出る（ここでは送らない）

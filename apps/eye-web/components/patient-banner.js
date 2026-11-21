@@ -22,7 +22,7 @@ export function PatientBanner({ patient, profile, context, onProfileSaved, actio
   const shown = compact ? 1 : 4;
   const flags = (
     <div className="patient-banner-flags">
-      <AllergyBadge profile={profile} />
+      <AllergyBadge collapsible={compact} profile={profile} />
       <AdverseDrugBadge profile={profile} />
       {active.slice(0, shown).map((item) => (
         <span className={`tag ${isSuspectedDiagnosis(item) ? "tag-warn" : ""}`} key={item.diagnosisId || item.name}>
@@ -65,13 +65,29 @@ export function PatientBanner({ patient, profile, context, onProfileSaved, actio
   );
 }
 
-export function AllergyBadge({ profile }) {
+// collapsible: カルテ・検査の 1 行の帯用。長いときは省略して 1 行に収め、押すと全文を出す（もう一度押すと戻す）
+export function AllergyBadge({ profile, collapsible = false }) {
+  const [open, setOpen] = useState(false);
   if (!profile) return null;
   if (profile.allergies?.length) {
     const severe = profile.allergies.some((item) => item.severity === "severe");
+    const text = `アレルギー: ${profile.allergies.map((item) => `${item.substance}${item.reaction ? `（${item.reaction}）` : ""}`).join("、")}`;
+    if (collapsible) {
+      return (
+        <button
+          aria-expanded={open}
+          className={`allergy-badge is-collapsible${severe ? " is-severe" : ""}${open ? " is-open" : ""}`}
+          onClick={() => setOpen(!open)}
+          title={open ? "押すと 1 行に戻します" : text}
+          type="button"
+        >
+          {text}
+        </button>
+      );
+    }
     return (
       <span className={`allergy-badge${severe ? " is-severe" : ""}`} role="status">
-        アレルギー: {profile.allergies.map((item) => `${item.substance}${item.reaction ? `（${item.reaction}）` : ""}`).join("、")}
+        {text}
       </span>
     );
   }

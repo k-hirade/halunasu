@@ -33,6 +33,11 @@ const WARNING_KINDS = {
   plan_empty: ["記載", "方針なし"],
   next_visit_missing: ["次回", "未設定"],
   allergy_unconfirmed: ["アレルギー", "未確認"],
+  allergy_registered: ["アレルギー", "登録あり"],
+  allergy_possible_match: ["アレルギー", "該当の可能性"],
+  prescription_usage_missing: ["処方", "用法なし"],
+  prescription_quantity_missing: ["処方", "数量なし"],
+  injection_count_missing: ["注射", "回数なし"],
   exam_order_missing: ["検査・処置", "オーダーなし"]
 };
 
@@ -53,27 +58,58 @@ const LEVEL_LABELS = { blocker: "要修正", high: "確認", low: "注意" };
 // 見たうえでそのまま進める。行ごとの［今回は確認しない］で、その確認事項を今回は出さない（確定の記録には警告として残る）。
 // 検査値の確認と引き継ぎ処方の確認は、［今回は確認しない］にしなければ進むときにまとめて済ませる。
 // 警告が 1 件も無いときはこのダイアログを出さずに受付の状態へ進む（encounter-editor.js の startNext）。
-export function WarningsDialog({ content, readiness, version, error = "", proceedLabel, onProceed, onCancel, onFix = null, dismissed = null, onDismiss = null, onRestore = null }) {
+// - 開いたときは進むボタンにフォーカスを置かない（Q のあとの Enter で引き継ぎ処方まで確認済みにしないため）
+// - 行の［直す］で、その欄・オーダーを開く（onGo）
+// - acknowledged: 修正の確定で、前の版で確認済みの警告。畳んで出す
+// - preview: 「次へ」のバッジから開いたときの一覧（進むボタンを出さない）
+export function WarningsDialog({
+  content, readiness, version, error = "", proceedLabel, onProceed, onCancel, onFix = null, onGo = null, dismissed = null, onDismiss = null, onRestore = null,
+  acknowledged = [], preview = false
+}) {
   const [busy, setBusy] = useState(false);
   const blockers = readiness.blockers;
-  const allWarnings = readiness.warnings;
+  const acknowledgedKeys = new Set(acknowledged.map(warningKey));
+  const allWarnings = readiness.warnings.filter((item) => !acknowledgedKeys.has(warningKey(item)));
   const warnings = dismissed ? allWarnings.filter((item) => !dismissed.has(warningKey(item))) : allWarnings;
   const hiddenCount = allWarnings.length - warnings.length;
   const exam = content.exam;
   const issued = content.prescriptions.filter((item) => item.name && item.kind !== "comment");
   const planned = (content.orders || []).filter((order) => order.kind !== "comment" && order.status === "planned").length;
-  const confirmsInDialog = warnings.some((item) => RESOLVED_IN_DIALOG.has(item.code));
-  // 進むボタンに最初のフォーカスを置くが、autoFocus だとダイアログが一番下までスクロールして見出しと表の先頭が隠れるため、
-  // スクロールさせずにフォーカスし、ダイアログは先頭から見せる（ボタンは下端に固定されているので見える）
+  const confirmsInDialog = warnings.some((item) => RESOLVED_IN_DIALOG.has(item.code)) || acknowledged.some((item) => RESOLVED_IN_DIALOG.has(item.code));
+  // ダイアログは先頭から見せる（フォーカスはダイアログそのもの。Modal が置く）
   const dialogRef = useRef(null);
-  const proceedRef = useRef(null);
   useEffect(() => {
-    proceedRef.current?.focus({ preventScroll: true });
     if (dialogRef.current) dialogRef.current.scrollTop = 0;
   }, []);
+  const row = (item, index) => {
+    const [target, kind] = warningKind(item);
+    const level = item.blocker ? "blocker" : item.level === "high" ? "high" : "low";
+    return (
+      <tr className={`is-${level === "blocker" ? "blocker" : level}`} key={`${item.code}-${index}`}>
+        <td className="warn-target">{target}</td>
+        <td className="warn-kind">
+          <span className="warn-kind-line">
+            <span className={`warn-icon is-${level}`} title={LEVEL_LABELS[level]}><WarnIcon level={level} /></span>
+            <span className={`warn-level is-${level}`}>{LEVEL_LABELS[level]}</span>
+            <span>{kind}</span>
+          </span>
+        </td>
+        <td className="warn-message">{item.message}</td>
+        <td className="warn-fix">
+          <span className="warn-actions">
+            {onGo ? <button aria-label={`「${item.message}」を直す`} className="btn btn-chip warn-go" onClick={() => onGo(item)} title="その欄・オーダーを開きます" type="button">直す</button> : null}
+            {onFix && item.code === "order_planned" && item.field ? <button className="btn btn-chip" onClick={() => onFix(item)} type="button">実施にする</button> : null}
+            {!item.blocker && onDismiss && !item.acknowledged ? (
+              <button aria-label={`「${item.message}」を今回は確認しない`} className="btn btn-chip warn-dismiss" onClick={() => onDismiss(warningKey(item))} title="今回はこの確認を出さない（確定の記録には残ります）" type="button">今回は確認しない</button>
+            ) : null}
+          </span>
+        </td>
+      </tr>
+    );
+  };
   return (
     <Modal busy={busy} className="dialog dialog-wide warnings-dialog" dialogRef={dialogRef} labelledBy="warnings-heading" onClose={onCancel}>
-      <h2 id="warnings-heading">{blockers.length || warnings.length ? "警告一覧" : "カルテを確定します"}（v{version}）</h2>
+      <h2 id="warnings-heading">{preview ? "確認事項の一覧" : blockers.length || warnings.length ? "警告一覧" : "カルテを確定します"}{preview ? "" : `（v${version}）`}</h2>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       {blockers.length || warnings.length ? (
         <>
@@ -82,36 +118,23 @@ export function WarningsDialog({ content, readiness, version, error = "", procee
             <table className="data-table warnings-table">
               <thead><tr><th scope="col">対象</th><th scope="col">種類</th><th scope="col">メッセージ</th><th aria-label="操作" scope="col" /></tr></thead>
               <tbody>
-                {[...blockers.map((item) => ({ ...item, blocker: true })), ...warnings].map((item, index) => {
-                  const [target, kind] = warningKind(item);
-                  const level = item.blocker ? "blocker" : item.level === "high" ? "high" : "low";
-                  return (
-                    <tr className={`is-${level === "blocker" ? "blocker" : level}`} key={`${item.code}-${index}`}>
-                      <td className="warn-target">{target}</td>
-                      <td className="warn-kind">
-                        <span className="warn-kind-line">
-                          <span className={`warn-icon is-${level}`} title={LEVEL_LABELS[level]}><WarnIcon level={level} /></span>
-                          <span className={`warn-level is-${level}`}>{LEVEL_LABELS[level]}</span>
-                          <span>{kind}</span>
-                        </span>
-                      </td>
-                      <td className="warn-message">{item.message}</td>
-                      <td className="warn-fix">
-                        <span className="warn-actions">
-                          {onFix && item.code === "order_planned" && item.field ? <button className="btn btn-chip" onClick={() => onFix(item)} type="button">実施にする</button> : null}
-                          {!item.blocker && onDismiss ? (
-                            <button aria-label={`「${item.message}」を今回は確認しない`} className="btn btn-chip warn-dismiss" onClick={() => onDismiss(warningKey(item))} title="今回はこの確認を出さない（確定の記録には残ります）" type="button">今回は確認しない</button>
-                          ) : null}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {[...blockers.map((item) => ({ ...item, blocker: true })), ...warnings].map(row)}
               </tbody>
             </table>
           </div>
           {onFix && planned > 1 ? <button className="btn btn-chip" onClick={() => onFix({ code: "order_planned_all" })} type="button">予定の {planned} 件をすべて実施済にする</button> : null}
         </>
+      ) : null}
+      {!blockers.length && !warnings.length && preview ? <p className="muted">確認事項はありません。</p> : null}
+      {acknowledged.length ? (
+        <details className="warnings-acknowledged">
+          <summary className="small">前の版で確認済み {acknowledged.length}件（同じ確認事項）</summary>
+          <div className="table-scroll">
+            <table className="data-table warnings-table">
+              <tbody>{acknowledged.map((item, index) => row({ ...item, acknowledged: true }, index))}</tbody>
+            </table>
+          </div>
+        </details>
       ) : null}
       {hiddenCount ? (
         <p className="muted small warnings-hidden">
@@ -141,37 +164,46 @@ export function WarningsDialog({ content, readiness, version, error = "", procee
           </tr>
         </tbody>
       </table>
-      {confirmsInDialog && !blockers.length ? (
+      {confirmsInDialog && !blockers.length && !preview ? (
         <p className="muted small">進むと、値のある眼の検査値を確認済みにし、引き継いだ処方を今回の処方として確定します。</p>
       ) : null}
-      <p className="muted small">確定後も直せます。直して確定するたびに新しい版になり、前の版も残ります。</p>
+      <p className="muted small">確定後は「修正する」で直せます。直して確定するたびに新しい版になり、前の版も残ります。</p>
       <div className="dialog-actions">
-        <button className="btn btn-ghost" onClick={onCancel} type="button">戻って編集</button>
-        <button
-          className="btn btn-primary"
-          disabled={busy || blockers.length > 0}
-          onClick={async () => { setBusy(true); await onProceed(); setBusy(false); }}
-          ref={proceedRef}
-          type="button"
-        >
-          {proceedLabel}
-        </button>
+        <button className="btn btn-ghost" onClick={onCancel} type="button">{preview ? "閉じる" : "戻って編集"}</button>
+        {preview ? null : (
+          <button
+            className="btn btn-primary"
+            disabled={busy || blockers.length > 0}
+            onClick={async () => { setBusy(true); await onProceed(); setBusy(false); }}
+            type="button"
+          >
+            {proceedLabel}
+          </button>
+        )}
       </div>
     </Modal>
   );
 }
 
+// 「変えない」（修正の確定で、受付の状態はそのままにする）
+const KEEP_STATUS = "keep";
+
 // 患者ステータス選択（デジカルの［→］のあと）。左に今の状態、右に次の状態（既定は会計待）。
-export function StatusChoiceDialog({ appointment, statusMenu, labels, loading, error = "", onConfirm, onFinalizeOnly, onCancel }) {
-  const [status, setStatus] = useState("checkout");
+// 修正の確定（amendment）では「変えない」を既定にし、修正の理由を一言入れる欄を出す（会計済の患者を会計待に戻さない）。
+// 最初のフォーカスは選ばれている状態（ラジオ）に置く。［決定］には置かない（Q のあとの Enter ですぐ確定しないため）。
+export function StatusChoiceDialog({ appointment, statusMenu, labels, loading, error = "", onConfirm, onFinalizeOnly, onCancel, amendment = null }) {
+  const [status, setStatus] = useState(amendment ? KEEP_STATUS : "checkout");
+  const [reason, setReason] = useState(() => (amendment && !amendment.auto && amendment.reason !== "修正" ? amendment.reason : ""));
   const [busy, setBusy] = useState(false);
   const run = async (action) => {
     setBusy(true);
     await action();
     setBusy(false);
   };
+  const reasonMissing = Boolean(amendment) && !reason.trim();
+  const decide = () => run(() => (appointment && status !== KEEP_STATUS ? onConfirm(status, reason.trim()) : onFinalizeOnly(reason.trim())));
   return (
-    <Modal busy={busy} className="dialog status-dialog" closeOnBackdrop={false} labelledBy="status-heading" onClose={onCancel}>
+    <Modal busy={busy} className="dialog status-dialog" closeOnBackdrop={false} initialFocus="input[name='next-status']:checked, .status-reason input" labelledBy="status-heading" onClose={onCancel}>
       <h2 id="status-heading">患者ステータス選択</h2>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       {loading ? <p className="loading">受付を確認しています…</p> : (
@@ -184,6 +216,12 @@ export function StatusChoiceDialog({ appointment, statusMenu, labels, loading, e
           {appointment ? (
             <fieldset className="status-next plain-fieldset">
               <legend className="muted small">次のステータス</legend>
+              {amendment ? (
+                <label className="check-line">
+                  <input checked={status === KEEP_STATUS} name="next-status" onChange={() => setStatus(KEEP_STATUS)} type="radio" value={KEEP_STATUS} />
+                  変えない
+                </label>
+              ) : null}
               {statusMenu.map((value) => (
                 <label className="check-line" key={value}>
                   <input checked={status === value} name="next-status" onChange={() => setStatus(value)} type="radio" value={value} />
@@ -194,10 +232,16 @@ export function StatusChoiceDialog({ appointment, statusMenu, labels, loading, e
           ) : null}
         </div>
       )}
+      {amendment ? (
+        <label className="field status-reason">
+          <span>修正の理由（必須・一言）</span>
+          <input className="input" maxLength={200} onChange={(event) => setReason(event.target.value)} placeholder="例: 眼圧の転記誤り" value={reason} />
+        </label>
+      ) : null}
       <div className="dialog-actions">
-        {appointment ? <button className="btn btn-ghost dialog-action-left" disabled={busy || loading} onClick={() => run(onFinalizeOnly)} type="button">確定のみ（受付は変えない）</button> : null}
+        {appointment && !amendment ? <button className="btn btn-ghost dialog-action-left" disabled={busy || loading} onClick={() => run(onFinalizeOnly)} type="button">確定のみ（受付は変えない）</button> : null}
         <button className="btn btn-ghost" onClick={onCancel} type="button">キャンセル</button>
-        <button autoFocus className="btn btn-primary" disabled={busy || loading} onClick={() => run(() => (appointment ? onConfirm(status) : onFinalizeOnly()))} type="button">決定</button>
+        <button className="btn btn-primary" disabled={busy || loading || reasonMissing} onClick={decide} title={reasonMissing ? "修正の理由を入れてください" : undefined} type="button">決定</button>
       </div>
     </Modal>
   );
@@ -278,7 +322,8 @@ export function SendDialog({ patient, encounterId, encounterDate, error = "", on
       <p className="muted small">レセコンが取り込む CSV を保存します。受付が「会計待」なら「会計済」にします。</p>
       <div className="dialog-actions">
         <button className="btn btn-ghost" disabled={busy} onClick={onCancel} type="button">キャンセル</button>
-        <button autoFocus className="btn btn-primary" disabled={busy || state.loading || (!item && !state.error)} onClick={async () => { setBusy(true); await onSend(); setBusy(false); }} type="button">{busy ? "送信中…" : "送信"}</button>
+        {/* ［送信］に最初のフォーカスを置かない（K のあとの Enter ですぐ送らないため） */}
+        <button className="btn btn-primary" disabled={busy || state.loading || (!item && !state.error)} onClick={async () => { setBusy(true); await onSend(); setBusy(false); }} type="button">{busy ? "送信中…" : "送信"}</button>
       </div>
     </Modal>
   );
@@ -418,7 +463,7 @@ export function SetCreateDialog({ api, encounterId, orderSets, setFolders: initi
   );
 }
 
-export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCancel, danger = false, dirty = false }) {
+export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCancel, danger = false, dirty = false, disabled = false }) {
   const [busy, setBusy] = useState(false);
   return (
     <Modal busy={busy} className="dialog" dirty={dirty} labelledBy="confirm-heading" onClose={onCancel}>
@@ -426,22 +471,27 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
       {children}
       <div className="dialog-actions">
         <button className="btn btn-ghost" onClick={onCancel} type="button">キャンセル</button>
-        <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={async () => { setBusy(true); await onConfirm(); setBusy(false); }} type="button">{confirmLabel}</button>
+        <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy || disabled} onClick={async () => { setBusy(true); await onConfirm(); setBusy(false); }} type="button">{confirmLabel}</button>
       </div>
     </Modal>
   );
 }
 
-// 修正理由は任意。空なら「修正」として版に残す。
+// 確定済みのカルテを直すとき（「修正する」）。理由を一言入れてから編集に入る（版に残る）。
+const AMEND_REASONS = ["記載漏れの追記", "転記の誤り", "検査結果の追記", "処方の変更"];
+
 export function AmendDialog({ onConfirm, onCancel }) {
   const [reason, setReason] = useState("");
   return (
-    <ConfirmDialog confirmLabel="修正を始める" dirty={Boolean(reason.trim())} onCancel={onCancel} onConfirm={() => onConfirm(reason.trim())} title="確定済みのカルテを修正">
-      <p>修正内容は新しい版として保存され、元の版も残ります。</p>
+    <ConfirmDialog confirmLabel="修正を始める" dirty={Boolean(reason.trim())} disabled={!reason.trim()} onCancel={onCancel} onConfirm={() => onConfirm(reason.trim())} title="確定済みのカルテを修正">
+      <p>直した内容は確定すると新しい版になり、元の版も残ります。</p>
       <label className="field">
-        <span>修正理由（任意）</span>
-        <textarea autoFocus className="input" onChange={(event) => setReason(event.target.value)} rows={2} value={reason} />
+        <span>修正の理由（必須）</span>
+        <input autoFocus className="input" maxLength={200} onChange={(event) => setReason(event.target.value)} placeholder="例: 眼圧の転記誤り" value={reason} />
       </label>
+      <div aria-label="よく使う理由" className="row-line" role="group">
+        {AMEND_REASONS.map((item) => <button className="btn btn-chip" key={item} onClick={() => setReason(item)} type="button">{item}</button>)}
+      </div>
     </ConfirmDialog>
   );
 }

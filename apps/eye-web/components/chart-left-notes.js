@@ -248,7 +248,8 @@ function TextEntryDialog({ title, dateValue, textValue, onSave, onDelete, onClos
     >
       <div className="cl-form">
         <label className="cl-row"><span>日付</span><input aria-label="問診の日付" className="input input-date" onChange={(event) => setDate(event.target.value)} required type="date" value={date} /></label>
-        <label className="cl-row is-top"><span>内容</span><textarea aria-label="問診の内容" className="input" maxLength={4000} onChange={(event) => setText(event.target.value)} placeholder="来院の理由・いつから・どちらの眼・症状など" rows={6} value={text} /></label>
+        {/* 日付は受診日が入っているので、最初のカーソルは内容に置く */}
+        <label className="cl-row is-top"><span>内容</span><textarea aria-label="問診の内容" autoFocus className="input" maxLength={4000} onChange={(event) => setText(event.target.value)} placeholder="来院の理由・いつから・どちらの眼・症状など" rows={6} value={text} /></label>
       </div>
     </LeftDialog>
   );
