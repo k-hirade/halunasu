@@ -36,6 +36,20 @@ async function cachedAggregate(eyeStore, orgId, now) {
   return value;
 }
 
+// マスター検索の並び替え用: コード → 使用回数（直近 LEARNING_WINDOW_DAYS 日の確定カルテ）。type はマスターの種類。
+// 医薬品は処方の薬剤コード、診療行為はオーダーの診療行為コード、傷病名は病名のコード。
+export async function learningCodeCounts(eyeStore, orgId, type, { now = new Date() } = {}) {
+  const all = await cachedAggregate(eyeStore, orgId, now);
+  const source = { drug: ["prescription", "drugCode"], procedure: ["order", "procedureCode"], disease: ["diagnosis", "code"] }[type];
+  const counts = new Map();
+  if (!source) return counts;
+  const [category, field] = source;
+  for (const bundle of all.items[category] || []) {
+    for (const code of new Set((bundle.rows || []).map((row) => row[field]).filter(Boolean))) counts.set(String(code), (counts.get(String(code)) || 0) + bundle.count);
+  }
+  return counts;
+}
+
 // 確定のたびに、その医院の分を捨てる（次の表示で読み直す）。
 export function invalidateLearningCache(eyeStore, orgId) {
   caches.get(eyeStore)?.delete(orgId);

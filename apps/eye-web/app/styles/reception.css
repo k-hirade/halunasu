@@ -1080,13 +1080,6 @@ span.ap-value {
   padding-top: 9px;
 }
 
-.register-row em {
-  color: var(--red);
-  font-size: var(--fs-xs);
-  font-style: normal;
-  margin-left: 4px;
-}
-
 .register-row small {
   display: block;
   font-size: var(--fs-xs);

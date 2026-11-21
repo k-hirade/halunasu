@@ -509,11 +509,28 @@ fieldset:disabled .input::placeholder {
   font-weight: 700;
 }
 
-.field em {
+/* 必須・任意の印（components/field-label.js）。全画面でこの 1 つだけを使う */
+.field-mark {
+  background: var(--red-soft);
+  border: 1px solid var(--red-line);
+  border-radius: 4px;
   color: var(--red);
+  display: inline-block;
   font-size: var(--fs-xs);
   font-style: normal;
-  margin-left: 4px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin-left: 6px;
+  padding: 0 4px;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.field-mark.is-optional {
+  background: none;
+  border-color: var(--line-strong);
+  color: var(--text-soft);
+  font-weight: 400;
 }
 
 .field-row {

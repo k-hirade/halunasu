@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useEyeApi } from "./eye-api";
 import { EmptyList, InactiveGroup, MasterEditorPanel, MasterRows, MasterSearchInput, MasterToolbar, SectionHead, SettingsDialog, useMasterEditor } from "./settings-master";
 import { COMMON_USAGES, PRESCRIPTION_KIND_LABELS } from "../lib/format";
+import { RequiredMark } from "./field-label";
 import {
   buildFolderTree,
   descendantFolderIds,
@@ -201,7 +202,7 @@ export function OrderSetsSection({ orderSets, setFolders, presets, catalog, canE
       {folderEdit ? (
         <SettingsDialog busy={folderBusy} error={folderError} onClose={() => setFolderEdit(null)} onSubmit={saveFolder} title={folderEdit.folderId ? "フォルダの編集" : "フォルダを追加"}>
           <label className="field">
-            <span>フォルダ名<em>必須</em></span>
+            <span>フォルダ名<RequiredMark /></span>
             <input aria-label="フォルダ名" autoComplete="off" className="input" maxLength={200} onChange={(event) => setFolderEdit((currentEdit) => ({ ...currentEdit, name: event.target.value }))} value={folderEdit.name} />
           </label>
           <label className="field">
@@ -309,7 +310,7 @@ function OrderSetForm({ draft, setDraft, presets, catalog, flat }) {
   return (
     <>
       <label className="field">
-        <span>セット名<em>必須</em></span>
+        <span>セット名<RequiredMark /></span>
         <input autoComplete="off" className="input" maxLength={200} onChange={set("name")} required value={draft.name} />
       </label>
       <div className="field-row">

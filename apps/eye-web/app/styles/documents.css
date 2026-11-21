@@ -99,14 +99,6 @@
   margin: 0;
 }
 
-.doc-required {
-  color: var(--red);
-  font-size: var(--fs-xs);
-  font-style: normal;
-  font-weight: 700;
-  margin-left: 4px;
-}
-
 /* 確定前の確認: 色は状態だけ（左端の帯と点） */
 .doc-checks {
   background: var(--surface);

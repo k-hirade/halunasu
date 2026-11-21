@@ -8,6 +8,8 @@ import { clearClinicHoursCache } from "./use-clinic-hours";
 import { formatDateTime } from "../lib/format";
 import { DOC_TYPE_LABELS, hoursText, MARK_TONE_OPTIONS, newRowKey, SLOT_MINUTE_OPTIONS, stripNewIds, TEMPLATE_PLACEHOLDERS, WEEKDAY_LABELS } from "../lib/admin";
 import { HONORIFIC_OPTIONS } from "../lib/paper";
+import { RequiredMark } from "./field-label";
+import { defaultPresets } from "../lib/presets";
 
 // 施設管理の追加の項目（デジカルの施設管理のメニューに合わせて増やしたもの）。
 // どれも /v1/eye/clinic-config/<項目> を読み書きする。古い API（項目が無い）では「この環境ではまだ使えません」と出す。
@@ -131,7 +133,26 @@ function ConfigList({ label, items, idKey, columns, fields, emptyText, addLabel,
 
 function ConfigField({ field, draft, setDraft }) {
   const value = draft[field.key];
-  const labelText = <span>{field.label}{field.required ? <em>必須</em> : null}</span>;
+  const labelText = <span>{field.label}{field.required ? <RequiredMark /> : null}</span>;
+  // 項目の複数選択（検査の組み合わせ）。並びは選択肢の順にそろえる
+  if (field.type === "codes") {
+    const selected = new Set(value || []);
+    const toggle = (code, on) => {
+      const next = new Set(selected);
+      if (on) next.add(code); else next.delete(code);
+      setDraft({ [field.key]: field.options.map(([optionValue]) => optionValue).filter((optionValue) => next.has(optionValue)) });
+    };
+    return (
+      <fieldset className="field plain-fieldset">
+        <legend className="field-legend">{field.label}{field.required ? <RequiredMark /> : null}</legend>
+        <div className="admin-code-grid">
+          {field.options.map(([optionValue, optionLabel]) => (
+            <label className="field-check" key={optionValue}><input checked={selected.has(optionValue)} onChange={(event) => toggle(optionValue, event.target.checked)} type="checkbox" />{optionLabel}</label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
   if (field.type === "checkbox") {
     return <label className="field-check"><input checked={value !== false} onChange={(event) => setDraft({ [field.key]: event.target.checked })} type="checkbox" />{field.label}</label>;
   }
@@ -200,6 +221,51 @@ export function DocTemplatesSection({ canEdit }) {
 
 function headingsOf(body) {
   return [...String(body || "").matchAll(/^【([^】\n]+)】/gmu)].map((match) => match[1]).join("・");
+}
+
+/* ───────── 検査の組み合わせ（検査依頼・次回予定のボタン） ───────── */
+
+// 保存していなければ既定（eye-contracts の組み合わせ。lib/presets.js の defaultPresets で読む）を出す。
+// 1 つでも直して保存すると、その一覧が院の組み合わせになる。
+export function ExamPresetsSection({ canEdit, catalog = [] }) {
+  const config = useClinicConfig("presets");
+  const [flash, setFlash] = useFlash();
+  const value = config.data?.value || { examRequest: [], nextVisit: [] };
+  const names = new Map(catalog.map((item) => [item.code, item.name]));
+  const itemsOf = (kind) => (value[kind]?.length ? value[kind] : defaultPresets().map((preset) => ({ ...preset, codes: [...preset.codes], active: true })));
+  const save = async (kind, items, message) => { await config.save({ ...value, [kind]: items }); setFlash(message); };
+  const lists = [
+    { kind: "examRequest", label: "検査依頼の組み合わせ", options: catalog.filter((item) => item.kind === "exam" || item.code === "dilation") },
+    { kind: "nextVisit", label: "次回予定の組み合わせ", options: catalog }
+  ];
+  return (
+    <ConfigFrame config={config} description="カルテの「検査依頼」の［＋視・圧］などと、次回予定のボタンです。保存するまでは既定の組み合わせが出ます。" title="検査の組み合わせ">
+      {flash ? <p className="alert alert-ok" role="status">{flash}</p> : null}
+      {lists.map((list) => (
+        <ConfigList
+          addLabel="組み合わせを追加"
+          canEdit={canEdit}
+          columns={[
+            { label: "ボタンの名前", render: (item) => <strong>{item.label}</strong>, text: (item) => item.label },
+            { label: "検査・処置", className: "admin-desc", render: (item) => item.codes.map((code) => names.get(code) || code).join("・") || <span className="muted">—</span> }
+          ]}
+          emptyText="組み合わせはありません。"
+          fields={[
+            { key: "label", label: "ボタンの名前", required: true, max: 30, placeholder: "例: 視・圧・眼底" },
+            { key: "codes", label: "検査・処置", type: "codes", required: true, options: list.options.map((item) => [item.code, item.name]) }
+          ]}
+          idKey="presetId"
+          items={itemsOf(list.kind)}
+          key={list.kind}
+          label={list.label}
+          newItem={() => ({ label: "", codes: [] })}
+          onSaveItems={(items) => save(list.kind, items, `${list.label}を保存しました。次にカルテを開いたときから使えます。`)}
+          validate={(draft) => (draft.codes?.length ? "" : "検査・処置を 1 つ以上選んでください。")}
+        />
+      ))}
+      {!value.examRequest?.length || !value.nextVisit?.length ? <p className="muted small">保存していない一覧は既定の組み合わせです。</p> : null}
+    </ConfigFrame>
+  );
 }
 
 /* ───────── 検査会社・院内検査項目 ───────── */
@@ -344,7 +410,7 @@ function ReceptionLabelList({ labels, canEdit, onSave }) {
         <SettingsDialog busy={busy} error={error} onClose={() => setEditing(null)} onSubmit={submit} title={editing.index < 0 ? "受付ラベルの登録" : "受付ラベルの編集"}>
           <div className="admin-form">
             <label className="field">
-              <span>ラベル名<em>必須</em></span>
+              <span>ラベル名<RequiredMark /></span>
               <input aria-label="ラベル名" autoComplete="off" className="input" maxLength={20} onChange={(event) => setEditing((current) => ({ ...current, name: event.target.value }))} placeholder="例: 散瞳予定" value={editing.name} />
             </label>
           </div>

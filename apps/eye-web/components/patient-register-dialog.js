@@ -9,6 +9,7 @@ import { Modal, useChangedSince } from "./modal";
 import { ageOn, patientBirthLine, todayIso } from "../lib/format";
 import { birthDateLabel, birthDateShort, parseBirthDateInput } from "../lib/birth-date";
 import { autoKana, createKanaCapture, kanaCaptureStep, readingOf } from "../lib/kana-capture";
+import { RequiredMark } from "./field-label";
 
 const SEX_OPTIONS = [["male", "男性"], ["female", "女性"], ["other", "その他"]];
 export const PREFECTURES = [
@@ -269,14 +270,14 @@ export function PatientRegisterDialog({
             </div>
           </div>
           <div className="register-row">
-            <label htmlFor="reg-name">氏名 <em>必須</em></label>
+            <label htmlFor="reg-name">氏名<RequiredMark /></label>
             <div>
               <input autoComplete="off" className="input" disabled={locked} id="reg-name" required value={draft.displayName} {...nameEvents} />
               <small className="muted">日本語入力で打つと、フリガナに読みが入ります。</small>
             </div>
           </div>
           <div className="register-row">
-            <label htmlFor="reg-kana">フリガナ <em>必須</em></label>
+            <label htmlFor="reg-kana">フリガナ<RequiredMark /></label>
             <div>
               <input
                 autoComplete="off"
@@ -293,7 +294,7 @@ export function PatientRegisterDialog({
             </div>
           </div>
           <div className="register-row">
-            <span id="reg-sex-label">性別</span>
+            <span id="reg-sex-label">性別<RequiredMark /></span>
             <div>
               <div className="segmented" role="radiogroup" aria-labelledby="reg-sex-label">
                 {SEX_OPTIONS.map(([value, label]) => (
@@ -304,7 +305,7 @@ export function PatientRegisterDialog({
             </div>
           </div>
           <div className="register-row">
-            <label htmlFor="reg-birth">生年月日</label>
+            <label htmlFor="reg-birth">生年月日<RequiredMark /></label>
             <div>
               <div className="register-birth">
                 <input

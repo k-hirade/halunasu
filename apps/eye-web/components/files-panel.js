@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEyeApi, useEyeFileTransfer } from "./eye-api";
+import { FieldLabel } from "./field-label";
 import { Modal, useChangedSince } from "./modal";
 import { EYE_LABELS, formatDate, formatDateCompact, formatDateTime, todayIso } from "../lib/format";
 import { DateInput } from "./date-input";
@@ -19,6 +20,11 @@ export const FILE_KIND_LABELS = {
   face_photo: "顔写真"
 };
 const ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
+// 眼の画像（右・左・両眼のどれかを選ぶまで取り込めない）。文書・紙カルテ・顔写真などは「指定なし」から始める。
+export const EYE_IMAGE_KINDS = Object.freeze(["oct", "vf", "fundus_photo", "anterior_photo", "topography"]);
+export function eyeRequiredFor(kind) {
+  return EYE_IMAGE_KINDS.includes(kind);
+}
 const MAX_BYTES = 20 * 1024 * 1024;
 
 // ファイルの閲覧用 URL。開発用のメモリ保管はログイン付きで取得して blob URL にする。
@@ -215,7 +221,9 @@ export function ThumbImage({ file, url, failed }) {
 export function UploadDialog({ patientId, encounterId = "", defaultKind = "oct", onClose, onUploaded }) {
   const api = useEyeApi();
   const transfer = useEyeFileTransfer();
-  const [form, setForm] = useState({ kind: defaultKind, eye: "ou", takenOn: todayIso(), title: "" });
+  // 眼は最初は空。眼の画像は選ぶまで取り込めない（両眼のまま取り込まれないように）
+  const [form, setForm] = useState({ kind: defaultKind, eye: "", takenOn: todayIso(), title: "" });
+  const eyeMissing = eyeRequiredFor(form.kind) && !form.eye;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fileName, setFileName] = useState("");
@@ -241,7 +249,7 @@ export function UploadDialog({ patientId, encounterId = "", defaultKind = "oct",
   async function upload(event) {
     event.preventDefault();
     const file = inputRef.current?.files?.[0];
-    if (!file) return;
+    if (!file || eyeMissing) return;
     if (file.size > MAX_BYTES) {
       setError("20MB を超えるファイルは取り込めません。");
       return;
@@ -281,30 +289,31 @@ export function UploadDialog({ patientId, encounterId = "", defaultKind = "oct",
       </label>
       <div className="upload-fields">
         <label className="field">
-          <span>種類</span>
-          <select aria-label="ファイルの種類" className="input" onChange={(event) => setForm({ ...form, kind: event.target.value })} value={form.kind}>
+          <FieldLabel required>種類</FieldLabel>
+          <select aria-label="ファイルの種類" className="input" onChange={(event) => setForm({ ...form, kind: event.target.value, eye: eyeRequiredFor(event.target.value) ? form.eye : "" })} value={form.kind}>
             {Object.entries(FILE_KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="field">
-          <span>眼</span>
-          <select aria-label="ファイルの眼" className="input" onChange={(event) => setForm({ ...form, eye: event.target.value })} value={form.eye}>
-            <option value="">指定なし</option>
+          <FieldLabel required={eyeRequiredFor(form.kind)}>眼</FieldLabel>
+          <select aria-describedby={eyeMissing ? "upload-eye-note" : undefined} aria-invalid={eyeMissing || undefined} aria-label="ファイルの眼" className="input" onChange={(event) => setForm({ ...form, eye: event.target.value })} required={eyeRequiredFor(form.kind)} value={form.eye}>
+            <option value="">{eyeRequiredFor(form.kind) ? "選んでください" : "指定なし"}</option>
             {Object.entries(EYE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="field">
-          <span>検査日</span>
+          <FieldLabel required>検査日</FieldLabel>
           <DateInput aria-label="検査日" className="input" onChange={(event) => setForm({ ...form, takenOn: event.target.value })} value={form.takenOn} />
         </label>
       </div>
+      {eyeMissing ? <p className="muted small" id="upload-eye-note">{FILE_KIND_LABELS[form.kind]}は眼（右眼・左眼・両眼）を選んでから取り込みます。</p> : null}
       <label className="field">
-        <span>題名</span>
+        <FieldLabel optional>題名</FieldLabel>
         <input aria-label="ファイルの題名" className="input" onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="省略時はファイル名" value={form.title} />
       </label>
       <div className="dialog-actions">
         <button className="btn btn-ghost" disabled={busy} onClick={onClose} type="button">キャンセル</button>
-        <button className="btn btn-primary" disabled={busy} type="submit">{busy ? "取り込み中…" : "取り込む"}</button>
+        <button className="btn btn-primary" disabled={busy || eyeMissing} type="submit">{busy ? "取り込み中…" : "取り込む"}</button>
       </div>
     </Modal>
   );

@@ -4,7 +4,7 @@ import { UnapprovedTag } from "./chart-approval";
 import { isUnapproved } from "../lib/approval";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { NEXT_VISIT_PLAN_PRESETS } from "@halunasu/eye-contracts";
+import { defaultPresets } from "../lib/presets";
 import { WarnIcon } from "./chart-icons";
 import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
@@ -450,7 +450,8 @@ const EXAM_EYES = [["od", "右眼"], ["os", "左眼"], ["ou", "両眼"]];
 
 // 検査依頼（デジカルの［検査依頼］）: 診察の途中で、検査をしてほしい項目を選んで検査室へ回す。
 // 選んだ項目は今日のカルテの検査・処置に「予定」として入り（受付一覧・検査室の予定に出る）、受付は「検査中」になる。
-export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, error = "", onSubmit, onCancel }) {
+// presets: 院の検査依頼の組み合わせ（lib/presets.js の clinicPresets）。渡さなければ既定。
+export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, error = "", onSubmit, onCancel, presets = null }) {
   const exams = catalog.filter((item) => item.kind === "exam" || item.code === "dilation");
   const [picked, setPicked] = useState(() => new Set());
   const [eye, setEye] = useState("ou");
@@ -467,7 +468,7 @@ export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointm
       <p className="small">検査してほしい項目を選びます。今日のカルテに「予定」として入り、受付を「{statusLabel}」にします。</p>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       <div aria-label="よく使う組み合わせ" className="exam-request-presets" role="group">
-        {NEXT_VISIT_PLAN_PRESETS.filter((preset) => preset.codes.length).map((preset) => (
+        {(presets || defaultPresets()).map((preset) => (
           <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.codes)} type="button">＋{preset.label}</button>
         ))}
       </div>

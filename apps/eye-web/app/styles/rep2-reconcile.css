@@ -109,7 +109,7 @@
     min-height: 32px;
   }
 
-  .data-table.cl-files-table td a {
+  .cl-file-line.is-name a {
     display: inline-block;
     min-width: 32px;
   }

@@ -523,15 +523,6 @@ button.rc-status:disabled .rc-status-caret {
   width: 150px;
 }
 
-.register-dialog .register-row em {
-  background: var(--red);
-  border-radius: 3px;
-  color: var(--surface);
-  font-size: var(--fs-xs);
-  margin-left: 8px;
-  padding: 1px 5px;
-}
-
 .register-dialog .register-row .input {
   font-size: var(--fs-lg);
   min-height: 40px;

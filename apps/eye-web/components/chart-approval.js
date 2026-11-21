@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Modal } from "./modal";
 import { approvalTag, isUnapproved, versionApproval } from "../lib/approval";
 import { formatDateTime } from "../lib/format";
+import { RequiredMark } from "./field-label";
 
 // カルテの承認（指導医の承認）の画面の部品。トプコン IMAGEnet eカルテの「承認」、研修医のカルテの指導医承認に倣う。
 // 承認を使っていないカルテでは何も出さない（従来の画面のまま）。
@@ -87,7 +88,7 @@ function ReturnDialog({ version, onConfirm, onCancel }) {
       <p className="small">書いた人に直してもらう点を入れます。カルテは確定済みのまま残り、会計へも送れます。</p>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       <label className="field">
-        <span>差し戻しの理由<em>必須</em></span>
+        <span>差し戻しの理由<RequiredMark /></span>
         <textarea
           autoFocus
           className="input"

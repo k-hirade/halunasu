@@ -200,6 +200,36 @@ test("a clinic document template of the same type is the initial body of a new d
   assert.match(certificate.body, /^【傷病名】/u);
 });
 
+test("sets and phrases used in charts come first in the chart lists; settings keep their own order", async () => {
+  const stores = createStores();
+  const director = await signedHeaders(stores.platformStore, "director");
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const viewer = await signedHeaders(stores.platformStore, "viewer");
+  const first = (await request(stores, "POST", "/v1/eye/order-sets", { name: "A 先に登録", orders: [{ name: "視力", code: "va", kind: "exam", eye: "ou" }] }, director)).body.orderSet;
+  const second = (await request(stores, "POST", "/v1/eye/order-sets", { name: "B よく使う", sortOrder: 1, orders: [{ name: "眼圧", code: "iop", kind: "exam", eye: "ou" }] }, director)).body.orderSet;
+  const phraseA = (await request(stores, "POST", "/v1/eye/phrases", { target: "plan", text: "経過観察" }, director)).body.phrase;
+  const phraseB = (await request(stores, "POST", "/v1/eye/phrases", { target: "plan", text: "点眼継続" }, director)).body.phrase;
+
+  assert.equal((await request(stores, "POST", `/v1/eye/order-sets/${second.setId}/used`, {}, viewer)).statusCode, 403);
+  assert.equal((await request(stores, "POST", "/v1/eye/order-sets/eset_none/used", {}, doctor)).statusCode, 404);
+  for (let count = 0; count < 2; count += 1) {
+    const used = await request(stores, "POST", `/v1/eye/order-sets/${second.setId}/used`, {}, doctor);
+    assert.equal(used.statusCode, 200);
+    assert.equal(used.body.usageCount, count + 1);
+  }
+  assert.equal((await request(stores, "POST", `/v1/eye/phrases/${phraseB.phraseId}/used`, {}, doctor)).statusCode, 200);
+
+  const bootstrap = await request(stores, "GET", "/v1/eye/bootstrap", undefined, doctor);
+  assert.deepEqual(bootstrap.body.orderSets.map((item) => item.setId), [second.setId, first.setId]);
+  assert.deepEqual(bootstrap.body.phrases.map((item) => item.phraseId), [phraseB.phraseId, phraseA.phraseId]);
+  assert.deepEqual((await request(stores, "GET", "/v1/eye/order-sets?sort=usage", undefined, doctor)).body.orderSets.map((item) => item.setId), [second.setId, first.setId]);
+  assert.deepEqual((await request(stores, "GET", "/v1/eye/order-sets", undefined, director)).body.orderSets.map((item) => item.setId), [first.setId, second.setId], "the settings list keeps the registered order");
+  // 設定で直しても使った回数は残る
+  await request(stores, "POST", "/v1/eye/order-sets", { setId: second.setId, name: "B 名前を変更", orders: second.orders }, director);
+  const renamed = (await request(stores, "GET", "/v1/eye/order-sets", undefined, director)).body.orderSets.find((item) => item.setId === second.setId);
+  assert.equal(renamed.usageCount, 2);
+});
+
 const ROLE_PROFILES = {
   director: { loginId: "eye-director", globalRoles: ["org_admin"], productRoles: { eye: ["admin", "doctor"] } },
   doctor: { loginId: "eye-doctor", globalRoles: [], productRoles: { eye: ["doctor"] } },

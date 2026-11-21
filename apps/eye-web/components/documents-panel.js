@@ -2,28 +2,19 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useEyeApi } from "./eye-api";
 import { formatDate, formatDateCompact } from "../lib/format";
+import { DOCUMENT_TEMPLATES, DOCUMENT_TYPE_LABELS } from "./document-types";
+import { useDocumentStart } from "./document-picker";
 
-export const DOCUMENT_TYPE_LABELS = { referral: "紹介状", reply: "返書", certificate: "診断書", other: "その他の文書" };
-
-// 「文書作成 ▾」で選ぶ雛形（デジカルのファイルタブの［文書作成▾］にあたる）。書式名と、何が自動で入るか。
-export const DOCUMENT_TEMPLATES = [
-  { type: "referral", label: "紹介状", form: "診療情報提供書", note: "医療機関・患者・傷病名・検査所見・処方・アレルギー" },
-  { type: "reply", label: "返書", form: "診療情報提供書（返書）", note: "傷病名・検査所見・方針" },
-  { type: "certificate", label: "診断書", form: "診断書", note: "傷病名・検査所見" },
-  { type: "other", label: "その他の文書", form: "白紙", note: "宛先と本文だけ" }
-];
+export { DOCUMENT_TEMPLATES, DOCUMENT_TYPE_LABELS };
 
 // 患者の文書（紹介状・返書・診断書）の一覧と作成。デジカルと同じく、上に［文書作成 ▾］［⟳］、下に日付順の表。
 // variant="side" は患者ページの右列用（狭いので表ではなく 1 行ずつ）。既定はカルテ画面の文書タブ用。
 export function DocumentsPanel({ patientId, encounterId = "", canWrite, variant = "default" }) {
   const api = useEyeApi();
-  const router = useRouter();
   const [documents, setDocuments] = useState(null);
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
   const [reloading, setReloading] = useState(false);
 
   const load = useCallback(async () => {
@@ -47,18 +38,10 @@ export function DocumentsPanel({ patientId, encounterId = "", canWrite, variant 
     }
   }
 
-  async function create(type) {
-    if (creating) return;
-    setCreating(true);
-    setError("");
-    try {
-      const payload = await api("/v1/eye/documents", { method: "POST", body: { patientId, encounterId, type } });
-      router.push(`/documents/${payload.document.documentId}`);
-    } catch (nextError) {
-      setError(nextError.message);
-      setCreating(false);
-    }
-  }
+  // 同じ種類の下書きがあれば「続きから」を先に出す（すぐには作らない）
+  const documentStart = useDocumentStart({ patientId, encounterId, documents });
+  const creating = documentStart.busy;
+  const create = documentStart.start;
 
   const sourceNote = encounterId ? "このカルテの内容を差し込みます。" : "直近の確定カルテの内容を差し込みます。";
   const count = documents?.length || 0;
@@ -96,7 +79,8 @@ export function DocumentsPanel({ patientId, encounterId = "", canWrite, variant 
           <h2>文書{count ? <span className="side-count">{count}</span> : null}</h2>
           {toolbar}
         </div>
-        {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
+        {error || documentStart.error ? <p className="alert alert-danger" role="alert">{error || documentStart.error}</p> : null}
+        {documentStart.picker}
         {documents === null ? <p className="loading">読み込み中…</p> : count === 0 ? <p className="empty">文書はまだありません。</p> : (
           <ul className="side-list">
             {documents.map((item) => (
@@ -122,7 +106,8 @@ export function DocumentsPanel({ patientId, encounterId = "", canWrite, variant 
         <h2>文書{count ? <span className="side-count">{count}</span> : null}</h2>
         {toolbar}
       </div>
-      {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
+      {error || documentStart.error ? <p className="alert alert-danger" role="alert">{error || documentStart.error}</p> : null}
+      {documentStart.picker}
       {documents === null ? <p className="loading">読み込み中…</p> : count === 0 ? (
         <p className="empty">文書はまだありません。{canWrite ? "「文書作成」から雛形を選ぶと、カルテの内容を差し込んだ下書きができます。" : ""}</p>
       ) : (

@@ -6,6 +6,7 @@
 //   otherSettings    その他設定（文書の既定の入力方法・操作記録の既定の期間）
 //   approval         カルテの承認（指導医の承認）を使うか（approval.js）
 //   referenceRanges  基準値（バイタル・検査。カルテ左の表の色分けとグラフの線。eye-core の reference-ranges.js）
+//   presets          検査の組み合わせ（検査依頼の「＋視・圧」と次回予定のボタン）。空なら eye-contracts の既定（NEXT_VISIT_PLAN_PRESETS）を使う
 // 受付ラベル・患者マークは受付の設定（reception.js の /v1/eye/reception-settings）だけに保存する。以前この API の
 // receptionLabels に保存した値は、受付の設定を読むときに取り込む（mergeLegacyReceptionLabels）。この API の receptionLabels は 404。
 // 読むのは眼科の役割を持つ全員、直すのは管理者。どれも追加の値で、保存していなければ既定の値を返す（従来の動きのまま）。
@@ -13,7 +14,10 @@
 import { DEFAULT_REFERENCE_RANGES, resolveReferenceRanges, validateReferenceRanges } from "../../../packages/eye-core/src/index.js";
 import { defaultApprovalSettings, validateApprovalSettings } from "./approval.js";
 
-export const CLINIC_CONFIG_SECTIONS = Object.freeze(["docTemplates", "labLists", "clinicHours", "printSettings", "otherSettings", "approval", "referenceRanges"]);
+export const CLINIC_CONFIG_SECTIONS = Object.freeze(["docTemplates", "labLists", "clinicHours", "printSettings", "otherSettings", "approval", "referenceRanges", "presets"]);
+export const PRESET_KINDS = Object.freeze(["examRequest", "nextVisit"]);
+const PRESET_CODE = /^[A-Za-z0-9_:-]{1,80}$/u;
+const MAX_PRESET_CODES = 30;
 export const DOC_TEMPLATE_TYPES = Object.freeze(["referral", "reply", "certificate", "other"]);
 export const WEEKDAYS = Object.freeze(["mon", "tue", "wed", "thu", "fri", "sat", "sun", "holiday"]);
 export const SLOT_MINUTES = Object.freeze([10, 15, 20, 30, 60]);
@@ -36,6 +40,8 @@ export function defaultClinicConfig(section) {
     case "otherSettings": return { documentInputMode: "text", auditDefaultRange: "7d" };
     case "approval": return defaultApprovalSettings();
     case "referenceRanges": return resolveReferenceRanges(DEFAULT_REFERENCE_RANGES);
+    // 空の一覧 = 既定（eye-contracts の NEXT_VISIT_PLAN_PRESETS）をそのまま使う。既定の写しは保存しない
+    case "presets": return { examRequest: [], nextVisit: [] };
     default: throw validationError("unknown settings section", "section");
   }
 }
@@ -135,6 +141,20 @@ const VALIDATORS = {
   },
   referenceRanges(value) {
     return validateReferenceRanges(value);
+  },
+  presets(value, id) {
+    return Object.fromEntries(PRESET_KINDS.map((kind) => [kind, uniqueBy(list(value[kind], kind).map((item, index) => {
+      const field = `${kind}.${index}`;
+      const codes = item.codes === undefined ? [] : item.codes;
+      if (!Array.isArray(codes) || codes.length > MAX_PRESET_CODES) throw validationError(`${field}.codes must be an array of at most ${MAX_PRESET_CODES}`, `${field}.codes`);
+      for (const code of codes) if (typeof code !== "string" || !PRESET_CODE.test(code)) throw validationError(`${field}.codes is invalid`, `${field}.codes`);
+      return {
+        presetId: optionalId(item.presetId, `${field}.presetId`) || id("epst"),
+        label: requiredText(item.label, `${field}.label`, 30),
+        codes: [...new Set(codes)],
+        active: item.active !== false
+      };
+    }), "presetId")]));
   },
   otherSettings(value) {
     return {

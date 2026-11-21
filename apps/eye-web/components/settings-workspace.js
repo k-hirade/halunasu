@@ -9,13 +9,14 @@ import { FacilitySection } from "./settings-facility";
 import { EmptyList, FilterChips, InactiveGroup, MasterEditorPanel, MasterRows, MasterSearchInput, MasterToolbar, SectionHead, useMasterEditor } from "./settings-master";
 import { OrderSetsSection } from "./settings-sets";
 import { UsersSection } from "./settings-users";
-import { ClinicHoursSection, DocTemplatesSection, LabListsSection, OtherSettingsSection, PrintSettingsSection, ReceptionLabelsSection } from "./settings-config";
+import { ClinicHoursSection, DocTemplatesSection, ExamPresetsSection, LabListsSection, OtherSettingsSection, PrintSettingsSection, ReceptionLabelsSection } from "./settings-config";
 import { ReportSection } from "./settings-report";
 import { ChartTemplatesSection } from "./settings-chart-templates";
 import { PHRASE_SOAP_OPTIONS, phraseSoap, SOAP_GROUP_LABELS } from "../lib/chart-soap";
 import { ApprovalSettingsSection, ReferenceRangesSection } from "./settings-approval";
 import { COMMON_USAGES, downloadJson, formatDateTime, PHRASE_TARGET_LABELS, PHRASE_TARGET_SOAP, PRESCRIPTION_KIND_LABELS, SOAP_LABELS, todayIso } from "../lib/format";
 import { daysPerBottle, drugBottleText, drugDefaultText, drugSearchValues, matchesSearch, normalizeSearch, phraseSearchValues } from "../lib/settings";
+import { RequiredMark } from "./field-label";
 
 // デジカルの施設管理と同じく、左にメニュー・右に「見出し + 内容」。医院の情報を先頭に、受付・カルテの候補、帳票、記録・出力の順。
 // 項目はデジカルのメニュー（約 20）のうち、眼科カルテで本当に使えるものだけ（保険・労災・電子処方箋などはレセコン側）。
@@ -30,6 +31,7 @@ const SECTIONS = [
   { key: "chart-templates", label: "記載の型", group: "input" },
   { key: "drugs", label: "よく使う薬剤", group: "input" },
   { key: "lab", label: "検査会社・院内検査項目", group: "input" },
+  { key: "presets", label: "検査の組み合わせ", group: "input" },
   { key: "ranges", label: "基準値（バイタル・検査）", group: "input" },
   { key: "templates", label: "文書雛形", group: "paper" },
   { key: "print", label: "帳票設定", group: "paper" },
@@ -181,6 +183,7 @@ export function SettingsWorkspace() {
           {section === "hours" ? <ClinicHoursSection canEdit={context.canManageSettings} /> : null}
           {section === "labels" ? <ReceptionLabelsSection canEdit={context.canManageSettings} /> : null}
           {section === "lab" ? <LabListsSection canEdit={context.canManageSettings} /> : null}
+          {section === "presets" ? <ExamPresetsSection canEdit={context.canManageSettings} catalog={orderCatalog} /> : null}
           {section === "templates" ? <DocTemplatesSection canEdit={context.canManageSettings} /> : null}
           {section === "print" ? <PrintSettingsSection canEdit={context.canManageSettings} /> : null}
           {section === "other" ? <OtherSettingsSection canEdit={context.canManageSettings} /> : null}
@@ -327,7 +330,7 @@ function DrugPresetForm({ draft, setDraft, presets }) {
   return (
     <>
       <div className="field">
-        <span>薬剤名<em>必須</em></span>
+        <span>薬剤名<RequiredMark /></span>
         <MasterSearchInput
           label="薬剤名"
           onChange={(name) => setDraft((current) => ({ ...current, name }))}
@@ -496,7 +499,7 @@ function PhraseForm({ draft, setDraft }) {
           </select>
         </label>
         <label className="field">
-          <span>表示名（任意）</span>
+          <span>表示名<RequiredMark optional /></span>
           <input autoComplete="off" className="input" maxLength={60} onChange={set("label")} value={draft.label} />
         </label>
       </div>
@@ -508,7 +511,7 @@ function PhraseForm({ draft, setDraft }) {
         <small className="muted">カルテの定型文の一覧で、この区分の見出しの下に出ます。</small>
       </label>
       <label className="field">
-        <span>本文<em>必須</em></span>
+        <span>本文<RequiredMark /></span>
         <textarea className="input phrase-text-input" maxLength={4000} onChange={set("text")} required rows={5} value={draft.text} />
       </label>
       <p className="muted small">

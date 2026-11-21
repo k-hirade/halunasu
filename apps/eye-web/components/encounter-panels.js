@@ -10,6 +10,7 @@ import { SketchThumb } from "./sketch-pad";
 import { formatTime } from "./encounter-sections";
 import { EYE_LABELS, formatDate, formatDateTime, formatShortDate, formatVisualAcuityLine, VISIT_TYPE_LABELS } from "../lib/format";
 import { copyDragProps, findingDragText } from "../lib/chart-dnd";
+import { encounterImages, HistoryImages, usePatientImages } from "./chart-left-files";
 
 // 患者情報・ファイルのタブは chart-left-*.js へ移した（カルテ画面の import はここからのまま）。
 export { PatientInfoTab } from "./chart-left-info";
@@ -138,6 +139,8 @@ export function HistoryTab({ history, editable, onCopy, changes, previous, highl
   // 一覧（表）を開いているときは、表で選んだ 1 件だけを下に出す（デジカルの一覧表示）
   const pickedId = showIndex ? (filtered.some((item) => item.encounterId === picked) ? picked : filtered[0]?.encounterId || "") : "";
   const shown = pickedId ? filtered.filter((item) => item.encounterId === pickedId) : filtered;
+  // その日の画像を各カードに小さく出す（患者の画像を 1 回だけ読む）
+  const images = usePatientImages(history[0]?.patientId || "", null);
 
   return (
     <div className="history-tab">
@@ -152,9 +155,10 @@ export function HistoryTab({ history, editable, onCopy, changes, previous, highl
       {history.length && !filtered.length ? <p className="empty">「{keyword}」を含むカルテはありません。</p> : null}
       <ol className="history-pane">
         {shown.map((encounter) => (
-          <HistoryCard editable={editable} encounter={encounter} highlighted={highlightId === encounter.encounterId} key={encounter.encounterId} onCopy={onCopy} />
+          <HistoryCard editable={editable} encounter={encounter} highlighted={highlightId === encounter.encounterId} images={images} key={encounter.encounterId} onCopy={onCopy} />
         ))}
       </ol>
+      {images.viewer}
     </div>
   );
 }
@@ -203,7 +207,7 @@ export function HistoryMatrix({ history, pickedId, onPick }) {
   );
 }
 
-function HistoryCard({ encounter, editable, onCopy, highlighted }) {
+function HistoryCard({ encounter, editable, onCopy, highlighted, images = null }) {
   const content = encounter.content || {};
   const rxGroups = groupRps(content.prescriptions || []);
   const orderGroups = groupRps(content.orders || []);
@@ -253,6 +257,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted }) {
           <Link aria-label={`${formatDate(encounter.encounterDate)} のカルテを開いて編集`} className="btn btn-chip" href={`/encounters/${encounter.encounterId}`} title="このカルテを開く（直すと新しい版になります）">✎</Link>
         </span>
       </div>
+      {images ? <HistoryImages failed={images.failed} files={encounterImages(images.files, encounter)} onOpen={images.open} urls={images.urls} /> : null}
       {primary ? <p className="history-dx-line"><span className="history-label">病名</span>{(content.diagnoses || []).map((item) => diagnosisName(item)).join("、")}</p> : null}
       <div className="history-cols">
         <div className="history-col">

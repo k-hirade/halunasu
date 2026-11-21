@@ -103,7 +103,7 @@ import { buildFacilitySettings, effectiveFacility, facilitiesWithSettings, facil
 import { assertClinicConfigSection, buildClinicConfig, CLINIC_CONFIG_SECTIONS, clinicConfigChangeSummary, clinicConfigView, labCatalogItems, validateClinicConfigInput } from "./clinic-config.js";
 import { fillTemplate, templateValues } from "./doc-templates.js";
 import { buildVisitReport, validateReportRange } from "./reports.js";
-import { invalidateLearningCache, learningList } from "./learning.js";
+import { invalidateLearningCache, learningCodeCounts, learningList } from "./learning.js";
 import { defaultMasterIndex, MASTER_SEARCH_LIMIT, parseLookupCodes } from "./masters.js";
 import { commonModifiers } from "./modifier-common.js";
 import { handleRegularOrderRoute, withoutRegularOrders } from "./regular-orders.js";
@@ -246,15 +246,16 @@ async function routeEyeApiRequest(input = {}) {
     const [facilities, drugPresets, orderSets, setFolders, phrases, staff, facilitySettings, clinicConfig, chartTemplates] = await Promise.all([
       platformStore.listFacilities(orgId),
       eyeStore.listDrugPresets(orgId),
-      Promise.resolve(eyeStore.listOrderSets(orgId)).then(withoutRegularOrders).then(sortSets),
+      // カルテで使うセット・定型文は、よく使う順（使った回数 → 最後に使った日）。設定の画面（GET /order-sets）は登録の順のまま
+      Promise.resolve(eyeStore.listOrderSets(orgId)).then(withoutRegularOrders).then(sortSets).then(byUsage),
       Promise.resolve(eyeStore.listSetFolders(orgId)).then(sortSets),
-      eyeStore.listPhrases(orgId),
+      Promise.resolve(eyeStore.listPhrases(orgId)).then(byUsage),
       // 紙に載せる氏名（memberId → 氏名）。読めなくても起動は止めない（画面側は表示名から括弧を除いて出す）。
       loadEyeStaff(platformStore, eyeStore, orgId).catch(() => []),
       // 医療機関情報（設定）。読めなくても起動は止めず、基本の施設情報で紙を作る。
       loadFacilitySettings(eyeStore, orgId),
       // 施設管理の追加の設定（診療時間・帳票設定など。受付ラベル・患者マークは受付の設定 /v1/eye/reception-settings）。読めなくても起動は止めず、既定の値を使う。
-      loadClinicConfig(eyeStore, orgId, ["labLists", "clinicHours", "printSettings", "otherSettings", "approval", "referenceRanges"]),
+      loadClinicConfig(eyeStore, orgId, ["labLists", "clinicHours", "printSettings", "otherSettings", "approval", "referenceRanges", "presets"]),
       // 記載の型（医師ごと。有効なものだけ）。読めなくても起動は止めない。
       Promise.resolve().then(() => eyeStore.listChartTemplates(orgId)).then(activeChartTemplates).catch(() => [])
     ]);
@@ -268,7 +269,9 @@ async function routeEyeApiRequest(input = {}) {
       drugPresets, orderSets, setFolders, phrases, orderCatalog: [...DEFAULT_ORDER_CATALOG, ...labCatalogItems(clinicConfig.labLists.value)], printNames, chartTemplates,
       clinicConfig: { clinicHours: clinicConfig.clinicHours.value, printSettings: clinicConfig.printSettings.value, otherSettings: clinicConfig.otherSettings.value,
         // カルテの承認を使うか・基準値（バイタル・検査）
-        approval: clinicConfig.approval.value, referenceRanges: clinicConfig.referenceRanges.value } });
+        approval: clinicConfig.approval.value, referenceRanges: clinicConfig.referenceRanges.value,
+        // 検査依頼・次回予定の組み合わせ（空なら画面が eye-contracts の既定を使う）
+        presets: clinicConfig.presets.value } });
   }
 
   // 公開マスター（医薬品・傷病名・修飾語・診療行為）の検索。語は患者の情報ではないので URL で受け取る。
@@ -282,8 +285,10 @@ async function routeEyeApiRequest(input = {}) {
     if (!Number.isInteger(limit) || limit < 1 || limit > MASTER_SEARCH_LIMIT) throw badRequest(`limit must be 1-${MASTER_SEARCH_LIMIT}`, "limit");
     const index = input.masterIndex || defaultMasterIndex();
     // 修飾語は common=1 のとき、語が空でも眼科でよく使う候補を返す（傷病名編集の右の一覧）
+    // この医院でよく使うもの（学習リストの回数）を上に出す。読めなければ従来の並び
+    const usage = q ? await learningCodeCounts(eyeStore, orgId, type, { now: new Date(now) }).catch(() => null) : null;
     const results = q
-      ? index.search({ type, q, limit, eyeOnly: url.searchParams.get("eye") === "1" })
+      ? index.search({ type, q, limit, eyeOnly: url.searchParams.get("eye") === "1", usage })
       : type === "modifier" && url.searchParams.get("common") === "1" ? commonModifiers(index) : [];
     return ok({ type, q, results, available: index.available(type), version: index.meta?.masters?.[type]?.file || "" });
   }
@@ -1295,7 +1300,22 @@ async function routeEyeApiRequest(input = {}) {
   // セット（とフォルダ）は管理者と医師が作る・直す。医師はカルテ画面から「現在のカルテからセットを作成」できる。
   if (method === "GET" && matches(parts, ["v1", "eye", "order-sets"])) {
     const [orderSets, setFolders] = await Promise.all([Promise.resolve(eyeStore.listOrderSets(orgId)).then(withoutRegularOrders).then(sortSets),Promise.resolve(eyeStore.listSetFolders(orgId)).then(sortSets)]);
-    return ok({ orderSets, setFolders });
+    // ?sort=usage はカルテ用（よく使う順）
+    return ok({ orderSets: url.searchParams.get("sort") === "usage" ? byUsage(orderSets) : orderSets, setFolders });
+  }
+
+  // セット・定型文を使った回数（カルテで使うたびに 1 つ増やす）。よく使う順に並べるためだけに使う。
+  if (method === "POST" && parts.length === 5 && parts[4] === "used" && (matches(parts.slice(0, 3), ["v1", "eye", "order-sets"]) || matches(parts.slice(0, 3), ["v1", "eye", "phrases"]))) {
+    requireAccess(context, EYE_WRITE_ROLES, "Eye chart write access is required");
+    requirePlatformCsrf(input.headers || {}, context.session);
+    const isSet = parts[2] === "order-sets";
+    const list = isSet ? await eyeStore.listOrderSets(orgId) : await eyeStore.listPhrases(orgId);
+    const current = list.find((item) => (isSet ? item.setId : item.phraseId) === parts[3]);
+    if (!current) throw notFoundError(isSet ? "set not found" : "phrase not found");
+    const usage = { usageCount: (Number(current.usageCount) || 0) + 1, lastUsedAt: now };
+    if (isSet) await eyeStore.upsertOrderSet(orgId, { setId: current.setId, ...usage });
+    else await eyeStore.upsertPhrase(orgId, { phraseId: current.phraseId, ...usage });
+    return ok(usage);
   }
 
   if (method === "POST" && matches(parts, ["v1", "eye", "order-sets"])) {
@@ -1747,6 +1767,11 @@ async function requireSetFolder(eyeStore, orgId, folderId) {
 // セットとフォルダの並び: sortOrder の小さい順、同じなら名前順（listNamed の名前順を保つ安定な並べ替え）。
 function sortSets(list = []) {
   return [...list].sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0));
+}
+
+// よく使う順（使った回数 → 最後に使った日時）。使っていないものは元の順のまま後ろに並ぶ（並べ替えは安定）。
+function byUsage(list = []) {
+  return [...list].sort((left, right) => (Number(right.usageCount) || 0) - (Number(left.usageCount) || 0) || String(right.lastUsedAt || "").localeCompare(String(left.lastUsedAt || "")));
 }
 
 const SET_PARTS = ["prescriptions", "orders", "diagnoses", "findingsText", "plan"];
