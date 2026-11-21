@@ -96,3 +96,18 @@ test("errors that more typing can fix are quiet while typing and shown when leav
   assert.deepEqual(checkNumber("-1.", { ...DIOPTER, final: true }), { ok: true, value: -1, converted: false });
   assert.equal(checkNumber("-1.25", { ...DIOPTER, final: true }).ok, true);
 });
+
+test("VA: two digits without a decimal point are tenths (03 → 0.3, 12 → 1.2); one digit stays as typed", async () => {
+  const { readVaShorthand } = await import("../lib/exam-number.js");
+  const { isVisualAcuityText } = await import("@halunasu/eye-contracts");
+  assert.equal(readVaShorthand("03"), "0.3");
+  assert.equal(readVaShorthand("12"), "1.2");
+  assert.equal(readVaShorthand("10"), "1.0");
+  assert.equal(readVaShorthand("０７"), "0.7");
+  assert.equal(readVaShorthand("07P"), "0.7p");
+  for (const text of ["1", "2", "0.3", "1.2", "123", "(12)", "n.d.", ""]) assert.equal(readVaShorthand(text), null, text);
+  // 読み替えた値は視力として保存できる。「25」→ 2.5 は視力の段階にないので赤のまま
+  assert.equal(isVisualAcuityText(readVaShorthand("03")), true);
+  assert.equal(isVisualAcuityText(readVaShorthand("12")), true);
+  assert.equal(isVisualAcuityText(readVaShorthand("25")), false);
+});

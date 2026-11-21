@@ -56,3 +56,11 @@ export function checkNumber(text, { min, max, integer = false, step, read = read
   }
   return { ok: true, value, converted: Boolean(parsed.converted) };
 }
+
+// 視力の小数点なし 2 桁の読み替え（度数の「-125」→ -1.25 と同じ考え方）。「03」→ 0.3、「12」→ 1.2、「07p」→ 0.7p。
+// 1 桁（「1」「2」）・小数点のある入力・3 桁以上はそのまま（読み替えない）。読み替えたときだけ文字列を返す。
+export function readVaShorthand(text) {
+  const match = normalizeNumberText(text).match(/^(\d)(\d)(p?)$/iu);
+  if (!match) return null;
+  return `${match[1]}.${match[2]}${match[3].toLowerCase()}`;
+}

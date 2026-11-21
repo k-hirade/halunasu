@@ -61,3 +61,17 @@ test("dirty のときだけ確かめ、答えに従う", () => {
   assert.deepEqual(asked, [DIRTY_CONFIRM_TEXT, DIRTY_CONFIRM_TEXT]);
   assert.equal(DIRTY_CONFIRM_TEXT, "入力中の内容を破棄して閉じますか？");
 });
+
+test("no browser-native confirm windows remain in the eye app (they freeze automated tabs; use ConfirmBox)", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  const offenders = [];
+  for (const dir of ["components", "app", "lib"]) {
+    const base = new URL(`../${dir}/`, import.meta.url);
+    for (const entry of await readdir(base, { recursive: true })) {
+      if (!/\.(m?js|jsx)$/u.test(entry)) continue;
+      const text = await readFile(new URL(entry, base), "utf8");
+      if (/\bwindow\.confirm\s*\(|(^|[^.\w])confirm\s*\(\s*["'`]/mu.test(text)) offenders.push(`${dir}/${entry}`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});

@@ -2731,3 +2731,171 @@ p.rd-import-errors {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 欄の誤り（赤）・読み替え（→ 0.3）を、行の下に 1 行で出す（吹き出しで下の行の欄を隠さない）。
+   width: 0 と min-width: 100% で、長い文でも表の幅を広げない */
+.rd-row-msg td,
+p.rd-row-msg {
+  border-bottom: 1px solid var(--line);
+  padding: 2px 6px 4px;
+}
+
+p.rd-row-msg {
+  border-bottom: 0;
+  margin: -4px 0 8px;
+  padding: 0;
+}
+
+.rd-row-msg-text {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 0;
+}
+
+.rd-row-msg-item + .rd-row-msg-item::before {
+  color: var(--muted);
+  content: " ／ ";
+}
+
+.rd-row-msg-item.is-error {
+  color: var(--red);
+}
+
+.rd-row-msg-item.is-hint {
+  color: var(--text-soft);
+}
+
+/* 赤い欄がある間の登録・確認・保存のボタン（押すと最初の赤い欄へ移る） */
+.rd-page .btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* 眼圧の基準超え（21 mmHg 超）。カルテの検査の欄と同じく、地の色と ↑ の印で示す */
+.rd-iop-field {
+  display: inline-block;
+  position: relative;
+}
+
+.rd-grid .input.input-iop.is-high {
+  background: var(--abnormal-soft);
+  border-color: var(--abnormal);
+  color: var(--abnormal);
+  font-weight: 800;
+  padding-right: 18px;
+}
+
+.rd-iop-mark {
+  color: var(--abnormal);
+  pointer-events: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.rd-average.is-high {
+  color: var(--abnormal);
+}
+
+/* メモ・コメントの欄の、書いた内容の出る範囲（この検査だけ・今回の検査記録全体・診察画面に共有） */
+.rd-field-scope {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  margin-left: 6px;
+}
+
+.mini-head .rd-field-scope {
+  margin-left: 0;
+}
+
+/* 経過グラフ: 矯正視力が無く裸眼で代えた点は白抜き（色だけでなく形で見分ける） */
+.trend-svg .dot.is-bare {
+  fill: var(--surface);
+  stroke-width: 2;
+}
+
+.trend-svg .series-od .dot.is-bare {
+  stroke: var(--od);
+}
+
+.trend-svg .series-os .dot.is-bare {
+  stroke: var(--os);
+}
+
+.legend-item.legend-shape {
+  color: var(--text-soft);
+}
+
+/* 画面内の確認の窓（modal.js の ConfirmBox） */
+.dialog.dialog-confirm {
+  max-width: 440px;
+}
+
+.dialog.dialog-confirm h2 {
+  font-size: var(--fs-lg);
+  margin: 0 0 8px;
+}
+
+/* 数秒で消える成功の通知（flash-toast.js）。画面下の中ほどに重ね、レイアウトは動かさない */
+.flash-slot {
+  bottom: calc(var(--exam-bar-h, var(--actionbar-h, 0px)) + 16px);
+  display: flex;
+  justify-content: center;
+  left: 16px;
+  pointer-events: none;
+  position: fixed;
+  right: 16px;
+  z-index: 70;
+}
+
+.flash-toast {
+  align-items: center;
+  animation: flash-toast-in 0.18s ease-out;
+  background: var(--green-soft);
+  border: 1px solid var(--green-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+  color: var(--green);
+  display: flex;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  gap: 8px;
+  margin: 0;
+  max-width: min(520px, 100%);
+  padding: 8px 8px 8px 14px;
+  pointer-events: auto;
+}
+
+.flash-toast-close {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  flex: 0 0 auto;
+  font-size: var(--fs-lg);
+  line-height: 1;
+  min-height: 28px;
+  min-width: 28px;
+}
+
+@keyframes flash-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-toast {
+    animation: none;
+  }
+}
