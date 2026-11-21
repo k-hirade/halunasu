@@ -111,7 +111,7 @@ test("approval workflow: pending → return with comment → amend → pending v
   assert.equal((await request(stores, "GET", "/v1/eye/approvals", undefined, mentor)).body.count, 0);
 
   // 書いた人が直す（確定のときに開いていた画面からでも、承認で進んだ版に止められずに修正を始められる）
-  const edit = await request(stores, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: finalized.body.encounter.revision, sections: { plan: "眼圧はGAT で測定" } }, resident);
+  const edit = await request(stores, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: finalized.body.encounter.revision, amendmentReason: "差し戻しの対応", sections: { plan: "眼圧はGAT で測定" } }, resident);
   assert.equal(edit.statusCode, 200);
   assert.equal(edit.body.amendStarted, true);
   const refinalized = await request(stores, "POST", `/v1/eye/encounters/${encounterId}/finalize`, { expectedRevision: edit.body.encounter.revision }, resident);
@@ -136,14 +136,14 @@ test("approval workflow: pending → return with comment → amend → pending v
   assert.equal(v1.body.version.content.plan, "");
 
   // 承認後の修正は新しい版で、また承認が要る
-  const edit2 = await request(stores, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: refinalized.body.encounter.revision, sections: { plan: "次回 視野" } }, resident);
+  const edit2 = await request(stores, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: refinalized.body.encounter.revision, amendmentReason: "差し戻しの対応", sections: { plan: "次回 視野" } }, resident);
   assert.equal(edit2.statusCode, 200);
   const v3 = await request(stores, "POST", `/v1/eye/encounters/${encounterId}/finalize`, { expectedRevision: edit2.body.encounter.revision }, resident);
   assert.equal(v3.body.approval.status, "pending");
   assert.equal(v3.body.approval.version, 3);
 
   // 指導医が直して確定したときは、その版をそのまま承認済みにする
-  const edit3 = await request(stores, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: v3.body.encounter.revision, sections: { plan: "次回 視野・OCT" } }, mentor);
+  const edit3 = await request(stores, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: v3.body.encounter.revision, amendmentReason: "差し戻しの対応", sections: { plan: "次回 視野・OCT" } }, mentor);
   const v4 = await request(stores, "POST", `/v1/eye/encounters/${encounterId}/finalize`, { expectedRevision: edit3.body.encounter.revision }, mentor);
   assert.equal(v4.body.approval.status, "approved");
   assert.equal(v4.body.encounter.approval.auto, true);

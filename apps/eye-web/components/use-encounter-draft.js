@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEyeApi } from "./eye-api";
+import { CARRIED_OVER_SECTIONS, clearCarriedOver } from "@halunasu/eye-core";
 import { setIn } from "./encounter-sections";
 
 const AUTOSAVE_MS = 1500;
@@ -10,13 +11,23 @@ const SECTION_LABELS = {
   chiefComplaint: "主訴", history: "現病歴", exam: "検査", findings: "所見", sketches: "シェーマ", diagnoses: "病名",
   assessment: "評価", plan: "方針", prescriptions: "処方", nextVisit: "次回受診", staffNote: "スタッフメモ",
   orders: "検査オーダー", flags: "散瞳・フラグ", meta: "診療日・区分", examConfirmations: "検査値の確認",
-  optical: "眼鏡・CL", counselling: "説明・同意", adherence: "点眼アドヒアランス", examRecords: "検査記録", findingsText: "主訴・所見（自由記載）"
+  optical: "眼鏡・CL", counselling: "説明・同意", adherence: "点眼アドヒアランス", examRecords: "検査記録", findingsText: "主訴・所見（自由記載）",
+  carriedOverSections: "前回からの印"
 };
 
+// 書き換えた欄の「前回から」の印を外す（印が変わったら保存する項目に足す）
+function dropCarriedMarks(current, next, keys, dirty) {
+  const touched = keys.filter((key) => CARRIED_OVER_SECTIONS.includes(key));
+  if (!touched.length) return next;
+  const cleared = clearCarriedOver(next, touched);
+  if (cleared !== next) dirty.add("carriedOverSections");
+  return cleared;
+}
+
 // カルテの下書きを編集・自動保存する。変更した項目だけを送り、他の人が別の項目を更新していれば取り込む。
-// allowFinalizedEdit: 確定済みのカルテも医師はそのまま編集できる（デジカルの直接編集）。保存すると API が修正を始め、
-// 次の確定で新しい版になる（確定した版はそのまま残る）。検査ページなどは従来どおり確定済みを読むだけにする。
-export function useEncounterDraft(encounterId, { allowFinalizedEdit = false } = {}) {
+// 確定済みのカルテは読むだけ。カルテ画面の「修正する」（理由を入れる）で下書きに戻してから編集する。
+// 前回から写した欄（carriedOverSections）は、その欄を書き換えたら印を外す。
+export function useEncounterDraft(encounterId) {
   const api = useEyeApi();
   const [detail, setDetail] = useState(null);
   const [context, setContext] = useState(null);
@@ -84,9 +95,7 @@ export function useEncounterDraft(encounterId, { allowFinalizedEdit = false } = 
   }, [load]);
 
   const encounter = detail?.encounter;
-  const editable = Boolean(encounter && context?.canWrite && (
-    encounter.status === "draft" || (allowFinalizedEdit && encounter.status === "finalized" && context?.canFinalize)
-  ));
+  const editable = Boolean(encounter && context?.canWrite && encounter.status === "draft");
 
   const save = useCallback(async () => {
     if (!dirtyRef.current.size || !editable) return true;
@@ -179,16 +188,17 @@ export function useEncounterDraft(encounterId, { allowFinalizedEdit = false } = 
   }, [save]);
 
   const update = useCallback((path, value) => {
-    setContent((current) => setIn(current, path, value));
+    setContent((current) => dropCarriedMarks(current, setIn(current, path, value), [path[0]], dirtyRef.current));
     dirtyRef.current.add(path[0]);
     setSaveState("dirty");
   }, []);
 
-  const replaceContent = useCallback((next) => {
+  const replaceContent = useCallback((input) => {
     setContent((current) => {
-      for (const key of Object.keys(next)) {
-        if (JSON.stringify(next[key]) !== JSON.stringify(current?.[key])) dirtyRef.current.add(key);
-      }
+      const changed = Object.keys(input).filter((key) => JSON.stringify(input[key]) !== JSON.stringify(current?.[key]));
+      // 印そのものを書き換えた（「このまま」）ときは、そのまま使う
+      const next = changed.includes("carriedOverSections") ? input : dropCarriedMarks(current, input, changed, dirtyRef.current);
+      for (const key of changed) dirtyRef.current.add(key);
       return next;
     });
     setSaveState("dirty");

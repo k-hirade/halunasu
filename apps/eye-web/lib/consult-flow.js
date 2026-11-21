@@ -65,6 +65,14 @@ export function publishWaitingCount(count) {
   window.dispatchEvent(new CustomEvent(WAITING_COUNT_EVENT, { detail: count }));
 }
 
+// 受付の状態を変えた画面（カルテの「次へ」など）から、ヘッダーの人数をすぐ取り直してもらう合図
+export const WAITING_REFRESH_EVENT = "halunasu-eye:waiting-refresh";
+
+export function requestWaitingRefresh() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(WAITING_REFRESH_EVENT));
+}
+
 // 段階に入った時刻（受付の状態が最後に変わった時刻）
 export function stageEnteredAt(item) {
   return item.statusHistory?.at(-1)?.at || item.checkedInAt || "";

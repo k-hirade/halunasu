@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoadErrorPage } from "./load-error";
-import { daysUntilNextVisit, diffEncounterContent, evaluateFinalizeReadiness, groupRps } from "@halunasu/eye-core";
+import { allergyNoticeForDrugs, daysUntilNextVisit, diffEncounterContent, evaluateFinalizeReadiness, groupRps } from "@halunasu/eye-core";
 import { APPOINTMENT_STATUS_LABELS, APPOINTMENT_STATUS_MENU, isActiveAppointmentStatus, PER_EYE_PHRASE_TARGETS } from "@halunasu/eye-contracts";
 import { AppointmentDialog } from "./appointment-dialog";
 import { ActsColumn } from "./chart-rp";
@@ -38,6 +38,7 @@ import { applyCopy, appendRpRows } from "../lib/chart-copy";
 import { copyBaseContent, isUntouchedTemplate, orderChartTemplates } from "../lib/chart-soap";
 import { chartGuide, GUIDE_STATE_LABELS } from "../lib/chart-guide";
 import { approvalBriefOf, approvalGuideItem } from "../lib/approval";
+import { ensureEncounterFor, requestWaitingRefresh } from "../lib/consult-flow";
 import { displayDrugName } from "../lib/drug-name";
 import { ApprovalBar, ApprovalTag } from "./chart-approval";
 import { useBillingHandoff } from "./use-billing-handoff";
@@ -55,15 +56,20 @@ const EXAM_REQUEST_STATUS = "in_exam";
 // 右下の操作（保存・印刷・→次へ）。眼科の検査値と次回予定の作法はトプコンに合わせる。
 export function EncounterEditor({ encounterId }) {
   const router = useRouter();
-  const draft = useEncounterDraft(encounterId, { allowFinalizedEdit: true });
+  // 確定済みのカルテは読み取りの表示。「修正する」（理由を入れる）で編集に入る
+  const draft = useEncounterDraft(encounterId);
   const {
     api, detail, setDetail, context, bootstrap, content, meta, encounter, editable, saveState, error, errorField, setError, conflict,
     load, save, update, replaceContent, saveWith, updateMeta, runAction, confirmExam
   } = draft;
   // 成功・案内のお知らせは小さなトースト（数秒で消える）。同じ文でも出し直せるよう id を持つ。誤りは上の赤い帯に残す
+  // action: { label, run }（削除の「元に戻す」など）。alert: アレルギーなど目立たせる知らせ。ms: 消えるまで
   const [toast, setToast] = useState(null);
-  const setNotice = useCallback((text) => setToast(text ? { text, id: `${Date.now()}-${Math.random()}` } : null), []);
+  const setNotice = useCallback((text, options = {}) => setToast(text ? { text, id: `${Date.now()}-${Math.random()}`, ...options } : null), []);
   const notice = toast?.text || "";
+  // 元に戻す（削除の取り消し）で、いまの内容に戻し入れるための参照
+  const contentNowRef = useRef(null);
+  contentNowRef.current = content;
   // オーダー欄から足した束（rpId）。処置・行為の列でしばらく目立たせる
   const [justAdded, setJustAdded] = useState("");
   // オーダー欄から眼鏡・CL を選んだ回数（処置・行為の列で眼鏡処方の窓を開く合図）
@@ -130,18 +136,27 @@ export function EncounterEditor({ encounterId }) {
   const readiness = useMemo(() => {
     if (!content) return { blockers: [], warnings: [] };
     try {
-      return evaluateFinalizeReadiness(content, { examConfirmations: encounter?.examConfirmations || null, allergyProfile });
+      return evaluateFinalizeReadiness(content, { examConfirmations: encounter?.examConfirmations || null, allergyProfile, visitType: meta?.visitType || encounter?.visitType || "" });
     } catch {
       return { blockers: [], warnings: [] };
     }
-  }, [content, encounter?.examConfirmations, allergyProfile]);
-  // 「今回は確認しない」にした確認を除いた確認事項（次へのバッジと警告一覧に使う）
-  const activeWarnings = useMemo(() => readiness.warnings.filter((item) => !dismissed.has(warningKey(item))), [readiness.warnings, dismissed]);
+  }, [content, encounter?.examConfirmations, allergyProfile, meta?.visitType, encounter?.visitType]);
+  // 修正の確定では、前の版を確定したときに確認済みだった警告（同じ種類）を畳む（毎回同じ警告を出さない）
+  const acknowledgedCodes = useMemo(() => new Set(encounter?.amendment ? (detail?.versions?.at(-1)?.warningCodes || []) : []), [encounter?.amendment, detail?.versions]);
+  // 「今回は確認しない」にした確認と、前の版で確認済みの確認を除いた確認事項（次へのバッジと警告一覧に使う）
+  const activeWarnings = useMemo(
+    () => readiness.warnings.filter((item) => !dismissed.has(warningKey(item)) && !acknowledgedCodes.has(item.code)),
+    [readiness.warnings, dismissed, acknowledgedCodes]
+  );
+  const acknowledgedWarnings = useMemo(
+    () => readiness.warnings.filter((item) => !dismissed.has(warningKey(item)) && acknowledgedCodes.has(item.code)),
+    [readiness.warnings, dismissed, acknowledgedCodes]
+  );
 
-  // トーストは 4 秒で消す（新しいお知らせが来たら数え直す）
+  // トーストは 4 秒で消す（元に戻す・アレルギーの知らせは長めに出す。新しいお知らせが来たら数え直す）
   useEffect(() => {
     if (!toast) return undefined;
-    const handle = setTimeout(() => setToast((current) => (current?.id === toast.id ? null : current)), 4000);
+    const handle = setTimeout(() => setToast((current) => (current?.id === toast.id ? null : current)), toast.ms || (toast.action || toast.alert ? 8000 : 4000));
     return () => clearTimeout(handle);
   }, [toast]);
 
@@ -448,8 +463,8 @@ export function EncounterEditor({ encounterId }) {
   }
 
   async function applyRegular(item) {
-    await applySet({ name: item.name, prescriptions: item.prescriptions, orders: item.orders, plan: "", diagnoses: [] });
-    setNotice(`定期「${item.name}」を入れました。`);
+    const alerted = await applySet({ name: item.name, prescriptions: item.prescriptions, orders: item.orders, plan: "", diagnoses: [] });
+    if (!alerted) setNotice(`定期「${item.name}」を入れました。`);
     try {
       await api(`/v1/eye/regular-orders/${item.setId}`, { method: "PATCH", body: { appliedDate: meta.encounterDate } });
       await loadRegular();
@@ -529,7 +544,16 @@ export function EncounterEditor({ encounterId }) {
       return head ? { ...row, route: head.route, usage: head.usage, timesPerDay: head.timesPerDay, days: head.days, eye: head.eye } : row;
     });
     setJustAdded(rpId);
-    setNotice(`処方に「${displayDrugName(drug.name)}」を追加しました。${selectedRp?.field === "prescriptions" ? "（選択中の Rp）" : ""}`);
+    const added = `処方に「${displayDrugName(drug.name)}」を追加しました。${selectedRp?.field === "prescriptions" ? "（選択中の Rp）" : ""}`;
+    if (!notifyAllergies([drug.name], added)) setNotice(added);
+  }
+
+  // 登録済みのアレルギー・副作用がある患者に薬を足したら、その一覧を目立つ知らせで出す（判定はしない。名前が重なれば「該当の可能性」）
+  function notifyAllergies(names, lead = "") {
+    const text = allergyNoticeForDrugs(names.filter(Boolean), profile);
+    if (!text) return false;
+    setNotice(`${lead ? `${lead} ` : ""}${text}`, { alert: true });
+    return true;
   }
 
   function addOrder(item) {
@@ -540,7 +564,8 @@ export function EncounterEditor({ encounterId }) {
   function addLearning(field, bundle) {
     const rows = (bundle.rows || []).map((row) => (field === "prescriptions" && row.kind !== "comment" ? { ...row, ...(bundle.rp || {}), issued: true, note: "" } : row));
     replaceContent(appendRpRows(content, field, rows));
-    setNotice(`学習リストから「${bundle.label}」を追加しました。`);
+    const added = `学習リストから「${bundle.label}」を追加しました。`;
+    if (field !== "prescriptions" || !notifyAllergies(rows.filter((row) => row.kind !== "comment").map((row) => row.name), added)) setNotice(added);
   }
 
   // セット: 処方は同じ薬を重ねず、オーダーは予定として追加、方針は末尾に足す。自由記載は今回が空のときだけ。病名は患者の病名へ。
@@ -580,7 +605,10 @@ export function EncounterEditor({ encounterId }) {
         }
       }
     }
-    setNotice(`セット「${orderSet.name}」を追加しました。${dxNote}`);
+    const added = `セット「${orderSet.name}」を追加しました。${dxNote}`;
+    if (notifyAllergies(addedRx.map((row) => row.name), added)) return true;
+    setNotice(added);
+    return false;
   }
 
   function insertPhrase(phrase, side) {
@@ -604,6 +632,25 @@ export function EncounterEditor({ encounterId }) {
     setNotice(`主訴・所見に「${text}」を書き込みました。`);
   }
 
+  // 削除の「元に戻す」（複写の「元に戻す」と同じ）。消した行を、いまの内容の元の位置に戻し入れる
+  function notifyRemovedRows(field, removed, label) {
+    if (!removed.length) return;
+    setNotice(`${label}を削除しました。`, {
+      action: {
+        label: "元に戻す",
+        run: () => {
+          const rows = [...(contentNowRef.current?.[field] || [])];
+          for (const { index, row } of [...removed].sort((left, right) => left.index - right.index)) rows.splice(Math.min(index, rows.length), 0, row);
+          update([field], rows);
+        }
+      }
+    });
+  }
+
+  function notifyOpticalRemoved(previousOptical) {
+    setNotice(`${previousOptical?.type === "contact" ? "CL" : "眼鏡"}の欄を外しました。`, { action: { label: "元に戻す", run: () => update(["optical"], previousOptical) } });
+  }
+
   function addOptical(type) {
     update(["optical"], { ...(content.optical || { purpose: "far", od: {}, os: {}, issue: false }), type });
     // 7 列の表は幅の広い窓で開く（処置・行為の列には要約だけ）
@@ -619,6 +666,11 @@ export function EncounterEditor({ encounterId }) {
       const saved = await saveWith((current) => ({ ...current, prescriptions: current.prescriptions.map((item) => ({ ...item, carriedOver: false })) }));
       if (!saved) return;
     }
+    // 前回から写したままの欄（所見・方針など）も、今回の記録として確定する（確定の版には印を残さない）
+    if (Object.values(content.carriedOverSections || {}).some(Boolean)) {
+      const saved = await saveWith((current) => ({ ...current, carriedOverSections: {} }));
+      if (!saved) return;
+    }
     const confirmations = encounter.examConfirmations || {};
     for (const side of SIDES) {
       if (skipped.has(`exam_unconfirmed|content.exam.${side}`)) continue;
@@ -630,6 +682,36 @@ export function EncounterEditor({ encounterId }) {
   }
   proceedRef.current = proceedWarnings;
 
+  // 警告一覧の［直す］: 一覧を閉じて、その欄・オーダーを開く（Rp は光らせ、直す欄にカーソルを置く）
+  const WARNING_PLACES = { exam_unconfirmed: "#sec-exam", chief_complaint_empty: "#sec-findings textarea[aria-label='主訴・所見']", plan_empty: "#field-plan", next_visit_missing: "#sec-next-visit", prescription_carried_over: "#sec-acts" };
+  const FIELD_INPUTS = { usage: "summary.usage-pill", quantity: "input[aria-label='数量']", days: "input[aria-label='回数'], input[aria-label='日数']", eye: ".rp-eye button", name: "input[aria-label='薬剤名']", text: "input" };
+  function goToWarning(item) {
+    setFlow(null);
+    const code = String(item.code || "");
+    const [, field, at, key] = String(item.field || "").split(".");
+    if (code === "diagnosis_name_missing") { openLeft("diagnoses"); return; }
+    if (code === "exam_order_missing") { openCategory("exam"); return; }
+    if ((code === "allergy_unconfirmed" || code === "allergy_registered") && field !== "prescriptions") { openLeft("allergy"); return; }
+    let selector = WARNING_PLACES[code] || (code.startsWith("optical") ? "#sec-optical" : "#sec-acts");
+    let rpId = "";
+    if ((field === "prescriptions" || field === "orders") && Number.isInteger(Number(at)) && at !== undefined) {
+      rpId = groupRps(content[field] || []).find((group) => group.rows.some((row) => row.index === Number(at)))?.rpId || "";
+      if (rpId) selector = `.chart-col-acts [data-rp="${CSS.escape(rpId)}"]`;
+    }
+    if (code === "plan_empty" && !document.querySelector(selector)) document.querySelector("#sec-findings [data-open='plan']")?.click();
+    if (rpId) setJustAdded(rpId);
+    // ダイアログを閉じたあと（後ろの inert が外れてから）に移る
+    setTimeout(() => {
+      const element = document.querySelector(selector);
+      if (!element) return;
+      if (element.tagName === "DETAILS") element.open = true;
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      const target = (FIELD_INPUTS[key] && element.querySelector(FIELD_INPUTS[key])) || (element.matches("textarea, input") ? element : element.querySelector("textarea, input:not([type=hidden]), select, summary"));
+      target?.focus({ preventScroll: true });
+      if (key === "usage" && target?.parentElement?.tagName === "DETAILS") target.parentElement.open = true;
+    }, 60);
+  }
+
   function fixWarning(item) {
     if (item.code === "order_planned_all") {
       update(["orders"], (content.orders || []).map((order) => (order.kind !== "comment" && order.status === "planned" ? { ...order, status: "performed" } : order)));
@@ -639,26 +721,28 @@ export function EncounterEditor({ encounterId }) {
     if (Number.isInteger(index)) update(["orders", index, "status"], "performed");
   }
 
-  async function closeVisit(nextStatus) {
-    const payload = await runAction(`/v1/eye/encounters/${encounterId}/close`, { nextStatus, ...(flow?.appointment ? { appointmentId: flow.appointment.appointmentId } : {}) });
+  async function closeVisit(nextStatus, amendmentReason = "") {
+    const payload = await runAction(`/v1/eye/encounters/${encounterId}/close`, { nextStatus, ...(flow?.appointment ? { appointmentId: flow.appointment.appointmentId } : {}), ...(amendmentReason ? { amendmentReason } : {}) });
     if (!payload) return;
+    // 受付の状態が変わったので、ヘッダーの診察待ちの人数をすぐ取り直す
+    if (payload.appointmentMoved) requestWaitingRefresh();
     const result = { ...payload, statusLabel: APPOINTMENT_STATUS_LABELS[nextStatus] };
     // 版の一覧などを読み直す（確定の直後に打ち始めた入力は消さない）
     await load();
     if (payload.nextPatient && !payload.appointmentError) {
       setFlow(null);
-      goToPatient(payload.nextPatient);
+      await goToPatient(payload.nextPatient);
       return;
     }
     setFlow({ step: "result", result });
   }
 
-  async function finalizeOnly() {
+  async function finalizeOnly(amendmentReason = "") {
     if (encounter.status === "finalized" && !encounter.amendment) {
       setFlow(null);
       return;
     }
-    const payload = await runAction(`/v1/eye/encounters/${encounterId}/finalize`, {});
+    const payload = await runAction(`/v1/eye/encounters/${encounterId}/finalize`, amendmentReason ? { amendmentReason } : {});
     if (!payload) return;
     // 先にダイアログを閉じる（ダイアログの間は後ろが inert。読み直しの間もすぐ打ち始められるように）
     setFlow(null);
@@ -676,8 +760,22 @@ export function EncounterEditor({ encounterId }) {
     return true;
   }
 
-  function goToPatient(next) {
-    router.push(next.encounterId ? `/encounters/${next.encounterId}` : `/patients/${next.patientId}`);
+  // 次の患者: その日のカルテを直接開く（まだ無ければ作る。前回の確定カルテがあれば再診）。作れないときは患者ページへ
+  async function goToPatient(next) {
+    if (next.encounterId) {
+      router.push(`/encounters/${next.encounterId}`);
+      return;
+    }
+    if (next.patientId && context?.canWrite) {
+      try {
+        const nextEncounterId = await ensureEncounterFor(api, { patientId: next.patientId, date: meta.encounterDate }, {});
+        router.push(`/encounters/${nextEncounterId}`);
+        return;
+      } catch (nextError) {
+        setNotice(`次の患者のカルテを作れませんでした（${nextError.message}）。`);
+      }
+    }
+    router.push(`/patients/${next.patientId}`);
   }
 
   const profileSaved = (saved) => setDetail((current) => ({ ...current, profile: saved }));
@@ -742,9 +840,15 @@ export function EncounterEditor({ encounterId }) {
           {conflict ? <> （{conflict.sections.join("・")}） <button className="btn btn-chip" onClick={() => load({ force: true })} type="button">最新の内容を読み込む（この端末の未保存の変更は破棄）</button></> : null}
         </p>
       ) : null}
-      {/* 成功・案内は画面下の小さなトースト（4 秒で消える・レイアウトを動かさない）。誤りは上の赤い帯に残す */}
+      {/* 成功・案内は画面右下の小さなトースト（4 秒で消える・レイアウトを動かさない）。誤りは上の赤い帯に残す */}
       <div aria-live="polite" className="chart-toast-slot" role="status">
-        {notice ? <p className="chart-toast" key={toast.id}>{notice} <button aria-label="このお知らせを消す" className="chart-toast-close" onClick={() => setNotice("")} type="button">×</button></p> : null}
+        {notice ? (
+          <p className={`chart-toast${toast.alert ? " is-alert" : ""}`} key={toast.id}>
+            <span>{notice}</span>
+            {toast.action ? <button className="chart-toast-action" onClick={() => { toast.action.run(); setNotice(""); }} type="button">{toast.action.label}</button> : null}
+            <button aria-label="このお知らせを消す" className="chart-toast-close" onClick={() => setNotice("")} type="button">×</button>
+          </p>
+        ) : null}
       </div>
 
       <div className="chart-shell">
@@ -830,8 +934,12 @@ export function EncounterEditor({ encounterId }) {
           {encounter.amendment ? (
             <p className="alert alert-warn chart-alert">確定済み v{encounter.versionCount} を修正中です（理由: {encounter.amendment.reason}）。→ 次へ で確定すると v{encounter.versionCount + 1} になり、前の版も残ります。</p>
           ) : null}
-          {finalizedView && editable ? (
-            <p className="alert alert-info chart-alert">確定済み（v{encounter.versionCount}）。このまま直すと修正になり、→ 次へ で確定すると新しい版として残ります。</p>
+          {/* 確定済みは読み取りの表示。「修正する」で理由を入れてから編集する（直して確定すると新しい版になり、前の版も残る） */}
+          {finalizedView ? (
+            <p className="alert alert-info chart-alert chart-readonly-bar">
+              <span>確定済み（v{encounter.versionCount}）。読み取りの表示です。</span>
+              {context?.canFinalize && context?.canWrite ? <button className="btn btn-primary btn-chip" onClick={() => setDialog("amend")} type="button">修正する</button> : null}
+            </p>
           ) : null}
           {encounter.status === "draft" && !context?.canFinalize ? <p className="alert alert-info chart-alert">下書きとして保存されます。確定は医師が行います。</p> : null}
           <ApprovalBar
@@ -882,6 +990,8 @@ export function EncounterEditor({ encounterId }) {
               justAdded={justAdded}
               onClearAll={() => setDialog("clear-acts")}
               onDropCopy={dropCopy}
+              onOpticalRemoved={notifyOpticalRemoved}
+              onRowsRemoved={notifyRemovedRows}
               onSelectRp={setSelectedRp}
               opticalRequest={opticalRequest}
               selectedRp={selectedRp}
@@ -982,12 +1092,16 @@ export function EncounterEditor({ encounterId }) {
               <button
                 aria-label={`次へ${highWarnings ? `（要確認 ${highWarnings}）` : ""}`}
                 className="action-tile is-next next-button"
-                onClick={startNext}
+                onClick={(event) => {
+                  // 要確認の数字を押したときは、確定に進まずに一覧だけを開く
+                  if (event.target.closest?.(".finalize-count")) setFlow({ step: "warnings", preview: true });
+                  else startNext();
+                }}
                 title={nextTitle}
                 type="button"
               >
                 <NextIcon /><span className="action-tile-label">次へ</span>
-                {highWarnings ? <span className={`finalize-count action-tile-badge${readiness.blockers.length ? " is-alert" : ""}`}>{highWarnings}</span> : null}
+                {highWarnings ? <span className={`finalize-count action-tile-badge${readiness.blockers.length ? " is-alert" : ""}`} title="押すと要確認の一覧を開きます">{highWarnings}</span> : null}
               </button>
             ) : null}
           </span>
@@ -1099,10 +1213,13 @@ export function EncounterEditor({ encounterId }) {
           onCancel={() => setFlow(null)}
           dismissed={dismissed}
           onDismiss={(key) => setDismissed((current) => new Set([...current, key]))}
+          acknowledged={acknowledgedWarnings}
           onFix={fixWarning}
+          onGo={editable ? goToWarning : null}
           onProceed={proceedWarnings}
           onRestore={() => setDismissed(new Set())}
-          proceedLabel={activeWarnings.some((item) => RESOLVED_IN_DIALOG.has(item.code)) ? "確認して次へ" : "次へ"}
+          preview={Boolean(flow.preview)}
+          proceedLabel={[...activeWarnings, ...acknowledgedWarnings].some((item) => RESOLVED_IN_DIALOG.has(item.code)) ? "確認して次へ" : "次へ"}
           readiness={readiness}
           version={encounter.versionCount + 1}
         />
@@ -1114,6 +1231,7 @@ export function EncounterEditor({ encounterId }) {
           labels={APPOINTMENT_STATUS_LABELS}
           loading={flow.loading}
           onCancel={() => setFlow(null)}
+          amendment={encounter.amendment || null}
           onConfirm={closeVisit}
           onFinalizeOnly={finalizeOnly}
           statusMenu={NEXT_STATUS_MENU}

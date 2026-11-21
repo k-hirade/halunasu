@@ -204,11 +204,14 @@
   outline-offset: 1px;
 }
 
+/* 押せないとき（確定前の［送信］など）は、押せるボタンと見分けられるよう枠を点線にして薄くする */
 .action-tile:disabled {
   background: var(--surface-muted);
   border-color: var(--line);
-  color: var(--muted);
-  cursor: default;
+  border-style: dashed;
+  color: var(--placeholder);
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .action-tile-label {
@@ -234,6 +237,7 @@
 }
 
 .action-tile-badge.finalize-count {
+  cursor: pointer;
   line-height: 1.4;
   padding: 0 5px;
   position: absolute;

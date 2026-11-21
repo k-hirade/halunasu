@@ -308,6 +308,25 @@ const STATES = {
     }
   },
   "editor-finalized": { path: finalizedPath },
+  // 確定済みは読み取り。［修正する］で理由を入れるダイアログ
+  "editor-amend": {
+    path: finalizedPath,
+    run: async (page) => {
+      await page.locator(".chart-readonly-bar").getByRole("button", { name: "修正する" }).click();
+      await page.getByRole("dialog", { name: "確定済みのカルテを修正" }).waitFor();
+    }
+  },
+  // 「次へ」の要確認の数字から開く一覧（確定には進まない）
+  "editor-warnings-list": {
+    path: editorPath,
+    run: async (page) => {
+      const badge = page.getByRole("toolbar", { name: "カルテの操作" }).locator(".finalize-count");
+      if (await badge.count()) {
+        await badge.click();
+        await page.getByRole("dialog", { name: "確認事項の一覧" }).waitFor();
+      }
+    }
+  },
   "editor-versions": { path: finalizedPath, run: async (page) => { await chartMenuItem(page, /^版履歴/u); await page.getByRole("dialog", { name: "版履歴" }).waitFor(); } },
   "editor-shortcuts": { path: editorPath, run: async (page) => { await page.getByRole("button", { name: "ショートカット一覧" }).click(); await page.getByRole("dialog", { name: "ショートカット" }).waitFor(); } },
   // ==== replicate-2 eye: シェーマの道具（四角・斜線の塗りで描いた状態） ====

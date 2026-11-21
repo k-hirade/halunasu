@@ -6,20 +6,23 @@ import { calculateEyeDropBottles, groupRps, planItemsFromPreset, setPlanItemsEye
 import { NEXT_VISIT_PLAN_PRESETS, PLAN_ITEM_EYE_LABELS, RP_SHARED_FIELDS } from "@halunasu/eye-contracts";
 import { AdherenceLine, showAdherence } from "./encounter-extras";
 import { formatTime, OpticalSection, parseNumber } from "./encounter-sections";
+import { NumberField } from "./exam-inputs";
 import { closeMenu, COPY_DRAG_TYPE, newRpId, ORDER_BADGES, RX_BADGES, TOPICAL_KINDS } from "./chart-shared";
 import { pointsLabel, useMasterLookup } from "./chart-points";
 import { RpCommentDialog } from "./encounter-dialogs";
 import { Modal } from "./modal";
 import { opticalSummaryLines } from "../lib/optical-summary";
+import { CarriedMark } from "./chart-findings";
 import { addDays, COMMON_USAGES, EYE_LABELS, formatShortDate } from "../lib/format";
 import { displayDrugName } from "../lib/drug-name";
 
 const EYE_CHOICES = [["od", "R"], ["os", "L"], ["ou", "両"]];
 const ORDER_STATUS_LABELS = { planned: "予定", performed: "実施済", cancelled: "取消" };
 const PLAN_EYES = ["od", "os", "ou", "none"];
-// 処方の数値の範囲（API の検証と同じ）。範囲外は入れずに欄の横で知らせる
+// 処方の数値の範囲（API の検証と同じ）。範囲外は保存せず、打った値を欄に残して赤枠で知らせる（NumberField）
 const RX_RANGES = { quantity: { min: 0, max: 999, label: "数量" }, days: { min: 0, max: 365, label: "日数" } };
 const INJECTION_COUNT_LABEL = "回数";
+const INJECTION_COUNT_UNIT = "回";
 
 // 眼鏡・CL 処方: 列には 1 眼 1 行の要約だけを出し、7 列の表は幅の広い窓で開く（狭い列で横スクロールにしない）。
 // オーダー欄から眼鏡・CL を入れたときは、その場で窓を開く。
@@ -52,7 +55,7 @@ function OpticalSummary({ content, editable, encounterId, update, open, setOpen 
 // 束を押すと「選択中」になり、右のオーダー欄で選んだ薬・行為はその束に入る（選択していなければ新しい束）。
 export function ActsColumn({
   content, update, editable, drugPresets, catalog, nextDays, selectedRp, onSelectRp, encounterId, encounterDate,
-  suggestion, bookAction, onDropCopy, onClearAll, invalid = null, justAdded = "", opticalRequest = 0
+  suggestion, bookAction, onDropCopy, onClearAll, invalid = null, justAdded = "", opticalRequest = 0, onRowsRemoved = () => {}, onOpticalRemoved = () => {}
 }) {
   const [dropping, setDropping] = useState(false);
   // 眼鏡・CL の窓: オーダー欄の「眼鏡処方箋」「コンタクトレンズ指示書」を押すたびに開く（opticalRequest が増える）
@@ -123,6 +126,7 @@ export function ActsColumn({
             key={group.rpId}
             nextDays={nextDays}
             number={index + 1}
+            onRemoved={onRowsRemoved}
             onSelect={() => onSelectRp(selectedRp?.field === "prescriptions" && selectedRp.rpId === group.rpId ? null : { field: "prescriptions", rpId: group.rpId })}
             selected={selectedRp?.field === "prescriptions" && selectedRp.rpId === group.rpId}
             update={update}
@@ -152,7 +156,7 @@ export function ActsColumn({
               <strong>{content.optical.type === "contact" ? "コンタクトレンズ" : "眼鏡"}処方</strong>
             </div>
             <OpticalSummary content={content} editable={editable} encounterId={encounterId} open={opticalOpen} setOpen={setOpticalOpen} update={update} />
-            {editable ? <button className="link-button" onClick={() => update(["optical"], { ...content.optical, type: "", issue: false })} type="button">眼鏡・CL の欄を外す</button> : null}
+            {editable ? <button className="link-button" onClick={() => { const before = content.optical; update(["optical"], { ...content.optical, type: "", issue: false }); onOpticalRemoved(before); }} type="button">眼鏡・CL の欄を外す</button> : null}
           </div>
         ) : null}
         <NextPlan
@@ -184,15 +188,7 @@ function RpBadgeMenu({ label, className = "", editable, children, title }) {
   );
 }
 
-// 範囲外の数値は入れない（API で弾かれて英語のエラーになるのを防ぐ）。入れられないときはその理由の文を返す
-function rangeProblem(key, value, injection = false) {
-  const range = RX_RANGES[key];
-  if (!range || value === null || value === undefined) return "";
-  if (value < range.min || value > range.max) return `${key === "days" && injection ? INJECTION_COUNT_LABEL : range.label}は${range.min}〜${range.max}で入れてください。`;
-  return "";
-}
-
-function RxGroup({ group, number, content, update, editable, drugPresets, nextDays, selected, onSelect, invalid = null, justAdded = false }) {
+function RxGroup({ group, number, content, update, editable, drugPresets, nextDays, selected, onSelect, invalid = null, justAdded = false, onRemoved = () => {} }) {
   const rows = content.prescriptions;
   const head = group.head || {};
   const indexes = new Set(group.rows.map((item) => item.index));
@@ -200,23 +196,19 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
   const carried = group.items.some(({ row }) => row.carriedOver);
   const notIssued = group.items.length > 0 && group.items.every(({ row }) => row.issued === false);
   const [commentOpen, setCommentOpen] = useState(false);
-  // 範囲外の入力を入れなかったときの文 { index, key, message }（index が null は束の共有項目）
-  const [hint, setHint] = useState(null);
   const injection = head.kind === "injection";
-  // 欄の横に出す誤り（保存で API に弾かれた欄、または入れなかった範囲外の入力）
+  // 欄の横に出す誤り（保存で API に弾かれた欄）。範囲外の入力は NumberField が欄の下で知らせる
   function problemOf(key, index = null) {
-    if (hint && hint.key === key && (index === null || hint.index === index)) return hint.message;
     if (!invalid?.field) return "";
     const [field, at, name] = invalid.field.split(".");
     if (field !== "prescriptions" || name !== key || !indexes.has(Number(at))) return "";
     return index === null || Number(at) === index ? invalid.message || "値を確認してください。" : "";
   }
-  function setNumber(key, value, index = null) {
-    const message = rangeProblem(key, value, injection);
-    setHint(message ? { key, index, message } : null);
-    if (message) return;
-    if (index === null) setShared({ [key]: value });
-    else setRow(index, { [key]: value });
+  // 注射は「回数」の 1 欄だけ（デジカルの注射）。会計の数量にも同じ回数を入れる（単位が空なら「回」）
+  function setInjectionCount(value) {
+    update(["prescriptions"], rows.map((row, index) => (indexes.has(index) && row.kind !== "comment"
+      ? { ...row, days: value, quantity: value, unit: row.unit || INJECTION_COUNT_UNIT, carriedOver: false }
+      : row)));
   }
 
   // Rp の共有項目（院内外・用法・回数・日数・眼）は束の全部の薬剤行にそろえる。
@@ -227,11 +219,15 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
   function setRow(index, patch) {
     update(["prescriptions", index], { ...rows[index], carriedOver: false, ...patch });
   }
+  // 削除はすぐに行い、「元に戻す」付きの知らせを出す（encounter-editor.js）
   function removeRow(index) {
+    const row = rows[index];
     update(["prescriptions"], rows.filter((_, rowIndex) => rowIndex !== index));
+    onRemoved("prescriptions", [{ index, row }], row.kind === "comment" ? "コメント" : `「${displayDrugName(row.name) || "薬剤"}」`);
   }
   function removeGroup() {
     update(["prescriptions"], rows.filter((_, rowIndex) => !indexes.has(rowIndex)));
+    onRemoved("prescriptions", group.rows.map(({ row, index }) => ({ index, row })), `Rp${number}`);
   }
   // legacy（rpId の無い 1 行）にコメントを付けるときは、先に rpId を振る
   function addComment(scope, text = "") {
@@ -266,7 +262,10 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
       data-rp={group.rpId}
       onClick={(event) => { if (editable && !event.target.closest("input, select, button, summary, textarea, a, details")) onSelect(); }}
       role="group"
+      title={editable ? (selected ? "選択中: 右のオーダーで選んだ薬はこの Rp に入ります（もう一度押すと解除）" : "押して選ぶと、右のオーダーで選んだ薬をこの Rp に入れます") : undefined}
     >
+      {/* 緑の枠は「選択中」の印: オーダー欄で選んだ薬がこの Rp（同じ用法・日数の束）に入る */}
+      {selected ? <p className="rp-selected-note">選択中: オーダーの薬はこの Rp に入ります</p> : null}
       <ul className="rp-rows">
         {group.rows.map(({ row, index }) => {
           if (row.kind === "comment") {
@@ -309,26 +308,26 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
               {row.carriedOver ? <span className="tag tag-warn rx-carried-tag" title="前回から引き継いだ処方です（未確認）">引継</span> : null}
               {/* 数量〜×は 1 つのかたまり。列が狭いときは薬剤名の下の行に右寄せで落ちる（× だけが 1 行を占めない） */}
               <span className="rp-row-tail">
-                <span className="rp-qty">
-                  {editable ? (
-                    <>
-                      <input
-                        aria-describedby={problemOf("quantity", index) ? `rx-err-${group.rpId}-${index}` : undefined}
-                        aria-invalid={problemOf("quantity", index) ? "true" : undefined}
-                        aria-label="数量"
-                        className={`input input-num rp-qty-input${problemOf("quantity", index) ? " is-invalid" : ""}`}
-                        disabled={row.issued === false}
-                        max={RX_RANGES.quantity.max}
-                        min="0"
-                        onChange={(event) => setNumber("quantity", parseNumber(event.target.value), index)}
-                        step="any"
-                        type="number"
-                        value={row.quantity ?? ""}
-                      />
-                      <input aria-label="単位" className="input rp-unit-input" disabled={row.issued === false} maxLength={20} onChange={(event) => setRow(index, { unit: event.target.value })} placeholder="本" value={row.unit || ""} />
-                    </>
-                  ) : <span>{row.issued !== false && row.quantity ? `${row.quantity}${row.unit || ""}` : ""}</span>}
-                </span>
+                {/* 注射は数量を出さない（下の「回数」の 1 欄だけ） */}
+                {row.kind === "injection" ? null : (
+                  <span className="rp-qty">
+                    {editable ? (
+                      <>
+                        <NumberField
+                          aria-describedby={problemOf("quantity", index) ? `rx-err-${group.rpId}-${index}` : undefined}
+                          aria-label="数量"
+                          className={`input input-num rp-qty-input${problemOf("quantity", index) ? " is-invalid" : ""}`}
+                          disabled={row.issued === false}
+                          max={RX_RANGES.quantity.max}
+                          min={RX_RANGES.quantity.min}
+                          onCommit={(value) => setRow(index, { quantity: value })}
+                          value={row.quantity}
+                        />
+                        <input aria-label="単位" className="input rp-unit-input" disabled={row.issued === false} maxLength={20} onChange={(event) => setRow(index, { unit: event.target.value })} placeholder="本" value={row.unit || ""} />
+                      </>
+                    ) : <span>{row.issued !== false && row.quantity ? `${row.quantity}${row.unit || ""}` : ""}</span>}
+                  </span>
+                )}
                 {editable && bottles?.bottles && !(row.quantity === bottles.bottles && row.unit === "本") ? (
                   <button
                     className="btn btn-chip rp-bottles"
@@ -367,18 +366,17 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
           <label className="rp-days">
             {injection ? <span>{INJECTION_COUNT_LABEL}</span> : null}
             {editable ? (
-              <input
+              <NumberField
                 aria-describedby={problemOf("days") ? `rx-err-${group.rpId}-days` : undefined}
-                aria-invalid={problemOf("days") ? "true" : undefined}
                 aria-label={injection ? INJECTION_COUNT_LABEL : "日数"}
                 className={`input input-num rp-days-input${problemOf("days") ? " is-invalid" : ""}`}
+                integer={injection}
                 max={RX_RANGES.days.max}
-                min="0"
-                onChange={(event) => setNumber("days", parseNumber(event.target.value))}
-                type="number"
-                value={head.days ?? ""}
+                min={RX_RANGES.days.min}
+                onCommit={(value) => (injection ? setInjectionCount(value) : setShared({ days: value }))}
+                value={injection ? head.days ?? head.quantity : head.days}
               />
-            ) : <span>{head.days ?? "—"}</span>}
+            ) : <span>{(injection ? head.days ?? head.quantity : head.days) ?? "—"}</span>}
             <span>{injection ? "回" : "日"}</span>
           </label>
           {editable && !injection && head.days && rows.filter((row) => row.kind !== "comment" && row.kind !== "injection").length > group.items.length ? (
@@ -534,6 +532,7 @@ export function NextPlan({ content, update, editable, catalog, encounterDate, su
         {nextDate ? <span className="muted small">{formatShortDate(nextDate)}</span> : null}
         {bookAction}
       </div>
+      <CarriedMark content={content} editable={editable} keys={["nextVisit"]} label="次回" update={update} />
       {editable ? (
         <input aria-label="次回のメモ" className="input rp-plan-note" maxLength={200} onChange={(event) => update(["nextVisit", "note"], event.target.value)} placeholder="メモ（例: 視野検査予定）" value={nextVisit.note || ""} />
       ) : nextVisit.note ? <p className="small">{nextVisit.note}</p> : null}

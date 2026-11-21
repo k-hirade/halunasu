@@ -17,8 +17,8 @@ import {
 import { approvalBrief } from "./approval.js";
 
 // カルテの状態遷移。draft で編集し、finalize で版を確定する。確定後の修正は amend で draft に戻し、次の版として確定する。
-// デジカルと同じく、確定済みのカルテもそのまま編集できる: 確定済みへの保存（PATCH）は自動で修正を始め（理由は任意、
-// 既定は「修正」）、次の確定で新しい版になる。確定した版は消さない・書き換えない（真正性）。
+// 確定済みのカルテは読むだけ。画面の「修正する」（理由を入れて amend）で編集に入る。確定済みへの保存（PATCH）は、
+// 修正の理由（amendmentReason）を付けたときだけ修正を始め、理由の無い保存は止める。確定した版は消さない・書き換えない（真正性）。
 
 export function buildDraftEncounter({ encounterId, orgId, patientSnapshot, input, copySource, planSource = null, createOrderId, actor, now }) {
   let content = input.content
@@ -76,12 +76,17 @@ export function applyEncounterUpdate(loaded, input, { actor, now }) {
   let amendStarted = false;
   if (loaded.status === "finalized") {
     // 確定のあとに承認・差し戻しで版（revision）が進んでも、内容は確定のときのまま。確定のときの版と比べる。
+    if (!String(input.amendmentReason || "").trim()) {
+      const error = conflict("確定済みのカルテです。「修正する」で理由を入れてから直してください。");
+      error.details = { sections: keys };
+      throw error;
+    }
     if (input.expectedRevision < (loaded.finalizedRevision ?? loaded.revision)) {
       const error = conflict("このカルテは確定されました。画面を読み込み直してください。");
       error.details = { sections: keys };
       throw error;
     }
-    current = amendEncounter(loaded, { reason: input.amendmentReason || DEFAULT_AMENDMENT_REASON, actor, now, auto: true });
+    current = amendEncounter(loaded, { reason: input.amendmentReason, actor, now, auto: true });
     amendStarted = true;
   }
 
@@ -260,12 +265,15 @@ function sectionRevision(encounter, key) {
 }
 
 // 確定。止めるのは記録として成り立たない入力（blockers）だけで、確認を促す項目（warnings）は返して確定する。
-// profile（患者の情報）を渡すと、処方があるのにアレルギーが未確認かも見る。
-export function finalizeEncounter(current, { actor, now, profile = null }) {
+// profile（患者の情報）を渡すと、処方があるのにアレルギーが未確認か・登録済みのアレルギーも見る。
+// 「前回から」の印（carriedOverSections）は確定で外す（写した内容を今回の記録として確定する。処方の引き継ぎと同じ）。
+// amendmentReason: 修正の確定で入れ直した一言の理由（空なら修正を始めたときの理由）。
+export function finalizeEncounter(current, { actor, now, profile = null, amendmentReason = "" }) {
   requireDraft(current);
   const version = current.versionCount + 1;
-  const content = validateEncounterContent(current.content);
-  const { blockers, warnings } = evaluateFinalizeReadiness(content, { examConfirmations: current.examConfirmations, allergyProfile: profile });
+  const { carriedOverSections: _carried, ...unmarked } = current.content || {};
+  const content = validateEncounterContent(unmarked);
+  const { blockers, warnings } = evaluateFinalizeReadiness(content, { examConfirmations: current.examConfirmations, allergyProfile: profile, visitType: current.visitType });
   if (blockers.length > 0) {
     const error = new Error(blockers.map((item) => item.message).join(" "));
     error.name = "FinalizeBlockedError";
@@ -297,7 +305,7 @@ export function finalizeEncounter(current, { actor, now, profile = null }) {
     visitType: current.visitType,
     content,
     contentHash: contentHash(content),
-    amendmentReason: current.amendment?.reason || "",
+    amendmentReason: current.amendment ? (String(amendmentReason || "").trim() || current.amendment.reason || "") : "",
     // 確定したときに出ていた確認事項（コードだけ。止めずに確定したことの記録）
     warningCodes: [...new Set(warnings.map((item) => item.code))],
     finalizedBy: actor,

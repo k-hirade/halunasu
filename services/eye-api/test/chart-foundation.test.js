@@ -317,7 +317,8 @@ test("finalizes with warnings, blocks only rows that are not records", async () 
   assert.equal(finalized.statusCode, 200, JSON.stringify(finalized.body));
   const high = finalized.body.warnings.filter((item) => item.level === "high").map((item) => item.code);
   // 患者のアレルギーは未登録（未確認）なので、処方があると確認を促す
-  assert.deepEqual(high, ["exam_unconfirmed", "order_planned", "prescription_eye_missing", "prescription_carried_over", "allergy_unconfirmed"]);
+  // 用法・数量の空は、カルテガイドのチップと同じ判定で警告一覧にも出る
+  assert.deepEqual(high, ["exam_unconfirmed", "order_planned", "prescription_eye_missing", "prescription_usage_missing", "prescription_quantity_missing", "prescription_carried_over", "allergy_unconfirmed"]);
   const logs = await request(stores, "GET", "/v1/eye/audit-logs?category=finalize", undefined, await signedHeaders(stores.platformStore, "director"));
   assert.ok(logs.body.auditLogs[0].safePayload.warningCodes.includes("exam_unconfirmed"));
 
@@ -327,7 +328,7 @@ test("finalizes with warnings, blocks only rows that are not records", async () 
   assert.deepEqual(refused.body.details.blockers.map((item) => item.code), ["diagnosis_name_missing"]);
 });
 
-test("editing a finalized chart starts an amendment automatically and the next finalize adds a version", async () => {
+test("a finalized chart is read-only until an amendment with a reason starts; the next finalize adds a version", async () => {
   const stores = createStores();
   const doctor = await signedHeaders(stores.platformStore, "doctor");
   const orthoptist = await signedHeaders(stores.platformStore, "orthoptist");
@@ -338,37 +339,42 @@ test("editing a finalized chart starts an amendment automatically and the next f
   const revision = v1.body.encounter.revision;
 
   // 修正は医師だけ
-  assert.equal((await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: revision, sections: { plan: "x" } }, orthoptist)).statusCode, 403);
+  assert.equal((await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: revision, amendmentReason: "追記", sections: { plan: "x" } }, orthoptist)).statusCode, 403);
   // 変わらない保存は修正を始めない
   const noop = await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: revision, sections: { plan: "経過観察" } }, doctor);
   assert.equal(noop.body.encounter.status, "finalized");
+  // 確定済みは読み取り: 理由の無い保存は止める（画面の「修正する」で理由を入れてから直す）
+  const silent = await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: revision, sections: { plan: "点眼開始" } }, doctor);
+  assert.equal(silent.statusCode, 409);
+  assert.match(silent.body.message || silent.body.error?.message || JSON.stringify(silent.body), /修正する/u);
+  assert.equal((await request(stores, "GET", `/v1/eye/encounters/${id}`, undefined, doctor)).body.encounter.content.plan, "経過観察");
 
-  const edited = await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: revision, sections: { plan: "点眼開始" } }, doctor);
+  const edited = await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: revision, amendmentReason: "方針の追記", sections: { plan: "点眼開始" } }, doctor);
   assert.equal(edited.statusCode, 200);
   assert.equal(edited.body.amendStarted, true);
   assert.equal(edited.body.encounter.status, "draft");
-  assert.equal(edited.body.encounter.amendment.reason, "修正");
-  assert.equal(edited.body.encounter.amendment.auto, true);
+  assert.equal(edited.body.encounter.amendment.reason, "方針の追記");
   assert.equal(edited.body.encounter.content.plan, "点眼開始");
   // 続けての保存は通常の下書きの保存
   const more = await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: edited.body.encounter.revision, sections: { staffNote: "説明済み" } }, doctor);
   assert.equal(more.body.amendStarted, false);
 
-  const v2 = await request(stores, "POST", `/v1/eye/encounters/${id}/finalize`, { expectedRevision: more.body.encounter.revision }, doctor);
+  // 確定のときに入れ直した一言の理由が版に残る
+  const v2 = await request(stores, "POST", `/v1/eye/encounters/${id}/finalize`, { expectedRevision: more.body.encounter.revision, amendmentReason: "方針の追記（点眼開始）" }, doctor);
   assert.equal(v2.body.version.version, 2);
-  assert.equal(v2.body.version.amendmentReason, "修正");
+  assert.equal(v2.body.version.amendmentReason, "方針の追記（点眼開始）");
   const versions = await request(stores, "GET", `/v1/eye/encounters/${id}`, undefined, doctor);
   assert.deepEqual(versions.body.versions.map((item) => item.version), [1, 2]);
+  assert.ok(Array.isArray(versions.body.versions[0].warningCodes), "each version lists the warnings it was finalized with");
   const first = await request(stores, "GET", `/v1/eye/encounters/${id}/versions/1`, undefined, doctor);
   assert.equal(first.body.version.content.plan, "経過観察", "the first version is kept as it was");
 
-  // 理由を付けた直接編集と、理由なしの修正の開始
-  const withReason = await request(stores, "PATCH", `/v1/eye/encounters/${id}`, { expectedRevision: v2.body.encounter.revision, amendmentReason: "日付の誤り", sections: { plan: "点眼継続" } }, doctor);
-  assert.equal(withReason.body.encounter.amendment.reason, "日付の誤り");
-  const v3 = await request(stores, "POST", `/v1/eye/encounters/${id}/finalize`, { expectedRevision: withReason.body.encounter.revision }, doctor);
-  const amend = await request(stores, "POST", `/v1/eye/encounters/${id}/amend`, { expectedRevision: v3.body.encounter.revision }, doctor);
+  // 「修正する」（amend）で始めた修正は、その理由のまま確定する
+  const amend = await request(stores, "POST", `/v1/eye/encounters/${id}/amend`, { expectedRevision: v2.body.encounter.revision, reason: "日付の誤り" }, doctor);
   assert.equal(amend.statusCode, 200);
-  assert.equal(amend.body.encounter.amendment.reason, "修正");
+  assert.equal(amend.body.encounter.amendment.reason, "日付の誤り");
+  const v3 = await request(stores, "POST", `/v1/eye/encounters/${id}/finalize`, { expectedRevision: amend.body.encounter.revision }, doctor);
+  assert.equal(v3.body.version.amendmentReason, "日付の誤り");
   const logs = await request(stores, "GET", "/v1/eye/audit-logs?category=change", undefined, await signedHeaders(stores.platformStore, "director"));
   assert.ok(logs.body.auditLogs.some((log) => log.eventType === "eye.encounter_amend_started" && log.safePayload?.auto === true));
 });

@@ -121,8 +121,47 @@ export function copyContentForRevisit(previousContent = {}) {
     plan: source.plan,
     prescriptions: source.prescriptions.map((item) => (item.kind === COMMENT_KIND ? { ...item } : { ...item, carriedOver: true })),
     nextVisit: { intervalWeeks: source.nextVisit.intervalWeeks, date: "", note: "" },
-    ...(source.findingsText ? { findingsText: source.findingsText } : {})
+    ...(source.findingsText ? { findingsText: source.findingsText } : {}),
+    ...carriedOverMarks(source)
   };
+}
+
+// 前回から写した欄の印（処方の carriedOver と同じ考え方）。触るか「このまま」を押すまでカルテガイドで ✓ にしない。
+// 写した中身のある欄だけに付ける。欄を書き換えると clearCarriedOver で外す。
+export const CARRIED_OVER_SECTIONS = Object.freeze(["findingsText", "findings", "sketches", "assessment", "plan", "nextVisit"]);
+
+function carriedOverMarks(source) {
+  const has = {
+    findingsText: Boolean(String(source.findingsText || "").trim()),
+    findings: hasFindingText(copyableFindings(source.findings)),
+    sketches: (source.sketches || []).length > 0,
+    assessment: Boolean(String(source.assessment || "").trim()),
+    plan: Boolean(String(source.plan || "").trim()),
+    nextVisit: Boolean(source.nextVisit?.intervalWeeks)
+  };
+  const marks = Object.fromEntries(CARRIED_OVER_SECTIONS.filter((key) => has[key]).map((key) => [key, true]));
+  return Object.keys(marks).length ? { carriedOverSections: marks } : {};
+}
+
+function hasFindingText(value) {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "object") return Object.values(value).some(hasFindingText);
+  return false;
+}
+
+// 前回から写したままの欄か
+export function isCarriedOver(content = {}, key) {
+  return Boolean(content?.carriedOverSections?.[key]);
+}
+
+// 書き換えた欄（keys）の「前回から」の印を外す。保存で送れるよう、印が無くなっても空の {} で残す。
+export function clearCarriedOver(content, keys = CARRIED_OVER_SECTIONS) {
+  const marks = content?.carriedOverSections;
+  if (!marks || !keys.some((key) => marks[key])) return content;
+  const rest = Object.fromEntries(Object.entries(marks).filter(([key, value]) => value && !keys.includes(key)));
+  return { ...content, carriedOverSections: rest };
 }
 
 // 処方・オーダーの行を Rp（まとまり）ごとに分ける。rpId の無い行は 1 行で 1 Rp（legacy）。
@@ -401,8 +440,84 @@ export function performExamOrders(orders = [], exam = {}, { actor = null, now = 
   return { orders: next, performed };
 }
 
-// allergyProfile: 患者の { allergies, noKnownAllergies }。渡したときだけアレルギーの確認を見る（null は見ない）。
-export function evaluateFinalizeReadiness(content = {}, { examConfirmations = null, allergyProfile = null } = {}) {
+// 処方の記入漏れ: 用法・数量（注射は回数）。カルテガイドのチップ（chart-guide.js）と確定前の警告一覧で同じ判定を使う。
+// 見ないのは、コメント行・薬剤名の無い行（別に止める）・「今回は出さない」の行。注射の回数は days（古い行は数量）で見る。
+export function prescriptionEntryProblems(prescriptions = []) {
+  const problems = [];
+  prescriptions.forEach((item, index) => {
+    if (!item || item.kind === COMMENT_KIND || item.issued === false || !String(item.name || "").trim()) return;
+    const push = (code, key, message) => problems.push({ code, field: `content.prescriptions.${index}.${key}`, index, message });
+    if (item.kind === "injection") {
+      if (!(Number(item.days) > 0) && !(Number(item.quantity) > 0)) push("injection_count_missing", "days", `「${item.name}」の回数が未入力です。`);
+      return;
+    }
+    if (!item.timesPerDay && !String(item.usage || "").trim()) push("prescription_usage_missing", "usage", `「${item.name}」の用法が未入力です。`);
+    if (!(Number(item.quantity) > 0)) push("prescription_quantity_missing", "quantity", `「${item.name}」の数量が未入力です。`);
+  });
+  return problems;
+}
+
+// ---- 登録済みのアレルギー・副作用薬と薬の照らし合わせ ----
+// 判定はしない（見落とし防止の表示）。名前の一部が重なれば「該当の可能性」とし、重ならなくても登録の一覧はそのまま出す。
+const DRUG_FORM_SUFFIX = /(点眼液|点眼薬|点眼|眼軟膏|軟膏|眼科用|錠|カプセル|細粒|顆粒|散|シロップ|注射液|注射用|注|キット|液|ミニ|OD|ＯＤ)$/u;
+
+function normalizeDrugText(text) {
+  return String(text || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u3041-\u3096]/gu, (char) => String.fromCharCode(char.charCodeAt(0) + 0x60))
+    .replace(/[（(［\[「【][^）)］\]」】]*[）)］\]」】]/gu, "")
+    .replace(/\s+/gu, "");
+}
+
+// 薬の名前の基になる部分（「サワシリン錠250」→「さわしりん」相当、「ラタノプロスト点眼液0.005%」→「ラタノプロスト」）
+function drugBaseName(name) {
+  let text = normalizeDrugText(name).replace(/[\d.,%％]+(mg|g|ml|μg|mcg|単位|%)?/gu, "").replace(/[「」『』・\-ー]+$/u, "");
+  for (let index = 0; index < 3 && DRUG_FORM_SUFFIX.test(text); index += 1) text = text.replace(DRUG_FORM_SUFFIX, "");
+  return text;
+}
+
+// 物質名の基になる部分（「ペニシリン系」→「ペニシリン」、「造影剤アレルギー」→「造影」）
+function substanceKey(substance) {
+  return normalizeDrugText(substance).replace(/(アレルギー|過敏症?|系統?|製剤|剤|類)+$/u, "");
+}
+
+// 患者の登録済みのアレルギー・副作用薬（表示の名前と照らし合わせのキー）
+export function registeredAllergies(profile = null) {
+  if (!profile) return [];
+  const allergies = (profile.allergies || []).filter((item) => String(item?.substance || "").trim()).map((item) => ({
+    label: `${item.substance}${item.reaction ? `（${item.reaction}）` : ""}`,
+    key: substanceKey(item.substance)
+  }));
+  const adverse = (profile.adverseDrugs || []).filter((item) => String(item?.name || "").trim()).map((item) => ({
+    label: `${item.name}（副作用）`,
+    key: drugBaseName(item.name)
+  }));
+  return [...allergies, ...adverse];
+}
+
+// 薬の名前と重なる登録（該当の可能性）。2 文字未満のキーは照らし合わせない（誤って広く当たるため）。
+export function allergyMatchesForDrug(drugName, profile = null) {
+  const base = drugBaseName(drugName);
+  const whole = normalizeDrugText(drugName);
+  if (!base && !whole) return [];
+  return registeredAllergies(profile).filter(({ key }) => key.length >= 2 && (
+    whole.includes(key) || (base.length >= 2 && (base.includes(key) || key.includes(base)))
+  ));
+}
+
+// 薬を足したときのお知らせの文。登録が無ければ ""。
+export function allergyNoticeForDrugs(drugNames = [], profile = null) {
+  const registered = registeredAllergies(profile);
+  if (!registered.length) return "";
+  const matched = drugNames.flatMap((name) => allergyMatchesForDrug(name, profile).map((item) => `「${name}」→ ${item.label}`));
+  if (matched.length) return `アレルギー・副作用に該当の可能性: ${matched.join("、")}`;
+  return `登録済みのアレルギー・副作用: ${registered.map((item) => item.label).join("、")}`;
+}
+
+// allergyProfile: 患者の { allergies, noKnownAllergies, adverseDrugs }。渡したときだけアレルギーを見る（null は見ない）。
+// visitType: "revisit"（再診）なら主訴の空は知らせない（再診のたびに出るため）。
+export function evaluateFinalizeReadiness(content = {}, { examConfirmations = null, allergyProfile = null, visitType = "" } = {}) {
   const blockers = [];
   const warnings = [];
   const high = (code, field, message) => warnings.push({ code, field, message, level: "high" });
@@ -433,6 +548,7 @@ export function evaluateFinalizeReadiness(content = {}, { examConfirmations = nu
     if (!String(item.name || "").trim()) blockers.push({ code: "prescription_name_missing", field: `content.prescriptions.${index}.name`, message: "薬剤名が空の処方があります。" });
     else if ((item.kind === "eye_drop" || item.kind === "eye_ointment") && !item.eye) high("prescription_eye_missing", `content.prescriptions.${index}.eye`, `「${item.name}」の眼（右・左・両）が未指定です。`);
   });
+  for (const item of prescriptionEntryProblems(content.prescriptions || [])) high(item.code, item.field, item.message);
   const carried = (content.prescriptions || []).filter((item) => item.carriedOver && item.kind !== COMMENT_KIND).length;
   if (carried) high("prescription_carried_over", "content.prescriptions", `前回から引き継いだ処方 ${carried}件が未確認です。`);
   // 処方・注射があるのに、アレルギー（あり・なし）を本人に確かめていない
@@ -440,9 +556,21 @@ export function evaluateFinalizeReadiness(content = {}, { examConfirmations = nu
   if (hasDrugs && allergyProfile && !(allergyProfile.allergies || []).length && !allergyProfile.noKnownAllergies) {
     high("allergy_unconfirmed", "profile.allergies", "処方・注射がありますが、アレルギーが未確認です。");
   }
+  // 登録済みのアレルギー・副作用薬がある患者の処方: 名前が重なる薬は「該当の可能性」、なければ登録をそのまま再掲する
+  if (hasDrugs && allergyProfile && registeredAllergies(allergyProfile).length) {
+    let matched = false;
+    (content.prescriptions || []).forEach((item, index) => {
+      if (item.kind === COMMENT_KIND || !String(item.name || "").trim()) return;
+      const hits = allergyMatchesForDrug(item.name, allergyProfile);
+      if (!hits.length) return;
+      matched = true;
+      high("allergy_possible_match", `content.prescriptions.${index}`, `「${item.name}」は登録済みの「${hits.map((hit) => hit.label).join("、")}」に該当の可能性があります。`);
+    });
+    if (!matched) high("allergy_registered", "profile.allergies", `登録済みのアレルギー・副作用: ${registeredAllergies(allergyProfile).map((hit) => hit.label).join("、")}。処方を確認してください。`);
+  }
   for (const item of evaluateOpticalPrescription(content.optical)) high(item.code, item.field, item.message);
   // 主訴は「主訴・所見」の自由記載に書いてもよい
-  if (!String(content.chiefComplaint || "").trim() && !String(content.findingsText || "").trim()) low("chief_complaint_empty", "主訴が空です。");
+  if (visitType !== "revisit" && !String(content.chiefComplaint || "").trim() && !String(content.findingsText || "").trim()) low("chief_complaint_empty", "主訴が空です。");
   if (!String(content.plan || "").trim()) low("plan_empty", "方針が空です。");
   if ((content.prescriptions || []).some((item) => item.kind !== COMMENT_KIND) && !content.nextVisit?.intervalWeeks && !content.nextVisit?.date) {
     low("next_visit_missing", "処方がありますが、次回受診が未設定です。");

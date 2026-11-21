@@ -67,7 +67,7 @@ test("runs the draft, finalize, amend, and refinalize lifecycle with immutable v
   // 未確認の検査値は確定を止めない（確認を促す warnings として出る）。ここでは確認してから確定する。
   const detailBefore = await request(stores, "GET", `/v1/eye/encounters/${encounterId}`, undefined, doctor);
   assert.deepEqual(detailBefore.body.readiness.blockers, []);
-  assert.deepEqual(detailBefore.body.readiness.warnings.filter((item) => item.level === "high").map((item) => item.code), ["exam_unconfirmed", "exam_unconfirmed", "allergy_unconfirmed"]);
+  assert.deepEqual(detailBefore.body.readiness.warnings.filter((item) => item.level === "high").map((item) => item.code), ["exam_unconfirmed", "exam_unconfirmed", "prescription_quantity_missing", "allergy_unconfirmed"]);
 
   const confirmed = await request(stores, "POST", `/v1/eye/encounters/${encounterId}/exam-confirm`, { expectedRevision: 2, eye: "both" }, doctor);
   assert.equal(confirmed.body.encounter.examConfirmations.od.by.loginId, "eye-doctor");
@@ -192,6 +192,32 @@ test("revisit copies the previous plan, shows changes, and suggests bottles and 
   );
   assert.equal(detail.body.nextVisitSuggestion.intervalWeeks, 12);
   assert.equal(detail.body.nextVisitSuggestion.basis, "previous_plan");
+});
+
+test("a revisit marks the sections copied from the previous visit until they are edited, and finalizing drops the marks", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const patient = await createPatient(stores, doctor);
+  await finalizedEncounter(stores, doctor, patient.patientId, "2026-07-28", { ...glaucomaContent({ iopOd: 15 }), findings: { od: { fundus: "C/D 0.7" } } });
+  const revisit = await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-10-27" }, doctor);
+  const copied = revisit.body.encounter;
+  assert.equal(copied.visitType, "revisit");
+  assert.deepEqual(copied.content.carriedOverSections, { findings: true, plan: true, nextVisit: true });
+  // 再診は主訴が空でも警告しない
+  const detail = await request(stores, "GET", `/v1/eye/encounters/${copied.encounterId}`, undefined, doctor);
+  assert.ok(!detail.body.readiness.warnings.some((item) => item.code === "chief_complaint_empty"));
+  // 方針を書き換えた（画面が印を外して送る）
+  const edited = await request(stores, "PATCH", `/v1/eye/encounters/${copied.encounterId}`, {
+    expectedRevision: copied.revision,
+    sections: { plan: "点眼継続・視野", carriedOverSections: { findings: true, nextVisit: true } }
+  }, doctor);
+  assert.equal(edited.statusCode, 200, JSON.stringify(edited.body));
+  assert.deepEqual(edited.body.encounter.content.carriedOverSections, { findings: true, nextVisit: true });
+  const finalized = await request(stores, "POST", `/v1/eye/encounters/${copied.encounterId}/finalize`, { expectedRevision: edited.body.encounter.revision }, doctor);
+  assert.equal(finalized.statusCode, 200);
+  assert.equal("carriedOverSections" in finalized.body.encounter.content, false, "the record does not keep the screen marks");
+  const v1 = await request(stores, "GET", `/v1/eye/encounters/${copied.encounterId}/versions/1`, undefined, doctor);
+  assert.equal("carriedOverSections" in v1.body.version.content, false);
 });
 
 test("uses facility drug presets for bottle capacity", async () => {

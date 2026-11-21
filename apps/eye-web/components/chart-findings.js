@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { clearCarriedOver, isCarriedOver } from "@halunasu/eye-core";
 import { closeMenu, COPY_DRAG_TYPE, insertAtCursor } from "./chart-shared";
 import { CounsellingFields, PatientHistoryLine, previousCdHint } from "./encounter-extras";
 import { NumberField } from "./exam-inputs";
@@ -37,6 +38,21 @@ function readFontSize() {
 function findingsFilled(findings = {}) {
   return SIDES.some((side) => Object.entries(findings[side] || {}).some(([, value]) => value !== null && value !== undefined && value !== ""))
     || Boolean(findings.general);
+}
+
+// 「前回から」の印（再診で前回のカルテから写した欄）。処方の「引継」と同じ考え方で、書き換えるか［このまま］を押すと消え、
+// それまでカルテガイドは ✓ にしない。keys の欄のどれかが写したままなら出す。
+export function CarriedMark({ content, keys, label, editable, update }) {
+  if (!keys.some((key) => isCarriedOver(content, key))) return null;
+  return (
+    <p className="carried-mark" title={`${label}は前回のカルテから写したままです（書き換えるか［このまま］で確認）`}>
+      <span className="tag tag-warn">前回から</span>
+      <span className="carried-mark-text">{label}</span>
+      {editable ? (
+        <button className="btn btn-chip" onClick={() => update(["carriedOverSections"], clearCarriedOver(content, keys).carriedOverSections)} title="写した内容を今回の記載として確認します" type="button">このまま</button>
+      ) : null}
+    </p>
+  );
 }
 
 // 中央の左の列「主訴・所見」（デジカルの 1 つの自由記載＋シェーマ）。上に検査の帯、下に追加の欄。
@@ -117,6 +133,7 @@ export function FindingsColumn({
       </div>
       <div className="chart-col-body">
         <PatientHistoryLine onEdit={onEditHistory} profile={profile} />
+        <CarriedMark content={content} editable={editable} keys={["findingsText"]} label="主訴・所見" update={update} />
         <textarea
           aria-label="主訴・所見"
           className="input findings-text-main"
@@ -127,6 +144,7 @@ export function FindingsColumn({
           ref={textareaRef}
           value={content.findingsText || ""}
         />
+        <CarriedMark content={content} editable={editable} keys={["sketches"]} label="シェーマ" update={update} />
         <div className="sketch-strip" id="sec-sketches">
           {sketches.map((sketch) => (
             <SketchThumb key={sketch.sketchId} onOpen={() => setSketchDialog({ sketch, isNew: false })} sketch={sketch} />
@@ -148,9 +166,11 @@ export function FindingsColumn({
             <textarea aria-label="現病歴・経過" className="input auto-grow" onChange={(event) => update(["history"], event.target.value)} readOnly={!editable} rows={1} value={content.history || ""} />
           </label>
         ) : null}
+        {isOpen("eyes") ? <CarriedMark content={content} editable={editable} keys={["findings"]} label="眼別の所見" update={update} /> : null}
         {isOpen("eyes") ? (
           <EyeFindings content={content} editable={editable} forceOpen={opened.has("eyes") && !filled.eyes} previous={previous} replaceContent={replaceContent} update={update} />
         ) : null}
+        {isOpen("plan") ? <CarriedMark content={content} editable={editable} keys={["assessment", "plan"]} label="評価・方針" update={update} /> : null}
         {isOpen("plan") ? (
           <div className="field-pair" id="field-plan">
             <label className="field">
@@ -178,7 +198,7 @@ export function FindingsColumn({
         {editable && OPTIONAL.some(([key]) => !isOpen(key)) ? (
           <div className="add-chips">
             {OPTIONAL.filter(([key]) => !isOpen(key)).map(([key, label]) => (
-              <button className="add-chip" key={key} onClick={() => open(key)} type="button">＋ {label}</button>
+              <button className="add-chip" data-open={key} key={key} onClick={() => open(key)} type="button">＋ {label}</button>
             ))}
           </div>
         ) : null}

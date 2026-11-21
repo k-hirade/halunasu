@@ -371,7 +371,8 @@ test("accepts the doctor, department and reception memo (stored as note) on appo
 });
 
 test("validates the close, single billing and range inputs", () => {
-  assert.deepEqual(validateCloseEncounterInput({ expectedRevision: 3 }), { expectedRevision: 3, nextStatus: "checkout", appointmentId: "" });
+  assert.deepEqual(validateCloseEncounterInput({ expectedRevision: 3 }), { expectedRevision: 3, nextStatus: "checkout", appointmentId: "", amendmentReason: "" });
+  assert.equal(validateCloseEncounterInput({ expectedRevision: 3, amendmentReason: " 眼圧の転記誤り " }).amendmentReason, "眼圧の転記誤り");
   assert.equal(validateCloseEncounterInput({ expectedRevision: 3, nextStatus: "in_exam" }).nextStatus, "in_exam");
   assert.throws(() => validateCloseEncounterInput({ expectedRevision: 3, nextStatus: "cancelled" }), { field: "nextStatus" });
   assert.throws(() => validateCloseEncounterInput({ expectedRevision: 3, nextStatus: "rebill_waiting" }), { field: "nextStatus" });
@@ -480,4 +481,12 @@ test("short-hand plan presets (視・圧 …) name every exam they contain", asy
     const contained = new Set(preset.codes.map((code) => short[code] || code));
     assert.deepEqual([...contained].sort(), [...named].sort(), `${preset.label} matches ${preset.codes.join(",")}`);
   }
+});
+
+test("carried-over section marks are optional and keep only known true flags", () => {
+  assert.equal("carriedOverSections" in validateEncounterContent({}), false, "old charts keep their shape");
+  assert.deepEqual(validateEncounterContent({ carriedOverSections: { plan: true, findings: false, exam: true, nextVisit: "yes" } }).carriedOverSections, { plan: true });
+  const update = validateUpdateEncounterInput({ expectedRevision: 2, sections: { carriedOverSections: {} } });
+  assert.deepEqual(update.sections.carriedOverSections, {}, "clearing every mark is saved as an empty object");
+  assert.throws(() => validateEncounterContent({ carriedOverSections: [] }), (error) => error.field === "content.carriedOverSections");
 });
