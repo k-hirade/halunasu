@@ -1,12 +1,14 @@
 // 施設管理の「診療時間・予約枠」（clinic-config の clinicHours）を、予約状況の表と予約登録で使う形に直す。画面から切り離した純粋な関数。
 // 未設定（どの曜日にも時間が無い）なら従来どおり: 8〜18 時台を 30 分ごと、どの枠も予約できる。
-// 祝日の行（holiday）は祝日の暦を持っていないため、今は曜日の時間だけで判定する。
+// 祝日（国民の祝日・振替休日）は祝日の行（holiday）の時間で判定する（lib/jp-holidays.js の暦）。
 import { isActiveAppointmentStatus } from "@halunasu/eye-contracts";
+import { holidayName } from "./jp-holidays.js";
 
 export const DEFAULT_SLOT_MINUTES = 30;
 export const DEFAULT_FIRST_HOUR = 8;
 export const DEFAULT_LAST_HOUR = 18;
 const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const DAY_KEYS = [...WEEKDAY_KEYS, "holiday"];
 const WEEKDAY_NAMES = { sun: "日", mon: "月", tue: "火", wed: "水", thu: "木", fri: "金", sat: "土" };
 const SLOT_CHOICES = [10, 15, 20, 30, 60];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/u;
@@ -27,7 +29,7 @@ export function weekdayKeyOf(iso) {
 // clinicHours（API の値。無い・読めないときは null）→ { configured, slotMinutes, days }
 export function scheduleOf(hours) {
   const days = {};
-  for (const key of WEEKDAY_KEYS) {
+  for (const key of DAY_KEYS) {
     days[key] = (Array.isArray(hours?.days?.[key]) ? hours.days[key] : [])
       .map((range) => ({ from: minutesOf(range?.from), to: minutesOf(range?.to) }))
       .filter((range) => range.from !== null && range.to !== null && range.to > range.from);
@@ -37,8 +39,17 @@ export function scheduleOf(hours) {
   return { configured, slotMinutes, days };
 }
 
+// その日の診療時間の行（祝日は祝日の行）
+function dayKeyOf(iso) {
+  return holidayName(iso) ? "holiday" : weekdayKeyOf(iso);
+}
+
+function rangesOf(schedule, iso) {
+  return schedule.days[dayKeyOf(iso)] || [];
+}
+
 export function isClosedDay(schedule, iso) {
-  return Boolean(schedule?.configured) && !schedule.days[weekdayKeyOf(iso)]?.length;
+  return Boolean(schedule?.configured) && !rangesOf(schedule, iso).length;
 }
 
 // その日のその時刻（"HH:MM"）が診療時間の中か。未設定ならいつでも中。
@@ -46,7 +57,7 @@ export function isOpenAt(schedule, iso, time) {
   if (!schedule?.configured) return true;
   const minutes = minutesOf(time);
   if (minutes === null) return true;
-  return (schedule.days[weekdayKeyOf(iso)] || []).some((range) => minutes >= range.from && minutes < range.to);
+  return rangesOf(schedule, iso).some((range) => minutes >= range.from && minutes < range.to);
 }
 
 // 1 時間の中の枠の始まり（分）。10 分なら 0,10,…,50
@@ -91,8 +102,42 @@ export function countBySlot(appointments = [], slotMinutes = DEFAULT_SLOT_MINUTE
 export function outsideHoursNotice(schedule, iso, time) {
   if (!schedule?.configured || !/^\d{4}-\d{2}-\d{2}$/u.test(String(iso || ""))) return "";
   const key = weekdayKeyOf(iso);
-  const ranges = schedule.days[key] || [];
-  if (!ranges.length) return `${WEEKDAY_NAMES[key]}曜は休診日です（施設管理の診療時間）。`;
+  const holiday = holidayName(iso);
+  const dayName = holiday ? `祝日（${holiday}）` : `${WEEKDAY_NAMES[key]}曜`;
+  const ranges = rangesOf(schedule, iso);
+  if (!ranges.length) return `${dayName}は休診日です（施設管理の診療時間）。`;
   if (!time || isOpenAt(schedule, iso, time)) return "";
-  return `診療時間外です（${WEEKDAY_NAMES[key]}曜 ${ranges.map((range) => `${timeOf(range.from)}〜${timeOf(range.to)}`).join("・")}）。`;
+  return `診療時間外です（${dayName} ${ranges.map((range) => `${timeOf(range.from)}〜${timeOf(range.to)}`).join("・")}）。`;
+}
+
+// 次回の予定などの日付の注意。休診日（設定のあるとき）と祝日を出す。どちらでもなければ空。
+export function closedDayNotice(schedule, iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(String(iso || ""))) return "";
+  const holiday = holidayName(iso);
+  if (isClosedDay(schedule, iso)) return holiday ? `祝日（${holiday}）で休診です` : `${WEEKDAY_NAMES[weekdayKeyOf(iso)]}曜は休診日です`;
+  return holiday ? `祝日（${holiday}）です` : "";
+}
+
+// 昼休みなど、その日の診療時間の切れ目（前の終わり〜次の始まり）。表の「昼休み」の印に使う
+export function breaksOf(schedule, iso) {
+  if (!schedule?.configured) return [];
+  const ranges = [...rangesOf(schedule, iso)].sort((left, right) => left.from - right.from);
+  return ranges.slice(1).map((range, index) => ({ from: ranges[index].to, to: range.from })).filter((gap) => gap.to > gap.from);
+}
+
+// 予約の時刻が枠の刻みにのっているか（空欄はのっているとみなす）
+export function isOnSlotStep(time, slotMinutes = DEFAULT_SLOT_MINUTES) {
+  if (!time) return true;
+  const minutes = minutesOf(time);
+  return minutes !== null && minutes % slotMinutes === 0;
+}
+
+// 予約登録で選ぶ、その日の枠（表と同じ時間帯・刻み）と件数。休診の枠も選べる（選ぶと注意が出る）。
+// 返り値: [{ time, count, closed }]。今の値が枠にのっていなければ、その時刻も足す（古い予約の編集）
+export function slotsOfDay(schedule, iso, counts = {}, current = "") {
+  const slotMinutes = schedule?.slotMinutes || DEFAULT_SLOT_MINUTES;
+  const hours = hoursForGrid(schedule, Object.keys(counts));
+  const slots = hours.flatMap((hour) => slotStartsInHour(slotMinutes).map((minute) => timeOf(hour * 60 + minute)));
+  if (current && minutesOf(current) !== null && !slots.includes(current)) slots.push(current);
+  return slots.sort().map((time) => ({ time, count: counts[time] || 0, closed: !isOpenAt(schedule, iso, time) }));
 }

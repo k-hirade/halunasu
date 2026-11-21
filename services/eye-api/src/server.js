@@ -83,7 +83,9 @@ import {
   applyAppointmentStatus,
   applyAppointmentUpdate,
   appointmentView,
+  assertTimeOnSlotStep,
   buildAppointment,
+  findSameDayBooking,
   isActiveAppointment
 } from "./appointments.js";
 import { advancedPatientSearch, loadPatientMarks, loadReceptionSettings, parseAdvancedSearch, routeReception } from "./reception.js";
@@ -883,6 +885,16 @@ async function routeEyeApiRequest(input = {}) {
     const validated = validateCreateAppointmentInput(input.body || {});
     const patient = validated.patientId ? await requirePatient(platformStore, orgId, validated.patientId) : null;
     if (validated.doctorMemberId) await requireDoctorMember(platformStore, orgId, validated.doctorMemberId);
+    if (!validated.walkIn) await assertBookingTime(eyeStore, orgId, validated.time);
+    // 当日受付で、その日の予約がある患者は予約の行で受付する（二重の行を作らない）。ignoreBooking: true なら別の受付として作る
+    if (validated.walkIn && patient && input.body?.ignoreBooking !== true) {
+      const booking = findSameDayBooking(await eyeStore.listAppointmentsByDate(orgId, validated.date), { date: validated.date, patientId: patient.patientId });
+      if (booking) {
+        const error = conflictError(`この日 ${booking.time ? `${booking.time} の` : "（時刻なし）の"}予約があります。予約の行で受付してください。`);
+        error.details = { booking: appointmentView(booking) };
+        throw error;
+      }
+    }
     const appointment = buildAppointment({
       appointmentId: createId("eapt"),
       orgId,
@@ -906,6 +918,9 @@ async function routeEyeApiRequest(input = {}) {
       const patient = validated.patientId ? await requirePatient(platformStore, orgId, validated.patientId) : null;
       if (validated.doctorMemberId && validated.doctorMemberId !== current.doctorMemberId) {
         await requireDoctorMember(platformStore, orgId, validated.doctorMemberId);
+      }
+      if (current.status === "booked" && !current.walkIn && validated.time !== undefined && validated.time !== current.time) {
+        await assertBookingTime(eyeStore, orgId, validated.time);
       }
       const updated = applyAppointmentUpdate(current, validated, {
         patientSnapshot: patient ? patientSnapshot(patient, new Date(now)) : null,
@@ -1652,6 +1667,14 @@ async function loadClinicConfig(eyeStore, orgId, sections = CLINIC_CONFIG_SECTIO
     return [section, clinicConfigView(section, stored)];
   }));
   return Object.fromEntries(entries);
+}
+
+// 予約の時刻を予約枠の刻みにのせる。診療時間が未設定なら予約状況の表と同じ 30 分
+async function assertBookingTime(eyeStore, orgId, time) {
+  if (!time) return;
+  const hours = (await loadClinicConfig(eyeStore, orgId, ["clinicHours"])).clinicHours.value;
+  const configured = Object.values(hours?.days || {}).some((ranges) => Array.isArray(ranges) && ranges.length > 0);
+  assertTimeOnSlotStep(time, configured ? hours.slotMinutes : 30);
 }
 
 async function loadFacilitySettings(eyeStore, orgId) {

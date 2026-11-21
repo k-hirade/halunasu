@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countBySlot, hoursForGrid, isClosedDay, isOpenAt, outsideHoursNotice, scheduleOf, slotStartsInHour } from "../lib/booking-hours.js";
+import { breaksOf, closedDayNotice, countBySlot, hoursForGrid, isClosedDay, isOnSlotStep, isOpenAt, outsideHoursNotice, scheduleOf, slotStartsInHour, slotsOfDay } from "../lib/booking-hours.js";
+import { holidayName } from "../lib/jp-holidays.js";
 
 const HOURS = {
   slotMinutes: 15,
@@ -56,4 +57,59 @@ test("bookings are counted per configured slot and cancelled or absent ones are 
   assert.deepEqual(countBySlot(appointments, 15), { [MONDAY]: { "09:00": 2, "09:15": 1 } });
   assert.deepEqual(countBySlot(appointments, 30), { [MONDAY]: { "09:00": 3 } });
   assert.deepEqual(countBySlot(appointments, 60), { [MONDAY]: { "09:00": 3 } });
+});
+
+test("国民の祝日・振替休日・国民の休日を規則から出す", () => {
+  assert.equal(holidayName("2026-11-23"), "勤労感謝の日");
+  assert.equal(holidayName("2026-01-12"), "成人の日", "the second Monday of January");
+  assert.equal(holidayName("2026-03-20"), "春分の日");
+  assert.equal(holidayName("2026-09-23"), "秋分の日");
+  assert.equal(holidayName("2026-09-22"), "国民の休日", "between 敬老の日 and 秋分の日");
+  assert.equal(holidayName("2026-05-06"), "振替休日", "5/3 is a Sunday");
+  assert.equal(holidayName("2027-02-23"), "天皇誕生日");
+  assert.equal(holidayName("2021-07-23"), "スポーツの日", "the 2021 special date");
+  assert.equal(holidayName("2026-11-24"), "");
+  assert.equal(holidayName("2026-02-13"), "");
+});
+
+test("祝日は祝日の行の時間で判定し、休診なら予約の表と次回の注意に出す", () => {
+  const schedule = scheduleOf(HOURS);
+  // 2026-11-23（月）は勤労感謝の日。月曜は診療だが祝日の行は休診
+  assert.equal(isClosedDay(schedule, "2026-11-23"), true);
+  assert.equal(isOpenAt(schedule, "2026-11-23", "10:00"), false);
+  assert.match(outsideHoursNotice(schedule, "2026-11-23", "10:00"), /祝日（勤労感謝の日）は休診日/u);
+  assert.equal(closedDayNotice(schedule, "2026-11-23"), "祝日（勤労感謝の日）で休診です");
+  assert.equal(closedDayNotice(schedule, WEDNESDAY), "水曜は休診日です");
+  assert.equal(closedDayNotice(schedule, MONDAY), "");
+  const openOnHolidays = scheduleOf({ ...HOURS, days: { ...HOURS.days, holiday: [{ from: "09:00", to: "12:00" }] } });
+  assert.equal(isClosedDay(openOnHolidays, "2026-11-23"), false);
+  // 診療時間が未設定でも、祝日であることは出す
+  assert.equal(closedDayNotice(scheduleOf(null), "2026-11-23"), "祝日（勤労感謝の日）です");
+  assert.equal(closedDayNotice(scheduleOf(null), WEDNESDAY), "");
+});
+
+test("昼休み（診療時間の切れ目）と枠の刻み", () => {
+  const schedule = scheduleOf(HOURS);
+  assert.deepEqual(breaksOf(schedule, MONDAY), [{ from: 750, to: 870 }]);
+  assert.deepEqual(breaksOf(schedule, "2026-11-10"), []);
+  assert.deepEqual(breaksOf(scheduleOf(null), MONDAY), []);
+  assert.equal(isOnSlotStep("10:00", 30), true);
+  assert.equal(isOnSlotStep("10:07", 30), false);
+  assert.equal(isOnSlotStep("10:15", 15), true);
+  assert.equal(isOnSlotStep("", 30), true);
+});
+
+test("予約登録で選ぶ枠: 表と同じ時間帯と刻みに件数を付け、休診の枠も印付きで出す", () => {
+  const schedule = scheduleOf(HOURS);
+  const slots = slotsOfDay(schedule, MONDAY, { "09:15": 2 });
+  assert.equal(slots[0].time, "09:00");
+  assert.equal(slots.find((slot) => slot.time === "09:15").count, 2);
+  assert.equal(slots.find((slot) => slot.time === "13:00").closed, true, "the lunch break");
+  assert.equal(slots.find((slot) => slot.time === "14:30").closed, false);
+  assert.equal(slots.some((slot) => slot.time === "09:07"), false);
+  assert.ok(slotsOfDay(schedule, MONDAY, {}, "09:07").some((slot) => slot.time === "09:07"), "an old off-step time stays selectable while editing");
+  const fallback = slotsOfDay(scheduleOf(null), WEDNESDAY);
+  assert.equal(fallback[0].time, "08:00");
+  assert.equal(fallback[1].time, "08:30");
+  assert.equal(fallback.at(-1).time, "18:30");
 });
