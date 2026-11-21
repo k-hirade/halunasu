@@ -5,6 +5,7 @@ import { useEyeApi } from "./eye-api";
 import { clearPrintSettings } from "./print-settings";
 import { SectionHead, SettingsDialog } from "./settings-master";
 import { clearClinicHoursCache } from "./use-clinic-hours";
+import { copyMondayToWeekdays } from "../lib/booking-hours";
 import { formatDateTime } from "../lib/format";
 import { DOC_TYPE_LABELS, hoursText, MARK_TONE_OPTIONS, newRowKey, SLOT_MINUTE_OPTIONS, stripNewIds, TEMPLATE_PLACEHOLDERS, WEEKDAY_LABELS } from "../lib/admin";
 import { HONORIFIC_OPTIONS } from "../lib/paper";
@@ -456,6 +457,11 @@ export function ReceptionLabelsSection({ canEdit }) {
 
 /* ───────── 診療時間・予約枠 ───────── */
 
+// 「月曜」「祝日」（祝日の行は「祝曜」にしない）
+function dayName(day, label) {
+  return day === "holiday" ? "祝日" : `${label}曜`;
+}
+
 export function ClinicHoursSection({ canEdit }) {
   const config = useClinicConfig("clinicHours");
   const [flash, setFlash] = useFlash();
@@ -485,7 +491,7 @@ export function ClinicHoursSection({ canEdit }) {
     <ConfigFrame
       action={canEdit ? <button className="btn btn-ghost" onClick={() => { setError(""); setEditing(JSON.parse(JSON.stringify(value))); }} type="button">✎ 編集</button> : null}
       config={config}
-      description="曜日ごとの診療時間と、予約の1枠の長さです。予約状況の表（枠の長さ・休診の枠）と予約登録（時刻の刻み・時間外の注意）がこの値を読みます（未設定なら従来どおり 8〜18 時・30 分）。祝日の行は、祝日の暦を持っていないため今は予約の表に使っていません。"
+      description="曜日ごとの診療時間と、予約の1枠の長さです。予約状況の表の休診日・昼休みと、予約登録で選べる時刻がこの設定で決まります。祝日は「祝日」の行の時間になります。設定するまでは、8〜18 時を 30 分ごとに予約できます。"
       title="診療時間・予約枠"
     >
       {flash ? <p className="alert alert-ok" role="status">{flash}</p> : null}
@@ -493,7 +499,7 @@ export function ClinicHoursSection({ canEdit }) {
         <div className="panel facility-panel">
           <dl className="kv-table">
             <div className="kv-row"><dt>予約の1枠</dt><dd>{value.slotMinutes}分</dd></div>
-            {WEEKDAY_LABELS.map(([day, label]) => <div className="kv-row" key={day}><dt>{label}曜{day === "holiday" ? "（祝日）" : ""}</dt><dd>{value.days[day]?.length ? hoursText(value.days[day]) : <span className="muted">休診</span>}</dd></div>)}
+            {WEEKDAY_LABELS.map(([day, label]) => <div className="kv-row" key={day}><dt>{dayName(day, label)}</dt><dd>{value.days[day]?.length ? hoursText(value.days[day]) : <span className="muted">休診</span>}</dd></div>)}
             <div className="kv-row"><dt>備考</dt><dd>{value.note || <span className="muted">—</span>}</dd></div>
           </dl>
         </div>
@@ -506,6 +512,10 @@ export function ClinicHoursSection({ canEdit }) {
               {SLOT_MINUTE_OPTIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes}分</option>)}
             </select>
           </label>
+          <div className="admin-hours-tools">
+            <button className="btn btn-ghost btn-sm" onClick={() => setEditing((current) => ({ ...current, days: copyMondayToWeekdays(current.days) }))} title="月曜の時間を火〜金にも入れます" type="button">月〜金に同じ時間</button>
+            <span className="muted small">月曜の時間を入れてから押すと、火〜金も同じ時間になります。</span>
+          </div>
           <div className="admin-hours">
             {WEEKDAY_LABELS.map(([day, label]) => (
               <div className="admin-hours-row" key={day}>
@@ -514,10 +524,10 @@ export function ClinicHoursSection({ canEdit }) {
                   {editing.days[day].length ? null : <span className="muted">休診</span>}
                   {editing.days[day].map((range, index) => (
                     <span className="admin-hours-range" key={index}>
-                      <input aria-label={`${label}曜 ${index + 1}つ目 開始`} className="input input-time" onChange={(event) => setRange(day, index, { from: event.target.value })} type="time" value={range.from} />
+                      <input aria-label={`${dayName(day, label)} ${index + 1}つ目 開始`} className="input input-time" onChange={(event) => setRange(day, index, { from: event.target.value })} type="time" value={range.from} />
                       <span aria-hidden="true">〜</span>
-                      <input aria-label={`${label}曜 ${index + 1}つ目 終了`} className="input input-time" onChange={(event) => setRange(day, index, { to: event.target.value })} type="time" value={range.to} />
-                      <button aria-label={`${label}曜 ${index + 1}つ目を消す`} className="btn btn-chip" onClick={() => setEditing((current) => ({ ...current, days: { ...current.days, [day]: current.days[day].filter((_, at) => at !== index) } }))} type="button">×</button>
+                      <input aria-label={`${dayName(day, label)} ${index + 1}つ目 終了`} className="input input-time" onChange={(event) => setRange(day, index, { to: event.target.value })} type="time" value={range.to} />
+                      <button aria-label={`${dayName(day, label)} ${index + 1}つ目を消す`} className="btn btn-chip" onClick={() => setEditing((current) => ({ ...current, days: { ...current.days, [day]: current.days[day].filter((_, at) => at !== index) } }))} type="button">×</button>
                     </span>
                   ))}
                   {editing.days[day].length < 3 ? (

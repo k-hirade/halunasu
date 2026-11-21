@@ -15,6 +15,8 @@ import { Modal } from "./modal";
 import { opticalSummaryLines } from "../lib/optical-summary";
 import { CarriedMark } from "./chart-findings";
 import { addDays, COMMON_USAGES, EYE_LABELS, formatShortDate } from "../lib/format";
+import { closedDayNotice } from "../lib/booking-hours";
+import { useClinicSchedule } from "./use-clinic-hours";
 import { displayDrugName } from "../lib/drug-name";
 
 const EYE_CHOICES = [["od", "R"], ["os", "L"], ["ou", "両"]];
@@ -515,6 +517,8 @@ export function NextPlan({ content, update, editable, catalog, encounterDate, su
   const items = nextVisit.planItems || [];
   const weeks = nextVisit.intervalWeeks;
   const nextDate = weeks ? addDays(encounterDate, Math.round(weeks * 7)) : "";
+  // 次回の日が休診日・祝日なら注意を出す（施設管理の診療時間）
+  const closedNote = closedDayNotice(useClinicSchedule(), nextDate);
   const [code, setCode] = useState("");
   const setItems = (next) => update(["nextVisit", "planItems"], next);
   const addPreset = (presetId) => setItems(mergePlanItems(items, planItemsFromPreset(presetId, { catalog, presets: planPresets })));
@@ -534,6 +538,7 @@ export function NextPlan({ content, update, editable, catalog, encounterDate, su
           <span>週後</span>
         </label>
         {nextDate ? <span className="muted small">{formatShortDate(nextDate)}</span> : null}
+        {closedNote ? <span className="rp-plan-closed" role="status">{closedNote}</span> : null}
         {bookAction}
       </div>
       <CarriedMark content={content} editable={editable} keys={["nextVisit"]} label="次回" update={update} />

@@ -288,7 +288,7 @@ export function SettingsDialog({ title, busy = false, error = "", onClose, onSub
   );
 }
 
-const MASTER_TYPE_NOTES = { drug: "公開マスター（医薬品）", disease: "公開マスター（傷病名）" };
+const MASTER_TYPE_NOTES = { drug: "医薬品マスター（支払基金）", disease: "傷病名マスター（支払基金）" };
 
 // 公開マスター（支払基金の基本マスター）を引きながら名前を入れる欄。選ばなくても自由に書ける。
 // eyeOnly で眼科のものから探す（「眼科以外も」で外せる）。
@@ -363,7 +363,7 @@ export function MasterSearchInput({ type, value, onChange, onPick, label, placeh
       {showList ? (
         <div className="master-search-pop">
           <div className="master-search-pop-head">
-            <span>{MASTER_TYPE_NOTES[type] || "公開マスター"}</span>
+            <span>{MASTER_TYPE_NOTES[type] || "マスター（支払基金）"}</span>
             <label><input checked={!eyeOnly} onChange={(event) => setEyeOnly(!event.target.checked)} onMouseDown={(event) => event.preventDefault()} type="checkbox" /> 眼科以外も</label>
           </div>
           <ul className="master-search-list" id={listId} role="listbox">

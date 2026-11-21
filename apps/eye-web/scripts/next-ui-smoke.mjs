@@ -957,19 +957,36 @@ async function runReceptionFlow(browser) {
   await booking.getByRole("button", { name: "予約状況" }).click();
   const jst = new Date(Date.now() + 9 * 3600000);
   await booking.getByRole("button", { name: new RegExp(`^${jst.getUTCMonth() + 1}月${jst.getUTCDate()}日\\(.\\) 9:30 予約0件$`, "u") }).click();
-  assert.equal(await booking.getByLabel("予約時間").inputValue(), "09:30", "a slot in the booking grid fills the time");
+  assert.equal(await booking.getByRole("radio", { name: /^09:30 予約/u }).getAttribute("aria-checked"), "true", "a slot in the booking grid fills the time");
+  // 時刻はその日の枠（30 分）から件数を見て選ぶ。枠の途中（10:07 など）は選べない
+  assert.equal(await booking.locator("input[type=time]").count(), 0, "no free time input for bookings");
+  assert.equal(await booking.getByRole("radio", { name: /^10:00 予約\d+件/u }).count(), 1);
+  // 選択肢が眼科だけの診療科は出さない
+  assert.equal(await booking.getByLabel("診療科").count(), 0, "a department field with a single choice is hidden");
   await booking.getByLabel("医師").selectOption({ label: "医師" });
-  await booking.getByLabel("診療科").fill("眼科");
   await booking.getByRole("button", { name: "登録", exact: true }).click();
+  await page.locator(".rc-toast").filter({ hasText: /^\d+\/\d+\(.\) 09:30 試験 一郎さんを予約しました/u }).waitFor();
   const row = page.locator(".rc-row").filter({ hasText: "試験 一郎" });
   await row.waitFor();
   assert.equal(await statusOf(row), "booked");
   assert.equal((await row.locator(".rc-col-no").innerText()).trim(), "-");
-  assert.equal((await row.locator(".rc-col-time").innerText()).trim(), "09:30");
+  assert.equal((await row.locator(".rc-col-time .mono").innerText()).trim(), "09:30");
+  // 予約時刻を過ぎて来院していなければ「遅れ」の印（今の時刻しだい）
+  const jstMinutes = jst.getUTCHours() * 60 + jst.getUTCMinutes();
+  assert.equal(await row.locator(".rc-late").count(), jstMinutes > 9 * 60 + 30 ? 1 : 0, "late bookings are marked");
   await row.locator(".rc-col-doctor").getByText("医師").waitFor();
-  // 予約済をステータスのメニューで受付中にすると受付になる（番号 001）
-  await pickStatus(row, "試験 一郎", "checked_in");
+  // 当日受付で予約のある患者を選ぶと「この予約で受付」を出し、新しい行は作らせない
+  await page.getByRole("button", { name: "当日受付" }).click();
+  const bookedWalkIn = page.getByRole("dialog", { name: "当日受付" });
+  await bookedWalkIn.getByLabel("患者を検索").fill("試験");
+  await bookedWalkIn.getByRole("button", { name: /試験 一郎/u }).click();
+  await bookedWalkIn.getByText("本日 09:30 の予約があります。").waitFor();
+  assert.equal(await bookedWalkIn.getByRole("button", { name: "登録", exact: true }).isDisabled(), true, "no second row for a booked patient");
+  await bookedWalkIn.getByRole("button", { name: "キャンセル" }).click();
+  // 予約済の行の［受付］で受付中にすると受付になる（番号 001）。動いた行は数秒光る
+  await row.getByRole("button", { name: "試験 一郎 を受付" }).click();
   await waitForStatus(row, "checked_in");
+  assert.equal(await row.evaluate((node) => node.classList.contains("is-flash")), true, "the moved row is highlighted");
   assert.equal((await row.locator(".rc-col-no").innerText()).trim(), "001");
   // 行の［カルテ］: 押すと何が起きるかは title で分かる（カルテを書けない受付の役割では、カルテが無ければ患者のページ）
   assert.equal(await row.getByRole("button", { name: "試験 一郎 のカルテ" }).getAttribute("title"), "この日のカルテはまだありません（患者のページを開きます）");
@@ -980,20 +997,25 @@ async function runReceptionFlow(browser) {
   await duplicateCheck.getByLabel("患者を検索").fill("試験");
   await duplicateCheck.getByRole("button", { name: /試験 一郎/ }).waitFor();
   assert.match(await duplicateCheck.locator(".candidate").first().innerText(), /1948\(S23\)\/11\/02/u, "candidates show the birth date with the era");
-  assert.equal(await duplicateCheck.getByRole("button", { name: "登録", exact: true }).isDisabled(), true, "a candidate must be chosen first");
+  assert.equal(await duplicateCheck.getByRole("button", { name: "仮患者として受付", exact: true }).isDisabled(), true, "a candidate must be chosen first");
   await duplicateCheck.getByRole("button", { name: "別の人として登録" }).click();
-  assert.equal(await duplicateCheck.getByRole("button", { name: "登録", exact: true }).isDisabled(), false);
+  assert.equal(await duplicateCheck.getByRole("button", { name: "仮患者として受付", exact: true }).isDisabled(), true, "初診 or 再診 must be chosen");
+  await duplicateCheck.getByRole("radio", { name: "再診" }).click();
+  assert.equal(await duplicateCheck.getByRole("button", { name: "仮患者として受付", exact: true }).isDisabled(), false);
   await duplicateCheck.getByRole("button", { name: "キャンセル" }).click();
 
   // 予約なし・未登録の当日受付 → 患者登録（行の「…」メニューから）
   await page.getByRole("button", { name: "当日受付" }).click();
   await page.getByLabel("患者を検索").fill("飛込 花子");
-  await page.getByRole("dialog", { name: "当日受付" }).getByRole("button", { name: "登録", exact: true }).click();
+  await page.getByRole("dialog", { name: "当日受付" }).getByRole("radio", { name: "初診" }).click();
+  await page.getByRole("dialog", { name: "当日受付" }).getByRole("button", { name: "仮患者として受付", exact: true }).click();
   const walkIn = page.locator(".rc-row").filter({ hasText: "飛込 花子" });
   await walkIn.waitFor();
   assert.equal((await walkIn.locator(".rc-col-no").innerText()).trim(), "002");
+  // 未登録の［カルテ］は押すと理由（患者登録が先）を出す
+  assert.equal(await walkIn.getByRole("button", { name: "飛込 花子 のカルテ" }).getAttribute("title"), "患者登録が先です（押すと患者登録を開きます）");
   await walkIn.locator("summary").click();
-  await walkIn.getByRole("button", { name: "患者登録" }).click();
+  await walkIn.getByRole("menuitem", { name: "患者登録" }).click();
   // 共通の登録ダイアログ: 項目はデジカルの順（患者番号が先頭）。フリガナは必須で、ひらがなはカタカナにそろえる
   const registerDialog = page.getByRole("dialog", { name: /患者登録/u });
   assert.equal(await registerDialog.evaluate((node) => document.activeElement === node.querySelector("#reg-number")), true, "the patient number comes first");
@@ -1003,6 +1025,12 @@ async function runReceptionFlow(browser) {
   await registerDialog.getByLabel("フリガナ").blur();
   assert.equal(await registerDialog.getByLabel("フリガナ").inputValue(), "トビコミ ハナコ");
   await registerDialog.getByText("保険証・資格確認はレセコンで登録します。").waitFor();
+  // 性別（不明も選べる）と生年月日は必須。入力欄の Enter では登録しない
+  assert.equal(await registerDialog.getByRole("button", { name: "登録して受付に紐づける" }).isDisabled(), true, "sex and birth date are required");
+  await registerDialog.getByRole("radio", { name: "不明" }).click();
+  await registerDialog.getByLabel("生年月日", { exact: true }).fill("S45.4.1");
+  await registerDialog.getByLabel("電話番号1").press("Enter");
+  assert.equal(await registerDialog.count(), 1, "Enter does not register");
   await registerDialog.getByRole("button", { name: "登録して受付に紐づける" }).click();
   await walkIn.getByText("未登録").waitFor({ state: "detached" });
 
@@ -1021,11 +1049,11 @@ async function runReceptionFlow(browser) {
   // 受付メモ・患者メモ: セルを押すと小さなダイアログ
   await row.getByRole("button", { name: /試験 一郎 の受付メモ/u }).click();
   await page.getByRole("dialog", { name: /受付メモ/u }).getByLabel("受付メモ").fill("保険証確認");
-  await page.getByRole("dialog", { name: /受付メモ/u }).getByRole("button", { name: "登録" }).click();
+  await page.getByRole("dialog", { name: /受付メモ/u }).getByRole("button", { name: "保存" }).click();
   await row.locator(".rc-col-receptionMemo").getByText("保険証確認").waitFor();
   await row.getByRole("button", { name: /試験 一郎 の患者メモ/u }).click();
   await page.getByRole("dialog", { name: /患者メモ/u }).getByLabel("患者メモ").fill("耳が遠い");
-  await page.getByRole("dialog", { name: /患者メモ/u }).getByRole("button", { name: "登録" }).click();
+  await page.getByRole("dialog", { name: /患者メモ/u }).getByRole("button", { name: "保存" }).click();
   await row.locator(".rc-col-patientMemo").getByText("耳が遠い").waitFor();
   assert.equal((await row.locator(".rc-col-previous").innerText()).trim(), "初");
 
@@ -1100,6 +1128,8 @@ async function runReceptionFlow(browser) {
   await newPatient.getByLabel("氏名").fill("登録 太郎");
   await newPatient.getByLabel("都道府県").selectOption("東京都");
   await newPatient.getByLabel("電話番号1").fill("03-1234-5678");
+  await newPatient.getByRole("radio", { name: "男性" }).click();
+  await newPatient.getByLabel("生年月日", { exact: true }).fill("19800101");
   await newPatient.getByRole("button", { name: "登録して受付", exact: true }).click();
   const receive = page.getByRole("dialog", { name: "受付登録" });
   await receive.getByRole("button", { name: "登録", exact: true }).click();
@@ -1116,7 +1146,10 @@ async function runReceptionFlow(browser) {
   // 予約状況の画面（受付の［予約状況］から）: 週 × 時間の表に件数が出る
   await page.getByRole("main").getByRole("link", { name: "予約状況" }).click();
   await page.getByRole("heading", { name: "予約状況", exact: true }).waitFor();
-  await page.getByRole("button", { name: new RegExp(`^${jst.getUTCMonth() + 1}月${jst.getUTCDate()}日\\(.\\) 9:30 予約1件$`, "u") }).waitFor();
+  // 予約のある枠は、押すとその枠の一覧（名前は枠に出さず、一覧で見る）
+  await page.getByRole("button", { name: new RegExp(`^${jst.getUTCMonth() + 1}月${jst.getUTCDate()}日\\(.\\) 9:30 予約1件（一覧を開く）$`, "u") }).click();
+  await page.locator(".bk-slot-dialog").getByText("試験 一郎").waitFor();
+  await page.locator(".bk-slot-dialog").getByRole("button", { name: "閉じる" }).click();
   await page.getByRole("link", { name: "受付一覧へ" }).click();
   await row.waitFor();
 
@@ -1730,7 +1763,7 @@ async function runReceptionRep2Flow(browser) {
   const marks = page.getByRole("dialog", { name: /患者マーク/u });
   await marks.getByLabel("車椅子").check();
   await marks.getByLabel("難聴").check();
-  await marks.getByRole("button", { name: "登録" }).click();
+  await marks.getByRole("button", { name: "保存" }).click();
   await row.getByRole("button", { name: "目印 花子 のマーク: 難聴・車椅子" }).waitFor();
   assert.deepEqual(await row.locator(".rc-mark").allInnerTexts(), ["耳", "車"]);
 
@@ -1751,7 +1784,7 @@ async function runReceptionRep2Flow(browser) {
   await memo.getByRole("button", { name: "足す" }).click();
   await memo.getByRole("listitem").filter({ hasText: "発熱あり" }).waitFor();
   await memo.getByLabel("受付メモ", { exact: true }).fill("隔離室で待機");
-  await memo.getByRole("button", { name: "登録" }).click();
+  await memo.getByRole("button", { name: "保存" }).click();
   await memo.waitFor({ state: "detached" });
   // セルにはラベルのチップと本文（幅を超えた分は省略するので、名前で確かめる）
   await row.getByRole("button", { name: "目印 花子 の受付メモ: 紹介状あり ・ 発熱あり ・ 隔離室で待機" }).waitFor();
@@ -1761,14 +1794,14 @@ async function runReceptionRep2Flow(browser) {
 
   // 患者メモは行の「…」から（デジカルの患者メモ）
   await row.locator("summary").click();
-  await row.getByRole("button", { name: "患者メモ", exact: true }).click();
+  await row.getByRole("menuitem", { name: "患者メモ", exact: true }).click();
   await page.getByRole("dialog", { name: /患者メモ/u }).getByLabel("患者メモ").fill("右耳が聞こえにくい");
-  await page.getByRole("dialog", { name: /患者メモ/u }).getByRole("button", { name: "登録" }).click();
+  await page.getByRole("dialog", { name: /患者メモ/u }).getByRole("button", { name: "保存" }).click();
   await page.getByRole("dialog", { name: /患者メモ/u }).waitFor({ state: "detached" });
 
   // 受付編集履歴（1 件）: 作成・ステータス・場所とラベルの変更
   await row.locator("summary").click();
-  await row.getByRole("button", { name: "受付編集履歴", exact: true }).click();
+  await row.getByRole("menuitem", { name: "受付編集履歴", exact: true }).click();
   const history = page.getByRole("dialog", { name: /受付の詳細履歴/u });
   await history.getByText("受付を作成").waitFor();
   await history.getByText(/場所: 受付 → 暗室|場所: （なし） → 暗室/u).waitFor();
@@ -1778,7 +1811,7 @@ async function runReceptionRep2Flow(browser) {
 
   // 受付票（トプコンの受診票）: 別のタブで印刷画面
   await row.locator("summary").click();
-  const [visitSlip] = await Promise.all([context.waitForEvent("page"), row.getByRole("button", { name: "受付票を印刷", exact: true }).click()]);
+  const [visitSlip] = await Promise.all([context.waitForEvent("page"), row.getByRole("menuitem", { name: "受付票を印刷", exact: true }).click()]);
   await visitSlip.getByRole("heading", { name: "受付票" }).waitFor();
   await visitSlip.locator(".rcp-number-value").waitFor();
   await visitSlip.getByText("R2001").waitFor();
@@ -1791,7 +1824,9 @@ async function runReceptionRep2Flow(browser) {
   await cancel.getByText("記録は消えません").waitFor();
   await cancel.getByRole("button", { name: "受付を取り消す" }).click();
   await row.waitFor({ state: "detached" });
-  await page.getByText(/目印 花子 の受付を取り消しました/u).waitFor();
+  // 取消の知らせは数秒で消える通知（緑の帯を残さない）
+  await page.locator(".rc-toast").filter({ hasText: "目印 花子さんの受付を取り消しました" }).waitFor();
+  assert.equal(await page.locator(".alert-ok").count(), 0, "no lasting green band");
   await page.getByRole("button", { name: "▼ 絞り込み" }).click();
   await page.getByRole("dialog", { name: "絞り込み" }).getByRole("checkbox", { name: /取消/u }).check();
   await page.keyboard.press("Escape");
@@ -1815,7 +1850,7 @@ async function runReceptionRep2Flow(browser) {
   assert.ok((await booking.boundingBox()).width >= 1000, "the booking dialog is wide like DigiKar's");
   await booking.getByLabel("患者を検索").fill("メジルシ");
   await booking.getByRole("button", { name: /目印 花子/u }).click();
-  await booking.getByLabel("予約時間").fill("15:30");
+  await booking.getByRole("radio", { name: /^15:30 予約/u }).click();
   await booking.getByLabel("受付メモ", { exact: true }).fill("次回は視野検査");
   await booking.getByLabel("予約票を印刷する").check();
   await booking.getByLabel("受付メモを備考に印字する").check();
@@ -1895,6 +1930,7 @@ async function runReceptionRep2Flow(browser) {
   await birthField.blur();
   await inlineRegister.getByRole("alert").filter({ hasText: "平成元年1月7日はありません" }).waitFor();
   assert.equal(await inlineRegister.getByRole("button", { name: "登録して予約へ" }).isDisabled(), true, "an impossible birth date blocks registration");
+  await inlineRegister.getByRole("radio", { name: "女性" }).click();
   await birthField.fill("Ｓ５０．１．１");
   await inlineRegister.getByText(/1975年1月1日（昭和50年）/u).waitFor();
   await inlineRegister.getByRole("button", { name: "カレンダー" }).click();
@@ -1906,7 +1942,7 @@ async function runReceptionRep2Flow(browser) {
   await inlineRegister.getByRole("button", { name: "登録して予約へ" }).click();
   await inlineRegister.waitFor({ state: "detached" });
   await newBooking.locator(".picked-patient").getByText("予約 新子").waitFor();
-  await newBooking.getByLabel("予約時間").fill("16:00");
+  await newBooking.getByRole("radio", { name: /^16:00 予約/u }).click();
   await newBooking.getByRole("button", { name: "登録", exact: true }).click();
   await newBooking.waitFor({ state: "detached" });
   const newBookingRow = page.locator(".rc-row").filter({ hasText: "予約 新子" });
@@ -1928,12 +1964,12 @@ async function runReceptionRep2Flow(browser) {
   await legacyRow.waitFor();
   await legacyRow.getByText("未登録").waitFor();
   await legacyRow.locator("summary").click();
-  await legacyRow.getByRole("button", { name: "予約を編集" }).click();
+  await legacyRow.getByRole("menuitem", { name: "予約を編集" }).click();
   const legacyEdit = page.getByRole("dialog", { name: "予約の編集" });
   await legacyEdit.getByText("この予約は患者が未登録です。患者を選ぶか新規患者登録をすると、この予約に紐づけます。").waitFor();
   assert.equal(await legacyEdit.getByLabel("患者を検索").inputValue(), "電話 予約");
   await legacyEdit.getByRole("button", { name: "新規患者登録" }).waitFor();
-  assert.equal(await legacyEdit.getByRole("button", { name: "更新", exact: true }).isDisabled(), false, "an old name-only booking can still be edited");
+  assert.equal(await legacyEdit.getByRole("button", { name: "保存", exact: true }).isDisabled(), false, "an old name-only booking can still be edited");
   await legacyEdit.getByRole("button", { name: "キャンセル" }).click();
   await page.unrouteAll({ behavior: "wait" });
   await page.reload();
@@ -2618,10 +2654,12 @@ async function runRep2ReconcileChecks(browser) {
   const today = jst.toISOString().slice(0, 10);
   const weekday = jst.getUTCDay();
   const keys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-  const closedIndex = weekday === 6 ? 5 : weekday + 1;
-  const closedDate = new Date(Date.parse(`${today}T00:00:00Z`) + (closedIndex - weekday) * 86400000).toISOString().slice(0, 10);
+  // 休診にするのは明日の曜日（過去の日の枠は「過去の日」になるので、今日より後の日で確かめる）
+  const closedIndex = (weekday + 1) % 7;
+  const closedDate = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
   const hours = (await call("GET", "/v1/eye/clinic-config/clinicHours")).body;
-  const days = Object.fromEntries(keys.map((key, index) => [key, index === closedIndex ? [] : [{ from: "09:00", to: "11:30" }]]));
+  // 祝日の行も開けておく（週に祝日があっても休診の日は 1 日だけ）
+  const days = { ...Object.fromEntries(keys.map((key, index) => [key, index === closedIndex ? [] : [{ from: "09:00", to: "11:30" }]])), holiday: [{ from: "09:00", to: "11:30" }] };
   const savedHours = await call("PUT", "/v1/eye/clinic-config/clinicHours", { expectedRevision: hours.revision, value: { slotMinutes: 15, days, note: "" } });
   assert.equal(savedHours.status, 200);
   await page.goto(`${baseUrl}/reception/schedule`);
@@ -2630,13 +2668,20 @@ async function runRep2ReconcileChecks(browser) {
   await page.getByRole("button", { name: new RegExp(`^${dayLabel(today)} 9:15 予約\\d+件$`, "u") }).waitFor();
   assert.equal(await page.getByRole("img", { name: new RegExp(`^${dayLabel(today)} 11:30 休診$`, "u") }).count(), 1, "a slot after closing time cannot be booked");
   assert.equal(await page.locator(".bk-hour").filter({ hasText: /^8:00$/u }).count(), 0, "the grid starts at the clinic opening hour");
+  await page.goto(`${baseUrl}/reception/schedule?date=${closedDate}`);
+  await page.getByRole("img", { name: new RegExp(`^${dayLabel(closedDate)} 10:00 休診$`, "u") }).waitFor();
   assert.equal(await page.getByRole("img", { name: new RegExp(`^${dayLabel(closedDate)} 10:00 休診$`, "u") }).count(), 1, "a closed day cannot be booked");
   assert.equal(await page.locator(".bk-day-head.is-closed .bk-closed-tag").count(), 1);
+  assert.equal(await page.locator(".bk-hours-unset").count(), 0, "no hint to set the hours once they are set");
+  await page.goto(`${baseUrl}/reception/schedule?date=${today}`);
+  // 受付の担当と分かってから枠を押す（それまでは枠を押しても予約登録を開かない）
+  await page.getByText(/空いている枠を押すと/u).waitFor();
   await page.getByRole("button", { name: new RegExp(`^${dayLabel(today)} 9:15 予約\\d+件$`, "u") }).click();
   const booking = page.getByRole("dialog", { name: "予約登録" });
-  assert.equal(await booking.getByLabel("予約時間").inputValue(), "09:15");
-  assert.equal(await booking.getByLabel("予約時間").getAttribute("step"), "900", "the time input steps by the slot length");
-  await booking.getByLabel("予約時間").fill("13:00");
+  assert.equal(await booking.getByRole("radio", { name: /^09:15 予約/u }).getAttribute("aria-checked"), "true");
+  // 時刻は 15 分枠から選ぶ。閉院後の枠は印付きで、選ぶと注意が出る
+  assert.equal(await booking.getByRole("radio", { name: /^09:45 予約/u }).count(), 1, "slots follow the 15 minute step");
+  await booking.getByRole("radio", { name: /^11:30 予約0件・診療時間外$/u }).click();
   await booking.getByText(/診療時間外です/u).waitFor();
   await booking.getByRole("button", { name: "キャンセル" }).click();
   // 元に戻す（未設定なら 8〜18 時・30 分）

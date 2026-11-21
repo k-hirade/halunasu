@@ -293,7 +293,7 @@ function DrugsSection({ presets, canEdit, onSaved, onDirtyChange }) {
   return (
     <section aria-label="よく使う薬剤" className="settings-section">
       <SectionHead action={canEdit ? <button className="btn btn-primary" onClick={editor.openNew} type="button">＋ 薬剤を追加</button> : null} count={presets.filter((item) => item.active !== false).length} title="よく使う薬剤">
-        カルテの処方の候補に出ます。薬剤名は公開マスター（医薬品）から選べます。{canEdit ? "" : "登録・変更は管理者が行います。"}
+        カルテの処方の候補に出ます。薬剤名は医薬品マスターから選べます。{canEdit ? "" : "登録・変更は管理者が行います。"}
       </SectionHead>
       <div className={`master-layout${editor.selection ? " has-panel" : ""}`}>
         <div className="master-list">
@@ -335,7 +335,7 @@ function DrugPresetForm({ draft, setDraft, presets }) {
           label="薬剤名"
           onChange={(name) => setDraft((current) => ({ ...current, name }))}
           onPick={(result) => setDraft((current) => ({ ...current, name: result.name, ...(MASTER_KINDS.has(result.kind) ? { kind: result.kind } : {}) }))}
-          placeholder="2文字以上で公開マスター（医薬品）を検索"
+          placeholder="2文字以上で医薬品マスターを検索"
           required
           type="drug"
           value={draft.name}

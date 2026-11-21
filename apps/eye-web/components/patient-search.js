@@ -11,15 +11,23 @@ export function openPatientSearch(query = "") {
   window.dispatchEvent(new CustomEvent(OPEN_PATIENT_SEARCH_EVENT, { detail: { query } }));
 }
 
-// 英数字だけの入力は患者番号とみなし、番号の完全一致 → 前方一致 → その他の順にする
+// 英数字だけの入力は患者番号とみなし、番号の完全一致 → 前方一致 → その他の順にする。
+// 同じ順位の中は番号の小さい順（「10」で 10, 100, 101 … と並ぶ。番号の無い患者は後ろ）
 export function rankPatients(patients = [], query = "") {
   if (!/^[0-9A-Za-z-]+$/u.test(query)) return patients;
   const target = query.toLowerCase();
+  const numberOf = (patient) => String(patient.primaryPatientNumber || "").toLowerCase();
   const rank = (patient) => {
-    const number = String(patient.primaryPatientNumber || "").toLowerCase();
+    const number = numberOf(patient);
     if (number === target) return 0;
     if (number.startsWith(target)) return 1;
     return 2;
   };
-  return patients.map((patient, index) => ({ patient, index })).sort((left, right) => rank(left.patient) - rank(right.patient) || left.index - right.index).map((item) => item.patient);
+  const byNumber = (left, right) => {
+    const a = numberOf(left);
+    const b = numberOf(right);
+    if (!a || !b) return a ? -1 : b ? 1 : 0;
+    return a.localeCompare(b, "ja", { numeric: true });
+  };
+  return patients.map((patient, index) => ({ patient, index })).sort((left, right) => rank(left.patient) - rank(right.patient) || byNumber(left.patient, right.patient) || left.index - right.index).map((item) => item.patient);
 }

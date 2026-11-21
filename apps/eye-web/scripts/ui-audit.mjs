@@ -164,7 +164,7 @@ const STATES = {
   "reception-memo-labels": { path: "reception", run: async (page) => { await page.locator(".rc-row").getByRole("button", { name: /の受付メモ/u }).first().click(); await page.getByRole("button", { name: "ラベルを追加" }).click(); } },
   "reception-patient-memo": { path: "reception", run: async (page) => { await openRowMenuItem(page, "患者メモ"); await page.getByRole("dialog").first().waitFor(); } },
   "reception-marks": { path: "reception", run: async (page) => { await openRowMenuItem(page, "患者マーク"); await page.getByRole("dialog", { name: /患者マーク/u }).waitFor(); } },
-  "reception-history": { path: "reception", run: async (page) => { await page.locator(".rc-row summary[aria-label$='のその他の操作']").first().click(); await page.getByRole("button", { name: "受付編集履歴", exact: true }).first().click(); await page.getByRole("dialog").first().waitFor(); await page.waitForTimeout(500); } },
+  "reception-history": { path: "reception", run: async (page) => { await page.locator(".rc-row summary[aria-label$='のその他の操作']").first().click(); await page.getByRole("menuitem", { name: "受付編集履歴", exact: true }).first().click(); await page.getByRole("dialog").first().waitFor(); await page.waitForTimeout(500); } },
   "reception-day-history": { path: "reception", run: async (page) => { await page.getByRole("button", { name: "編集履歴", exact: true }).click(); await page.getByRole("dialog").first().waitFor(); } },
   "reception-search-options": {
     path: "reception",
@@ -782,13 +782,43 @@ Object.assign(STATES, {
   // ---- replicate-2 の統合（rep2-reconcile）: 施設管理の受付ラベル・患者マークは受付の設定を読み書きする。診療時間を予約状況・予約登録に使う ----
   "settings-labels-mark-edit": settingsButton("settingsLabels", "＋ マークを追加"),
   "reception-schedule-hours": { path: "schedule", run: async (page) => { await withAuditClinicHours(page); } },
+  // ---- 受付の改善（2026-11-21）: 予約のある枠の一覧・当日受付で今日の予約・効いている絞り込み ----
+  "reception-schedule-slot-list": {
+    path: "schedule",
+    run: async (page) => {
+      await page.locator("button.bk-slot.has-count:not(.is-past)").first().click();
+      await page.locator(".bk-slot-dialog").waitFor();
+    }
+  },
+  "reception-walkin-booked": {
+    path: "reception",
+    run: async (page) => {
+      const booked = page.locator(".rc-row").filter({ has: page.locator("button.rc-status.is-booked") }).first();
+      const name = (await booked.locator(".rc-name strong").innerText()).trim();
+      await page.getByRole("button", { name: "当日受付", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "当日受付" });
+      await dialog.getByLabel("患者を検索").fill(name.split(" ")[0]);
+      await dialog.getByRole("button", { name: new RegExp(name, "u") }).first().click();
+      await dialog.locator(".ap-day-booking").waitFor();
+    }
+  },
+  "reception-filter-chips": {
+    path: "reception",
+    run: async (page) => {
+      await page.getByRole("button", { name: "▼ 絞り込み" }).click();
+      await page.getByRole("dialog", { name: "絞り込み" }).getByRole("checkbox", { name: /予約済/u }).uncheck();
+      await page.keyboard.press("Escape");
+      await page.locator(".rc-filter-chips").waitFor();
+    }
+  },
   "reception-schedule-hours-booking": {
     path: "schedule",
     run: async (page) => {
       await withAuditClinicHours(page);
       await page.locator("button.bk-slot:not(.is-past)").filter({ hasNot: page.locator(".bk-count") }).first().click();
       const dialog = page.getByRole("dialog", { name: "予約登録" });
-      await dialog.getByLabel("予約時間").fill("13:00");
+      // 時刻は枠から選ぶ。休診の枠を選ぶと注意が出る
+      await dialog.locator(".ap-slot.is-closed").first().click();
       await page.waitForTimeout(200);
     }
   },
@@ -994,7 +1024,7 @@ async function openRowMenuItem(page, label) {
   for (let index = 0; index < count; index += 1) {
     const row = rows.nth(index);
     await row.locator("summary").click();
-    const item = row.getByRole("button", { name: label, exact: true });
+    const item = row.getByRole("menuitem", { name: label, exact: true });
     if (await item.count()) {
       await item.click();
       return;
@@ -1005,7 +1035,11 @@ async function openRowMenuItem(page, label) {
 }
 
 async function openRowBooking(page) {
-  await page.locator(".rc-row", { hasText: "見本 花子" }).getByRole("button", { name: /の次回予約$/u }).first().click();
+  // 今日の予約済の行は［受付］が出て、次回予約は「…」の中
+  const row = page.locator(".rc-row", { hasText: "見本 花子" }).first();
+  const button = row.getByRole("button", { name: /の次回予約$/u });
+  if (await button.count()) await button.click();
+  else { await row.locator("summary").click(); await row.getByRole("menuitem", { name: "次回の予約" }).click(); }
   const dialog = page.getByRole("dialog", { name: "予約登録" });
   await dialog.waitFor();
   return dialog;

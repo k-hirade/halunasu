@@ -131,3 +131,25 @@ export function appointmentView(appointment, extra = {}) {
     ...extra
   };
 }
+
+// 当日受付で選んだ患者に、その日の予約済（まだ来院していない予約）があればそれを返す。
+// 二重に受付しないよう、API はこの予約で受付するよう返す（受付は予約の状態を受付中にする）。
+export function findSameDayBooking(appointments, { date, patientId }) {
+  if (!patientId) return null;
+  return appointments
+    .filter((item) => item.date === date && item.patientId === patientId && item.status === "booked")
+    .sort((left, right) => String(left.time || "99:99").localeCompare(String(right.time || "99:99")))[0] || null;
+}
+
+// 予約の時刻は施設管理の予約枠の刻み（未設定は 30 分）にのせる。空欄（時刻なし）は通す。
+export function assertTimeOnSlotStep(time, slotMinutes) {
+  if (!time) return;
+  const [hours, minutes] = String(time).split(":").map(Number);
+  const step = Number.isInteger(slotMinutes) && slotMinutes > 0 ? slotMinutes : 30;
+  if ((hours * 60 + minutes) % step === 0) return;
+  const error = new Error(`予約の時刻は ${step} 分ごとの枠から選んでください（${time} は枠の途中です）。`);
+  error.name = "ValidationError";
+  error.statusCode = 400;
+  error.field = "time";
+  throw error;
+}

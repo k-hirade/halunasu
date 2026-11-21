@@ -1752,12 +1752,14 @@ test("lists appointments in a date range with per-day and per-hour counts for th
     ids[name] = (await createPatient(stores, clerk, { displayName: name, displayNameKana: "テスト", primaryPatientNumber: `00050${index}` })).patientId;
   }
   await book(stores, clerk, { date: "2026-11-02", time: "09:00", patientId: ids.A, doctorMemberId: doctorContext.memberId });
-  await book(stores, clerk, { date: "2026-11-02", time: "09:45", patientId: ids.B });
+  // 予約の時刻は予約枠（未設定は 30 分）の刻み。枠の途中の時刻は登録できない
+  assert.equal((await request(stores, "POST", "/v1/eye/appointments", { date: "2026-11-02", time: "09:45", patientId: ids.B }, clerk)).statusCode, 400);
+  await book(stores, clerk, { date: "2026-11-02", time: "09:30", patientId: ids.B });
   await book(stores, clerk, { date: "2026-11-02", patientId: ids.C });
   const cancelled = await book(stores, clerk, { date: "2026-11-03", time: "13:00", patientId: ids.D });
   await moveTo(stores, clerk, cancelled, "cancelled");
-  await book(stores, clerk, { date: "2026-11-08", time: "13:10", patientId: ids.E });
-  await book(stores, clerk, { date: "2026-11-09", time: "13:10", patientId: ids.outside });
+  await book(stores, clerk, { date: "2026-11-08", time: "13:00", patientId: ids.E });
+  await book(stores, clerk, { date: "2026-11-09", time: "13:00", patientId: ids.outside });
 
   const week = await request(stores, "GET", "/v1/eye/appointments/range?from=2026-11-02&to=2026-11-08", undefined, clerk);
   assert.equal(week.statusCode, 200, JSON.stringify(week.body));
