@@ -360,7 +360,7 @@ export function ReceptionWorkspace() {
         method: "POST",
         body: { date: appointment.date, encounterId: encounter.encounterId, appointmentId: appointment.appointmentId }
       });
-      downloadCsv(payload.csv, `eye-billing-${appointment.date}-${String(payload.handoff?.handoffId || "").slice(-6)}.csv`);
+      downloadCsv(payload.csv, payload.fileName || `eye-billing-${appointment.date}-${String(payload.handoff?.handoffId || "").slice(-6)}.csv`);
       const { [appointment.appointmentId]: _removed, ...rest } = billing.errors;
       setBilling({ confirm: null, busy: false, errors: rest });
       if (payload.appointmentError) setError(`${appointment.patientName}: 会計情報を渡しました。${payload.appointmentError.message}`);

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { DateInput } from "./date-input";
 import { useEyeApi, useEyeFileTransfer } from "./eye-api";
 import { Modal } from "./modal";
 import { usePrintSettings } from "./print-settings";
@@ -460,7 +461,7 @@ export function BillingWorkspace() {
           <div className="head-actions">
             <div className="date-nav">
               <button aria-label="前日" className="btn btn-ghost" onClick={() => changeDate(addDays(date, -1))} type="button">‹</button>
-              <input aria-label="日付" className="input input-date" onChange={(event) => changeDate(event.target.value || todayIso())} type="date" value={date} />
+              <DateInput aria-label="日付" className="input input-date" onChange={(event) => changeDate(event.target.value || todayIso())} value={date} />
               <button aria-label="翌日" className="btn btn-ghost" onClick={() => changeDate(addDays(date, 1))} type="button">›</button>
               {!isToday ? <button className="btn btn-ghost" onClick={() => changeDate(todayIso())} type="button">今日</button> : null}
             </div>

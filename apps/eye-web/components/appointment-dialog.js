@@ -14,6 +14,7 @@ import { birthWithEra } from "../lib/reception-table";
 import { countBySlot, outsideHoursNotice, slotsOfDay } from "../lib/booking-hours";
 import { pastDayLabel, sameDayBooking, shortDayLabel, splitBookings } from "../lib/reception-flow";
 import { RequiredMark } from "./field-label";
+import { DateInput } from "./date-input";
 import { isImeKey } from "../lib/modal";
 import { receptionPrintHref, registerInitialFromQuery } from "../lib/reception-extras";
 
@@ -265,7 +266,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
         <div className="ap-row">
           <label className="ap-label" htmlFor="ap-date">予約日<RequiredMark /></label>
           <div className="ap-value ap-date">
-            <input className="input" id="ap-date" onChange={(event) => setForm({ ...form, date: event.target.value })} required type="date" value={form.date} />
+            <DateInput className="input" id="ap-date" onChange={(event) => setForm({ ...form, date: event.target.value })} required value={form.date} />
             <button aria-expanded={calendarOpen} className="btn btn-ghost btn-sm" onClick={() => setCalendarOpen(true)} type="button">予約状況</button>
             {otherBooking ? (
               <span className="ap-same-day" role="status">
