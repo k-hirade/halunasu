@@ -119,3 +119,43 @@ test("exam values count near VA, keratometry and pupil; eyes with values also co
   assert.deepEqual(eyesWithValues({ exam: { od: { iop: 14 }, os: {} } }), ["od"]);
   assert.deepEqual(eyesWithValues({ exam: { od: {}, os: {} }, examRecords: [{ values: { vision: { far: { os: { uncorrected: "0.3" } } } } }] }), ["os"]);
 });
+
+test("exam time is read as 24-hour HH:MM regardless of locale", async () => {
+  const { normalizeClockText } = await import("../lib/exam-record.js");
+  assert.equal(normalizeClockText("13:48"), "13:48");
+  assert.equal(normalizeClockText("1348"), "13:48");
+  assert.equal(normalizeClockText("948"), "09:48");
+  assert.equal(normalizeClockText("9:05"), "09:05");
+  assert.equal(normalizeClockText("１４：３０"), "14:30");
+  assert.equal(normalizeClockText(""), "");
+  for (const text of ["01:48 PM", "24:00", "12:60", "abc", "1:2"]) assert.equal(normalizeClockText(text), null, text);
+});
+
+test("past charts are called by their date, not 「本日」", async () => {
+  const { examDayLabel } = await import("../lib/exam-record.js");
+  assert.equal(examDayLabel("2026-11-21", "2026-11-21"), "本日");
+  assert.equal(examDayLabel("2026-11-20", "2026-11-21"), "11/20");
+  assert.equal(examDayLabel("2026-01-05", "2026-11-21"), "1/5");
+  assert.equal(examDayLabel("", "2026-11-21"), "本日");
+});
+
+test("date columns show the year on the first column and where the year changes", async () => {
+  const { yearMarks } = await import("../lib/exam-record.js");
+  assert.deepEqual(yearMarks(["2026-03-01", "2026-11-20"], "2026-11-21"), ["", ""]);
+  assert.deepEqual(yearMarks(["2025-10-01", "2025-12-20", "2026-01-10", "2026-11-20"], "2026-11-21"), ["2025", "", "2026", ""]);
+  assert.deepEqual(yearMarks(["2024-05-01", "2024-06-01"], "2026-11-21"), ["2024", ""]);
+  assert.deepEqual(yearMarks([], "2026-11-21"), []);
+});
+
+test("only planned exam orders count as remaining at the end of the exam", async () => {
+  const { plannedExamOrders } = await import("../lib/exam-record.js");
+  const orders = [
+    { orderId: "a", code: "va", kind: "exam", status: "performed" },
+    { orderId: "b", code: "oct_retina", kind: "exam", status: "planned" },
+    { orderId: "c", code: "dilation", kind: "procedure", status: "planned" },
+    { orderId: "d", kind: "comment", text: "メモ" },
+    { orderId: "e", code: "iop", status: "planned" },
+    { orderId: "f", code: "vf_static", kind: "exam", status: "cancelled" }
+  ];
+  assert.deepEqual(plannedExamOrders(orders).map((order) => order.orderId), ["b", "e"]);
+});

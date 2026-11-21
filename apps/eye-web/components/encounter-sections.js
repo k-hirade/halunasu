@@ -9,7 +9,7 @@ import {
   OPTICAL_WEAR_MODE_LABELS
 } from "@halunasu/eye-contracts";
 import { examExtrasHaveValues, ExamExtras } from "./encounter-extras";
-import { AxisField, DiopterField, moveToNextOnEnter, NumberField, VaDatalist, VaField } from "./exam-inputs";
+import { AxisField, ClockField, DiopterField, moveToNextOnEnter, NumberField, VaDatalist, VaField } from "./exam-inputs";
 import { useMediaQuery } from "./use-media-query";
 import { hasExamValues } from "../lib/exam-record";
 import {
@@ -165,7 +165,7 @@ export function ExamTable({
   const time = (side, { label = false } = {}) => (
     <span className="xt-time">
       {label ? <span aria-hidden="true" className="xt-time-label">測定時刻</span> : null}
-      <input aria-label={`${EYE_LABELS[side]} 眼圧の測定時刻`} className="input input-time" data-enter-skip onChange={(event) => update(["exam", side, "measuredAt"], event.target.value)} title="眼圧の測定時刻" type="time" value={exam[side].measuredAt || ""} />
+      <ClockField aria-label={`${EYE_LABELS[side]} 眼圧の測定時刻`} data-enter-skip onChange={(value) => update(["exam", side, "measuredAt"], value)} title="眼圧の測定時刻" value={exam[side].measuredAt || ""} />
       {editable ? <button aria-label={`${EYE_LABELS[side]} 眼圧の測定時刻を今に`} className="btn btn-chip" onClick={() => update(["exam", side, "measuredAt"], nowTime())} type="button">今</button> : null}
     </span>
   );

@@ -1,5 +1,6 @@
 import "./globals.css";
 import { headers } from "next/headers";
+import { FlashToast } from "../components/flash-toast";
 import { AuthGate, PlatformAuthProvider } from "../components/platform-auth";
 import { PopoverAutoPlacement } from "../components/popover-placement";
 import { SiteNav } from "../components/site-nav";
@@ -47,6 +48,8 @@ export default async function RootLayout({ children }) {
           <AuthGate>
             <SiteNav />
             {children}
+            {/* 数秒で消える成功の通知（画面を移っても出し続ける） */}
+            <FlashToast />
           </AuthGate>
         </PlatformAuthProvider>
       </body>

@@ -19,7 +19,8 @@ import {
   WORTH_PATTERN_LABELS,
   WORTH_PATTERNS
 } from "@halunasu/eye-contracts";
-import { AxisField, DiopterField, moveToNextOnEnter, NumberField, VaField } from "./exam-inputs";
+import { AxisField, ClockField, DiopterField, FieldRow, moveToNextOnEnter, NumberField, VaField } from "./exam-inputs";
+import { ConfirmBox } from "./modal";
 import {
   ALIGNMENT_OPTIONS,
   copyDeviceValues,
@@ -53,9 +54,17 @@ const CONDITION_OPTIONS = ["5m", "3m", "1m", "30cm", "字ひとつ", "字づま�
 const COLOR_TESTS = ["石原式", "パネルD-15", "標準色覚検査表", "アノマロスコープ", "その他"];
 const STEREO_TESTS = ["Titmus", "TNO", "Lang", "その他"];
 const NINE_LABELS = { normal: "正常" };
+// 眼圧の基準超えの印（↑）。カルテの検査の欄（encounter-sections.js）と同じ 21 mmHg 超
+export const IOP_ALERT = 21;
+export const iopHigh = (value) => Number.isFinite(value) && value > IOP_ALERT;
+
+// メモ・コメントの欄の見出しに添える、書いた内容の出る範囲（この検査だけ・今回の検査記録全体・診察画面に共有）
+export function FieldScope({ text }) {
+  return <span className="rd-field-scope">{text}</span>;
+}
 
 // 大タブ。トプコンの 11 タブを Halunasu の名前にしたもの（docs/eye-ux/spec-topcon-eye §10.3 E1）。
-// provisional: 公開資料で中身が分からず、仮の入力欄にしているもの。
+// provisional: 公開資料で中身が分からず、仮の入力欄にしているもの（開発用の印。利用者には出さない）。
 export const EXAM_TABS = [
   { key: "vision", label: "視力", subtabs: [["subjective", "自覚検査"]] },
   { key: "iop", label: "眼圧" },
@@ -119,6 +128,7 @@ function VisionTab({ values, set, touch, previous, devicePanels }) {
   const gridScrollRef = useScrollEdge();
   const [showPd, setShowPd] = useState(() => hasAnyValue(values.pd));
   const [forcePad, setForcePad] = useState(false);
+  const [askReset, setAskReset] = useState(false);
   const usePad = touch || forcePad;
   const vision = values.vision || {};
   const correctionType = vision.far?.od?.correctionType || vision.far?.os?.correctionType || "";
@@ -131,8 +141,7 @@ function VisionTab({ values, set, touch, previous, devicePanels }) {
   };
   const resetGrid = () => {
     if (!hasAnyValue(values.vision)) return;
-    if (!window.confirm("視力の表の値をすべて消します。よろしいですか？")) return;
-    set(["vision"], undefined);
+    setAskReset(true);
   };
   return (
     <div className="rd-vision">
@@ -175,7 +184,7 @@ function VisionTab({ values, set, touch, previous, devicePanels }) {
                 </tr>
               </thead>
               {["far", "near"].map((distance) => (
-                <tbody className={`rd-grid-${distance}`} key={distance}>
+                <FieldRow as="tbody" className={`rd-grid-${distance}`} colSpan={9} key={distance}>
                   {GRID_ROWS.filter((row) => row.distance === distance).map((row, index) => (
                     <VisionRow
                       distance={distance}
@@ -189,17 +198,20 @@ function VisionTab({ values, set, touch, previous, devicePanels }) {
                       values={values}
                     />
                   ))}
-                </tbody>
+                </FieldRow>
               ))}
             </table>
           </div>
         </div>
         <label className="rd-comment">
-          <span>コメント</span>
+          <span>コメント<FieldScope text="この検査だけ" /></span>
           <textarea aria-label="視力のコメント" className="input" onChange={(event) => set(["vision", "comment"], event.target.value)} rows={5} value={vision.comment || ""} />
         </label>
       </div>
       <datalist id="rg-values">{RG_VALUES.map((value) => <option key={value} value={value} />)}</datalist>
+      {askReset ? (
+        <ConfirmBox confirmLabel="消す" danger onCancel={() => setAskReset(false)} onConfirm={() => { setAskReset(false); set(["vision"], undefined); }} title="視力の表の値をすべて消しますか？" />
+      ) : null}
     </div>
   );
 }
@@ -241,14 +253,16 @@ function VisionRow({ distance, side, label, first, values, set, touch, previous 
 
 function PdRow({ values, set, touch }) {
   return (
-    <div className="rd-pd" data-enter-root="" onKeyDown={moveToNextOnEnter}>
-      <span className="rd-pd-label">PD（mm）</span>
-      {[["far", "遠見"], ["near", "近見"]].map(([key, label]) => (
-        <label className="rd-tool-field" key={key}>
-          <span>{label}</span>
-          <NumberField aria-label={`PD ${label}`} max={85} min={40} onCommit={(value) => set(["pd", key], value)} touch={touch} value={values.pd?.[key] ?? null} />
-        </label>
-      ))}
+    <div className="rd-pd-wrap" data-enter-root="" onKeyDown={moveToNextOnEnter}>
+      <FieldRow as="div" className="rd-pd">
+        <span className="rd-pd-label">PD（mm）</span>
+        {[["far", "遠見"], ["near", "近見"]].map(([key, label]) => (
+          <label className="rd-tool-field" key={key}>
+            <span>{label}</span>
+            <NumberField aria-label={`PD ${label}`} max={85} min={40} onCommit={(value) => set(["pd", key], value)} touch={touch} value={values.pd?.[key] ?? null} />
+          </label>
+        ))}
+      </FieldRow>
     </div>
   );
 }
@@ -284,7 +298,7 @@ function IopTab({ values, set }) {
         </label>
         <label className="rd-tool-field">
           <span>時刻</span>
-          <input aria-label="眼圧の測定時刻" className="input input-time" onChange={(event) => both("at", event.target.value)} type="time" value={time} />
+          <ClockField aria-label="眼圧の測定時刻" data-enter-skip="" onChange={(value) => both("at", value)} value={time} />
         </label>
         <button className="btn btn-ghost btn-sm" onClick={() => both("at", nowClock())} type="button">今</button>
       </div>
@@ -302,29 +316,39 @@ function IopTab({ values, set }) {
           {SIDES.map(([side, short, label]) => {
             const readings = (iop[side]?.readings || []).map((item) => item?.value);
             const average = averageOf(readings);
+            const averageHigh = iopHigh(average);
             return (
-              <tr className={`rd-row is-${side}`} key={side}>
+              <FieldRow className={`rd-row is-${side}`} colSpan={5} key={side}>
                 <th className={`rd-eye eye-${side}`} scope="row">{short}</th>
-                {[0, 1, 2].map((index) => (
-                  <td key={index}>
-                    <NumberField
-                      aria-label={`${label} 眼圧 ${index + 1}回目`}
-                      className="input input-num input-iop"
-                      max={90}
-                      min={0}
-                      onCommit={(value) => setReading(side, index, value)}
-                      value={readings[index] ?? null}
-                    />
-                  </td>
-                ))}
-                <td className="rd-average" aria-label={`${label} 眼圧の平均`}>{average === null ? "—" : average}<span className="rd-unit">mmHg</span></td>
-              </tr>
+                {[0, 1, 2].map((index) => {
+                  const high = iopHigh(readings[index]);
+                  return (
+                    <td key={index}>
+                      <span className={`rd-iop-field${high ? " is-high" : ""}`}>
+                        <NumberField
+                          aria-label={`${label} 眼圧 ${index + 1}回目`}
+                          className={`input input-num input-iop${high ? " is-high" : ""}`}
+                          max={90}
+                          min={0}
+                          onCommit={(value) => setReading(side, index, value)}
+                          title={high ? `${IOP_ALERT} mmHg 超` : undefined}
+                          value={readings[index] ?? null}
+                        />
+                        {high ? <span aria-hidden="true" className="abn-mark rd-iop-mark">↑</span> : null}
+                      </span>
+                    </td>
+                  );
+                })}
+                <td className={`rd-average${averageHigh ? " is-high" : ""}`} aria-label={`${label} 眼圧の平均${averageHigh ? `（${IOP_ALERT} mmHg 超）` : ""}`}>
+                  {average === null ? "—" : average}{averageHigh ? <span aria-hidden="true" className="abn-mark">↑</span> : null}<span className="rd-unit">mmHg</span>
+                </td>
+              </FieldRow>
             );
           })}
         </tbody>
       </table>
       <label className="rd-wide-field">
-        <span>コメント</span>
+        <span>コメント<FieldScope text="この検査だけ" /></span>
         <input aria-label="眼圧のコメント" className="input" onChange={(event) => set(["iop", "comment"], event.target.value)} value={iop.comment || ""} />
       </label>
       <p className="rd-hint">入力した回の平均を自動で計算します（1回だけならその値）。</p>
@@ -380,12 +404,12 @@ function ScaTable({ read, set, touch, previous, previousKey, ariaPrefix }) {
           const row = read(side);
           const before = previous?.[side]?.[previousKey] || {};
           return (
-            <tr className={`rd-row is-${side}`} key={side}>
+            <FieldRow className={`rd-row is-${side}`} colSpan={4} key={side}>
               <th className={`rd-eye eye-${side}`} scope="row">{short}</th>
               <td><DiopterField aria-label={`${label} ${ariaPrefix} 球面`} onCommit={(value) => set(side, "sphere", value)} previous={before.sphere ?? null} touch={touch} value={row.sphere ?? null} /></td>
               <td><DiopterField aria-label={`${label} ${ariaPrefix} 円柱`} limit={20} onCommit={(value) => set(side, "cylinder", value)} previous={before.cylinder ?? null} touch={touch} value={row.cylinder ?? null} /></td>
               <td><AxisField aria-label={`${label} ${ariaPrefix} 軸`} onCommit={(value) => set(side, "axis", value)} previous={before.axis ?? null} touch={touch} value={row.axis ?? null} /></td>
-            </tr>
+            </FieldRow>
           );
         })}
       </tbody>
@@ -410,7 +434,7 @@ function KeratoTab({ values, set, touch }) {
         </thead>
         <tbody>
           {SIDES.map(([side, short, label]) => (
-            <tr className={`rd-row is-${side}`} key={side}>
+            <FieldRow className={`rd-row is-${side}`} colSpan={4} key={side}>
               <th className={`rd-eye eye-${side}`} scope="row">{short}</th>
               {["k1", "k2"].map((key) => (
                 <td key={key}>
@@ -418,7 +442,7 @@ function KeratoTab({ values, set, touch }) {
                 </td>
               ))}
               <td><AxisField aria-label={`${label} 角膜曲率の軸`} onCommit={(value) => set(["keratometry", side, "axis"], value)} touch={touch} value={kerato[side]?.axis ?? null} /></td>
-            </tr>
+            </FieldRow>
           ))}
         </tbody>
       </table>
@@ -542,7 +566,7 @@ function GazeSummaryTab({ values, set, touch }) {
         </thead>
         <tbody>
           {SIDES.map(([side, short, label]) => (
-            <tr className={`rd-row is-${side}`} key={side}>
+            <FieldRow className={`rd-row is-${side}`} colSpan={3} key={side}>
               <th className={`rd-eye eye-${side}`} scope="row">{short}</th>
               <td><NumberField aria-label={`${label} 瞳孔径`} max={12} min={0.5} onCommit={(value) => set(["pupil", side, "sizeMm"], value)} touch={touch} value={values.pupil?.[side]?.sizeMm ?? null} /></td>
               <td>
@@ -553,7 +577,7 @@ function GazeSummaryTab({ values, set, touch }) {
                   <option value="absent">消失</option>
                 </select>
               </td>
-            </tr>
+            </FieldRow>
           ))}
         </tbody>
       </table>
@@ -672,7 +696,7 @@ function WorthPicture({ pattern }) {
   );
 }
 
-// ---- 形の決まっていない検査（仮の入力欄） ----
+// ---- 形の決まっていない検査（文字で記録する欄） ----
 
 const TEXT_FORMS = {
   color: {
@@ -703,14 +727,14 @@ function TextTestTab({ tab, values, set }) {
   const current = values.tests?.[tab] || {};
   return (
     <div className="rd-text-test" data-enter-root="" onKeyDown={moveToNextOnEnter}>
-      <p className="rd-provisional">仮の入力欄です（この検査の画面の中身は確認中のため、文字で記録します）。{form.note}</p>
+      <p className="rd-hint">{form.note}</p>
       <div className="rd-form-grid">
         {form.fields.map(([key, fieldLabel, options, multiline]) => {
           const aria = `${label} ${fieldLabel}`;
           const onChange = (event) => set(["tests", tab, key], event.target.value);
           return (
             <label className={`rd-tool-field${multiline || key === "note" ? " is-wide" : ""}`} key={key}>
-              <span>{fieldLabel}</span>
+              <span>{fieldLabel}{key === "note" ? <FieldScope text="この検査だけ" /> : null}</span>
               {options ? (
                 <select aria-label={aria} className="input input-compact" onChange={onChange} value={current[key] || ""}>
                   <option value="">—</option>

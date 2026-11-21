@@ -377,6 +377,30 @@ const EXAM_ORDER_RULES = Object.freeze([
   { label: "屈折", has: (values) => Boolean(values.refraction) && Object.values(values.refraction).some((value) => value !== null && value !== undefined && value !== ""), codes: ["refraction"], names: ["屈折"] }
 ]);
 
+// 検査値が登録されたら、対応する「予定」の検査オーダーを「実施」にする（医師が 1 件ずつ押さなくてよいように）。
+// 対応は EXAM_ORDER_RULES と同じ（コード、コードの無い行は名前）。片眼のオーダーはその眼の値があるときだけ。
+// 精密眼圧（GAT）は測定法が GAT の値があるときだけ。実施・取消のオーダーには触らない。戻り値は変えた行の orderId。
+export function performExamOrders(orders = [], exam = {}, { actor = null, now = "" } = {}) {
+  const performed = [];
+  const next = orders.map((order) => {
+    if (!order || order.kind === COMMENT_KIND || (order.kind || "exam") !== "exam" || order.status !== "planned") return order;
+    const rule = EXAM_ORDER_RULES.find((item) => (order.code ? item.codes.includes(order.code) : item.names.some((name) => String(order.name || "").includes(name))));
+    if (!rule) return order;
+    const sides = order.eye === "od" || order.eye === "os" ? [order.eye] : EYE_SIDES;
+    const gat = order.code === "iop_gat" || (!order.code && String(order.name || "").includes("GAT"));
+    const done = sides.some((side) => rule.has(exam?.[side] || {}) && (!gat || exam[side].iopMethod === "goldmann"));
+    if (!done) return order;
+    performed.push(order.orderId);
+    return {
+      ...order,
+      status: "performed",
+      statusChangedAt: now,
+      statusChangedBy: actor ? { memberId: actor.memberId || "", displayName: actor.displayName || "" } : null
+    };
+  });
+  return { orders: next, performed };
+}
+
 // allergyProfile: 患者の { allergies, noKnownAllergies }。渡したときだけアレルギーの確認を見る（null は見ない）。
 export function evaluateFinalizeReadiness(content = {}, { examConfirmations = null, allergyProfile = null } = {}) {
   const blockers = [];

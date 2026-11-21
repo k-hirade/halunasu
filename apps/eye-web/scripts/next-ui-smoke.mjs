@@ -1022,15 +1022,22 @@ async function runReceptionFlow(browser) {
   await search.waitFor();
   await search.getByRole("button", { name: "新規患者登録" }).click();
   await headerDialog.getByLabel("氏名").fill("背景 確認");
-  const asked = [];
-  page.once("dialog", async (dialog) => { asked.push(dialog.message()); await dialog.dismiss(); });
+  // 入力途中で閉じるときは、画面内の確認の窓で確かめる（ブラウザ標準の confirm は出さない）
+  const nativeAsked = [];
+  const onNative = async (dialog) => { nativeAsked.push(dialog.message()); await dialog.dismiss(); };
+  page.on("dialog", onNative);
   await page.mouse.click(4, 4);
-  await page.waitForTimeout(200);
-  assert.deepEqual(asked, ["入力中の内容を破棄して閉じますか？"], "a dirty dialog asks before closing");
-  assert.equal(await headerDialog.count(), 1, "dismissing the confirm keeps the dialog");
-  page.once("dialog", (dialog) => dialog.accept());
+  const discard = page.getByRole("alertdialog", { name: "入力中の内容を破棄して閉じますか？" });
+  await discard.waitFor();
+  await discard.getByRole("button", { name: "キャンセル" }).click();
+  await discard.waitFor({ state: "detached" });
+  assert.equal(await headerDialog.count(), 1, "cancelling the confirm keeps the dialog");
+  await headerDialog.getByLabel("氏名").focus();
   await page.keyboard.press("Escape");
+  await discard.getByRole("button", { name: "破棄して閉じる" }).click();
   await headerDialog.waitFor({ state: "detached" });
+  page.off("dialog", onNative);
+  assert.deepEqual(nativeAsked, [], "no browser-native confirm");
   await search.waitFor();
   await found.getByText("耳が遠い").waitFor();
   for (const name of ["表示", "編集", "受付", "予約"]) await found.getByRole("button", { name, exact: true }).waitFor();
@@ -1257,7 +1264,65 @@ async function runOrthoptistFlow(browser) {
   await page.getByRole("heading", { name: "検査入力" }).waitFor();
   assert.deepEqual(await page.locator(".rd-tab").allInnerTexts(), ["視力", "眼圧", "屈折", "角膜曲率", "眼位", "両眼視", "色覚", "立体視", "調節", "前眼部", "その他"]);
   await page.getByRole("button", { name: "検査終了 → 診察待ちへ" }).waitFor();
-  assert.deepEqual(await page.locator(".rd-bar-buttons .btn").allInnerTexts(), ["検査終了 → 診察待ちへ", "キャンセル", "保存して戻る", "保存して次へ"]);
+  // 何も入れていないときは「保存して次へ」でなく「次へ」。検査値が 0 件のときは「保存済み」を出さない
+  assert.deepEqual(await page.locator(".rd-bar-buttons .btn").allInnerTexts(), ["検査終了 → 診察待ちへ", "キャンセル", "保存して戻る", "次へ"]);
+  assert.equal(await page.locator(".rd-bar .save-state.is-saved").count(), 0, "no 「保存済み」 with zero exam values");
+  // 「仮の入力欄です」は利用者に出さない
+  await page.getByRole("tab", { name: "前眼部", exact: true }).click();
+  assert.equal(await page.getByText(/仮の入力欄/u).count(), 0);
+  assert.equal(await page.locator(".rd-provisional-tag").count(), 0);
+  // メモの欄に、書いた内容の出る範囲を添える
+  await page.locator(".rd-tool-field").filter({ hasText: "メモ" }).getByText("この検査だけ").waitFor();
+  await page.locator(".rd-record-note").getByText("今回の検査記録全体").waitFor();
+  await page.locator("#sec-staff-note").getByText("診察画面に共有").waitFor();
+  await page.getByRole("tab", { name: "視力", exact: true }).click();
+  // 検査時刻は 24 時間の文字欄（英語設定のブラウザでも「01:48 P」にならない）
+  assert.equal(await page.getByLabel("検査時刻").getAttribute("type"), "text");
+  assert.match(await page.getByLabel("検査時刻").inputValue(), /^([01]\d|2[0-3]):[0-5]\d$/u);
+  // 赤い欄（読めない視力・範囲外の軸）が残っている間は、登録・確認を押しても記録ができず、最初の赤い欄へカーソルが移る
+  await page.getByLabel("遠見 右眼 矯正視力").fill("0.5");
+  await page.getByLabel("遠見 右眼 裸眼視力").fill("25");
+  await page.getByLabel("遠見 右眼 軸").fill("200");
+  // （赤い欄がある間のボタンは aria-disabled。押しても進まないことを確かめるため force で押す）
+  await page.getByRole("button", { name: "右眼を確認 → 診察待ちへ" }).click({ force: true });
+  await page.getByText("赤い欄を直してから登録してください。").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "遠見 右眼 裸眼視力");
+  assert.equal(await page.locator(".rd-record-chip:not(.is-new)").count(), 0, "no record is created while fields are red");
+  await page.getByRole("button", { name: "登録", exact: true }).click({ force: true });
+  assert.equal(await page.locator(".rd-record-chip:not(.is-new)").count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "遠見 右眼 裸眼視力");
+  // 説明は吹き出しでなく、行のまとまりの下に 1 行で出す（下の行の欄を隠さない）
+  const rowMessage = page.locator(".rd-grid-far + .rd-row-msg-group .rd-row-msg-text");
+  await rowMessage.getByText("遠見 右眼 裸眼視力: 視力の書き方で入力", { exact: false }).waitFor();
+  await rowMessage.getByText("遠見 右眼 軸: 0〜180の範囲で入力", { exact: false }).waitFor();
+  assert.equal(await page.locator(".rd-panel .num-msg").count(), 0, "no floating bubbles over the next rows");
+  const messageBox = await rowMessage.boundingBox();
+  assert.ok(messageBox && messageBox.height < 30, "the message is one line");
+  // タブを移る前にも直してもらう（赤い入力が見えないまま消えないように）
+  await page.getByRole("tab", { name: "眼圧", exact: true }).click();
+  assert.equal(await page.getByRole("tab", { name: "視力", exact: true }).getAttribute("aria-selected"), "true");
+  // 視力の小数点なし 2 桁は 1/10（「03」→ 0.3、「12」→ 1.2）。読み替えた値をその場で見せる
+  await page.getByLabel("遠見 右眼 裸眼視力").fill("03");
+  await rowMessage.getByText("→ 0.3").waitFor();
+  await page.getByLabel("遠見 右眼 裸眼視力").press("Enter");
+  assert.equal(await page.getByLabel("遠見 右眼 裸眼視力").inputValue(), "0.3");
+  await page.getByLabel("遠見 右眼 矯正視力").fill("12");
+  await page.getByLabel("遠見 右眼 矯正視力").press("Enter");
+  assert.equal(await page.getByLabel("遠見 右眼 矯正視力").inputValue(), "1.2");
+  await page.getByLabel("遠見 右眼 軸").fill("");
+  await page.getByLabel("遠見 右眼 軸").press("Enter");
+  assert.equal(await page.locator(".rd-panel [aria-invalid=true]").count(), 0);
+  // 入力が残ったまま画面の中のリンクで離れるときは、画面内の窓で確かめる（ブラウザ標準の窓は出さない）
+  let nativeDialogs = 0;
+  page.on("dialog", (dialog) => { nativeDialogs += 1; dialog.dismiss().catch(() => null); });
+  await page.getByRole("link", { name: "過去履歴" }).click();
+  const leave = page.getByRole("alertdialog", { name: "登録していない入力があります。破棄して移動しますか？" });
+  await leave.waitFor();
+  await leave.getByRole("button", { name: "キャンセル" }).click();
+  await leave.waitFor({ state: "detached" });
+  assert.match(new URL(page.url()).pathname, /\/exam$/u);
+  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+  assert.equal(nativeDialogs, 0, "no browser-native confirm");
   assert.equal(await page.locator(".rd-device").count(), 3, "kerato / refraction / tonometer reference panels");
   // 視力の表: 行 = 遠見 R/L/B・近見 R/L/B。Enter は行の順（裸眼 → 矯正 → S → C → A → RG → 次の行）
   await page.getByLabel("遠見 右眼 裸眼視力").click();
@@ -1368,13 +1433,29 @@ async function runOrthoptistFlow(browser) {
   await page.getByRole("button", { name: "キャンセル" }).click();
   assert.equal(await page.getByLabel("遠見 右眼 裸眼視力").inputValue(), "0.3");
 
-  // 本日の検査: 追加 → 押して実施（値を入れても自動では実施にしない）
+  // 本日の検査: 追加 → 押して実施（オーダーを足しただけでは実施にしない）
   await page.getByRole("button", { name: "＋ 検査を追加" }).click();
   await page.locator(".checklist-choices").getByRole("button", { name: "視力検査" }).click();
   await page.locator(".checklist-row").filter({ hasText: "視力検査" }).getByText("値あり").waitFor();
-  assert.equal(await page.locator(".checklist-row .order-status-performed").count(), 0, "entering values must not mark orders performed");
+  assert.equal(await page.locator(".checklist-row .order-status-performed").count(), 0, "adding an order does not mark it performed");
   await page.getByRole("button", { name: "視力検査を実施済みにする" }).click();
   await page.locator(".checklist-row .order-status-performed").waitFor();
+  // 予定の検査は、値を登録すると自動で「実施」になる（眼圧の値を登録 → 眼圧検査が実施）
+  await page.locator(".checklist-choices").getByRole("button", { name: "眼圧検査" }).click();
+  const iopOrder = page.locator(".checklist-row").filter({ hasText: "眼圧検査" });
+  await iopOrder.waitFor();
+  assert.equal(await iopOrder.locator(".order-status-performed").count(), 0);
+  await page.getByRole("tab", { name: "眼圧" }).click();
+  // 基準超え（21 mmHg 超）は、カルテと同じく入力画面でも ↑ の印
+  await page.getByLabel("右眼 眼圧 3回目").fill("24");
+  await page.locator(".rd-iop-field.is-high .rd-iop-mark").filter({ hasText: "↑" }).waitFor();
+  await page.getByLabel("右眼 眼圧 3回目").fill("16");
+  await page.getByLabel("右眼 眼圧 3回目").press("Enter");
+  assert.equal(await page.locator(".rd-iop-field.is-high").count(), 0);
+  await page.getByRole("button", { name: "登録", exact: true }).click();
+  await iopOrder.locator(".order-status-performed").waitFor({ timeout: 15_000 });
+  await page.getByText(/眼圧検査を実施にしました/u).waitFor();
+  await page.getByRole("tab", { name: "視力" }).click();
 
   // 散瞳: ボタン 1 つ + 眼の選択。散瞳オーダーは自動で実施にしない
   await page.locator(".checklist-choices").getByRole("button", { name: "ほかの検査" }).click();
@@ -1394,11 +1475,18 @@ async function runOrthoptistFlow(browser) {
   assert.equal(await page.getByRole("textbox", { name: "スタッフメモ" }).inputValue(), "左眼は固視が不安定\nCL装用中");
   await page.getByText("保存済み").waitFor({ timeout: 15_000 });
 
+  // 予定のままの検査（OCT）が残っていると、検査終了の前に画面内の窓で一言確かめる
+  await page.locator(".checklist-choices").getByRole("button", { name: "OCT（網膜）" }).click();
+  await page.locator(".checklist-row").filter({ hasText: "OCT（網膜）" }).waitFor();
   // 検査終了: 保存 → 値のある眼を確認 → 受付を「診察待ち」へ（値は右眼だけなので、ボタンは右眼を名指しする）
   const finish = page.getByRole("button", { name: "右眼を確認 → 診察待ちへ" });
   await finish.waitFor();
   await finish.click();
+  const remaining = page.getByRole("alertdialog", { name: "予定のままの検査があります" });
+  await remaining.getByText(/OCT（網膜） が「予定」のままです/u).waitFor();
+  await remaining.getByRole("button", { name: "検査終了にする" }).click();
   await page.waitForURL(/\/reception$/u);
+  await page.locator(".flash-toast").getByText("試験 一郎さんを診察待ちにしました").waitFor();
   await waitForRowStatuses(page, "試験 一郎", (values) => values.includes("waiting_doctor") && !values.includes("checked_in"));
   await page.goto(`${encounterUrl}/exam`);
   await page.locator(".exam-bar-eye.is-done").filter({ hasText: "R" }).waitFor();
@@ -1406,8 +1494,8 @@ async function runOrthoptistFlow(browser) {
   await assertExamLayoutFits(page);
   // 該当する受付がなければ、確認だけにして受付は動かさない
   await page.getByRole("button", { name: "右眼を確認する" }).waitFor();
-  // 保存して次へ: 次に検査する患者（受付中・検査中）の検査入力へ。いなければ、その旨を出して留まる
-  await page.getByRole("button", { name: "保存して次へ" }).click();
+  // 次へ（保存するものがなければ「次へ」）: 次に検査する患者（受付中・検査中）の検査入力へ。いなければ、その旨を出して留まる
+  await page.getByRole("button", { name: /^(保存して)?次へ$/u }).click();
   const examPath = new URL(`${encounterUrl}/exam`).pathname;
   await Promise.race([
     page.getByText("次に検査する患者はいません").waitFor(),
@@ -2319,10 +2407,12 @@ async function assertChartMainRep2(page) {
   await newRp.getByRole("button", { name: "Rp2を削除" }).click();
   assert.equal(await page.locator(".rp-group.is-rx").count(), 1);
   await page.getByLabel("オーダーを検索").fill("");
-  // 検査依頼: 項目を選ぶと今日のカルテに予定として入る（この患者は受付が無いので受付は変えない）
+  // 検査依頼: 項目を選ぶとこのカルテに予定として入る（この患者は受付が無いので受付は変えない）
+  // 過去の日のカルテでは「今日の」「本日の」と出さず、カルテの日付で呼ぶ（7/28 の受付…）
   await bar.getByRole("button", { name: "検査依頼", exact: true }).click();
   const request = page.getByRole("dialog", { name: "検査依頼" });
-  await request.getByText(/本日の受付が見つからない/u).waitFor();
+  await request.getByText(/^\d{1,2}\/\d{1,2} の受付が見つからない/u).waitFor();
+  await request.getByText(/^検査してほしい項目を選びます。\d{1,2}\/\d{1,2} のカルテに「予定」/u).waitFor();
   await request.getByRole("checkbox", { name: "眼圧検査" }).check();
   await request.getByRole("button", { name: "1件を依頼" }).click();
   await page.getByText(/検査依頼: 眼圧検査を予定に入れました。/u).waitFor({ timeout: 15_000 });

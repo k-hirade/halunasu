@@ -141,3 +141,34 @@ export function writeValue(values, path, value) {
   else next[head] = child;
   return next;
 }
+
+// 時刻の入力を「HH:MM」（24 時間）に。「1430」「930」「9:05」「１４：３０」を読む。読めなければ null（空は ""）。
+// type="time" はブラウザの言語設定で「01:48 PM」の形になり欄で切れるため、文字で受けて 24 時間に固定する。
+export function normalizeClockText(text) {
+  const value = String(text ?? "").normalize("NFKC").replace(/[.．。]/gu, ":").trim();
+  if (!value) return "";
+  const match = value.match(/^(\d{1,2}):?(\d{2})$/u);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  if (hour > 23 || Number(match[2]) > 59) return null;
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
+}
+
+// 検査日の呼び方。今日なら「本日」、そうでなければ「11/20」（過去の日のカルテを開いても「本日」と出さない）。today は日本時間の今日。
+export function examDayLabel(date, today = new Date(Date.now() + JST_MS).toISOString().slice(0, 10)) {
+  if (!date || date === today) return "本日";
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+}
+
+// 日付の列の見出しに出す年。列が今年以外を含むときは、最初の列と年が変わる列に年を出す（出さない列は ""）。dates は古い順。
+export function yearMarks(dates, today) {
+  const years = dates.map((date) => String(date || "").slice(0, 4));
+  const thisYear = String(today || "").slice(0, 4);
+  if (!years.some((year) => year && year !== thisYear)) return years.map(() => "");
+  return years.map((year, index) => (index === 0 || year !== years[index - 1] ? year : ""));
+}
+
+// 登録まで済んでいない検査（予定のまま）。検査終了の前に一言確かめるのに使う。散瞳などの処置は数えない。
+export function plannedExamOrders(orders = []) {
+  return orders.filter((order) => order && order.kind !== "comment" && (order.kind || "exam") === "exam" && order.status === "planned");
+}

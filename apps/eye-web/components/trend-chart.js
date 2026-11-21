@@ -71,6 +71,9 @@ export function TrendPanel({ trend, band = BAND }) {
         <span className="trend-legend">
           <span className="legend-item series-od">● 右眼</span>
           <span className="legend-item series-os">● 左眼</span>
+          {show.va && points.some((point) => isUncorrectedFallback(point.od) || isUncorrectedFallback(point.os)) ? (
+            <span className="legend-item legend-shape">● 矯正 ○ 裸眼</span>
+          ) : null}
         </span>
         {periods.length > 1 ? (
           <select aria-label="期間" className="input trend-period" onChange={(event) => setPeriod(event.target.value)} value={period}>
@@ -96,7 +99,7 @@ export function TrendPanel({ trend, band = BAND }) {
           ) : null}
         </div>
       )}
-      <p className="trend-note">視力は矯正視力（なければ裸眼）。点や印を押すと値が出ます。</p>
+      <p className="trend-note">視力は矯正視力（●）、矯正がない日は裸眼（○）。点や印を押すと値が出ます。</p>
     </div>
   );
 }
@@ -210,10 +213,12 @@ function TrendSvg({ points, marks, show, width, onActivate, active, band: BAND_H
                     {series.filter(({ point }) => !edgeIds.has(point.encounterId)).map(({ point, value }) => {
                       const x = xOf(point.encounterDate);
                       const cy = axis.y(value);
-                      const text = `${formatDate(point.encounterDate)} ${label} ${key === "va" ? point[side].vaLabel || format(value) : format(value)}${unit}`;
+                      // 視力は矯正視力（なければ裸眼）。裸眼で代えた点は白抜きにする（色でなく形で見分ける）
+                      const bare = key === "va" && isUncorrectedFallback(point[side]);
+                      const text = `${formatDate(point.encounterDate)} ${label} ${key === "va" ? point[side].vaLabel || format(value) : format(value)}${bare ? "（裸眼）" : ""}${unit}`;
                       return (
                         <g className="dot-hit" key={point.encounterId} onClick={(event) => activate(event, x, cy, [text])}>
-                          <circle className="dot" cx={x} cy={cy} r="4" />
+                          <circle className={`dot${bare ? " is-bare" : ""}`} cx={x} cy={cy} r="4" />
                           <circle className="hit" cx={x} cy={cy} r="10" />
                           <title>{text}</title>
                         </g>
@@ -298,6 +303,11 @@ function formatVa(value) {
 
 function dayNumber(iso) {
   return Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / 86400000;
+}
+
+// 矯正視力が無く、裸眼視力で代えた点か
+function isUncorrectedFallback(eye) {
+  return Boolean(eye) && isNumber(eye.va) && !isNumber(eye.vaCorrected) && isNumber(eye.vaUncorrected);
 }
 
 function isNumber(value) {

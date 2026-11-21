@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DIRTY_CONFIRM_TEXT, confirmClose, createModalStack, isImeKey, isPrevented, trapTarget } from "../lib/modal";
 
 // 共通のダイアログ。見た目はいままでの .dialog-backdrop / .dialog（設定画面は .master-backdrop / .master-panel）のまま。
@@ -8,7 +9,7 @@ import { DIRTY_CONFIRM_TEXT, confirmClose, createModalStack, isImeKey, isPrevent
 // - 日本語入力の変換中の Esc では閉じない。
 // - 開いたらダイアログの中へフォーカスを移し、閉じたら開いたボタンへ戻す。Tab は中だけを回る。
 // - 開いている間、後ろの画面は inert（クリック・フォーカスできない）。
-// - dirty（入力途中）のときは、Esc・背景で閉じる前に確かめる。×・キャンセルは各ダイアログのまま。
+// - dirty（入力途中）のときは、Esc・背景で閉じる前に画面内の確認の窓（ConfirmBox）で確かめる。×・キャンセルは各ダイアログのまま。
 // - busy の間は Esc・背景で閉じない。closeOnBackdrop={false} で背景のクリックだけ止められる。
 // 使い方: <Modal onClose={close} labelledBy="xx-heading" className="dialog dialog-wide" as="form" onSubmit={submit}>…</Modal>
 //   backdrop="sibling" は設定画面の形（背景とパネルが兄弟）。
@@ -118,13 +119,15 @@ function ModalBox({
     return { node: null, opener: active, fallback: parent ? parent.opener : null };
   });
   const press = useRef({ down: false, up: false });
+  // 入力途中で閉じようとしたときの確認（ブラウザ標準の confirm は使わない。自動操作でタブが止まるため）
+  const [askClose, setAskClose] = useState(false);
 
   const requestClose = (reason) => {
     const current = latest.current;
     if (current.busy || !current.onClose) return;
     if (reason === "escape" && !current.closeOnEsc) return;
     if (reason === "backdrop" && !current.closeOnBackdrop) return;
-    if (!confirmClose({ dirty: current.dirty, text: current.confirmDirtyText, confirm: (text) => window.confirm(text) })) return;
+    if (!confirmClose({ dirty: current.dirty, text: current.confirmDirtyText, confirm: () => { setAskClose(true); return false; } })) return;
     current.onClose();
   };
   const requestRef = useRef(requestClose);
@@ -241,6 +244,15 @@ function ModalBox({
       }}
     >
       {children}
+      {askClose ? (
+        <ConfirmBox
+          confirmLabel="破棄して閉じる"
+          danger
+          onCancel={() => setAskClose(false)}
+          onConfirm={() => { setAskClose(false); latest.current.onClose?.(); }}
+          title={confirmDirtyText}
+        />
+      ) : null}
     </Tag>
   );
 
@@ -256,5 +268,23 @@ function ModalBox({
     <div className={backdropClassName || "dialog-backdrop"} ref={backdropRef} role="presentation" {...backdropHandlers}>
       {box}
     </div>
+  );
+}
+
+// 画面内の確認の窓（ブラウザ標準の window.confirm の代わり）。body の直下に重ねて出し、Esc・背景・キャンセルで閉じる。
+// 開いたら確定のボタンにフォーカスを置く（Enter で進め、Esc でやめる）。
+export function ConfirmBox({ title, children = null, confirmLabel = "OK", cancelLabel = "キャンセル", danger = false, onConfirm, onCancel }) {
+  const headingId = useId();
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <ModalBox className="dialog dialog-confirm" initialFocus=".confirm-box-ok" labelledBy={headingId} onClose={onCancel} role="alertdialog">
+      <h2 id={headingId}>{title}</h2>
+      {children}
+      <div className="dialog-actions">
+        <button className="btn btn-ghost" onClick={onCancel} type="button">{cancelLabel}</button>
+        <button className={`btn ${danger ? "btn-danger" : "btn-primary"} confirm-box-ok`} onClick={onConfirm} type="button">{confirmLabel}</button>
+      </div>
+    </ModalBox>,
+    document.body
   );
 }

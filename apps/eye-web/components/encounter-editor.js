@@ -1103,6 +1103,7 @@ export function EncounterEditor({ encounterId }) {
           appointment={examRequest.appointment ? { ...examRequest.appointment, label: APPOINTMENT_STATUS_LABELS[examRequest.appointment.displayStatus || examRequest.appointment.status] || "" } : null}
           appointmentLoading={examRequest.loading}
           catalog={bootstrap.orderCatalog}
+          encounterDate={meta.encounterDate}
           error={examRequest.error}
           onCancel={() => setExamRequest(null)}
           onSubmit={submitExamRequest}

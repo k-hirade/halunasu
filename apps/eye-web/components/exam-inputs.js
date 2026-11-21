@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isVisualAcuityText } from "@halunasu/eye-contracts";
 import { usePopoverPlacement } from "./popover-placement";
-import { checkNumber, normalizeNumberText, readDiopter, readNumber } from "../lib/exam-number";
+import { checkNumber, normalizeNumberText, readDiopter, readNumber, readVaShorthand } from "../lib/exam-number";
+import { normalizeClockText } from "../lib/exam-record";
 import { formatDiopter } from "../lib/format";
 
 // 検査値の入力部品。
@@ -19,6 +20,118 @@ export const VA_VALUES = [
   "0.09", "0.08", "0.07", "0.06", "0.05", "0.04", "0.03", "0.02", "0.01", "n.d.", "m.m.", "s.l.(+)", "s.l.(-)", "n.c."
 ];
 const VA_SPECIAL_LABELS = { "n.d.": "指数弁", "m.m.": "手動弁", "s.l.(+)": "光覚+", "s.l.(-)": "光覚−", "n.c.": "矯正不能" };
+
+// 欄の誤り（赤）と読み替え（→ 0.3）を、上の部品へ知らせる。
+// - 検査入力の画面（exam-workbench.js）は、赤い欄がある間は登録・確認を止め、最初の赤い欄へカーソルを移す。
+// - 表の行（FieldRow）は、欄の下に吹き出しを重ねる代わりに、行の下へ 1 行で出す（下の行の欄を隠さない）。
+// report(node, entry): entry は { kind: "error" | "hint", id, label, message }。null で取り消す。
+// 行の下に出すときは、その文に欄の説明の id（aria-describedby の先）を付ける。
+export const FieldErrorContext = createContext(null);
+
+function useFieldReport(inputRef, id, label, message, hint) {
+  const scope = useContext(FieldErrorContext);
+  useLayoutEffect(() => {
+    const node = inputRef.current;
+    if (!scope || !node || (!message && !hint)) return undefined;
+    scope.report(node, message ? { kind: "error", id, label, message } : { kind: "hint", id, label, message: `→ ${hint}` });
+    return () => scope.report(node, null);
+  }, [scope, inputRef, id, label, message, hint]);
+  return Boolean(scope?.inline);
+}
+
+// 表の 1 行。行の中の欄の誤り・読み替えを、行のすぐ下に 1 行で出す（as="div" は表でない行、as="tbody" は行のまとまり）。
+export function FieldRow({ as = "tr", className = "", colSpan = 1, children }) {
+  const parent = useContext(FieldErrorContext);
+  const [items, setItems] = useState([]);
+  const value = useMemo(() => ({
+    inline: true,
+    report(node, entry) {
+      parent?.report(node, entry);
+      setItems((current) => {
+        const rest = current.filter((item) => item.node !== node);
+        const next = entry ? [...rest, { node, ...entry }] : rest;
+        return next.sort((left, right) => (left.node.compareDocumentPosition(right.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      });
+    }
+  }), [parent]);
+  const line = items.length ? (
+    <span className="rd-row-msg-text" title={items.map((item) => `${item.kind === "error" && item.label ? `${item.label}: ` : ""}${item.message}`).join(" ／ ")}>
+      {items.map((item) => (
+        <span className={`rd-row-msg-item is-${item.kind}`} id={item.id} key={item.id} role={item.kind === "error" ? "alert" : "status"}>
+          {item.kind === "error" && item.label ? `${item.label}: ` : ""}{item.message}
+        </span>
+      ))}
+    </span>
+  ) : null;
+  if (as === "div") {
+    return (
+      <FieldErrorContext.Provider value={value}>
+        <div className={className}>{children}</div>
+        {line ? <p className="rd-row-msg">{line}</p> : null}
+      </FieldErrorContext.Provider>
+    );
+  }
+  // 行のまとまり（遠見の R・L・B など。左端の見出しが行をまたぐ表）は、まとまりの下に出す
+  if (as === "tbody") {
+    return (
+      <FieldErrorContext.Provider value={value}>
+        <tbody className={className}>{children}</tbody>
+        {line ? <tbody className="rd-row-msg-group"><tr className="rd-row-msg"><td colSpan={colSpan}>{line}</td></tr></tbody> : null}
+      </FieldErrorContext.Provider>
+    );
+  }
+  return (
+    <FieldErrorContext.Provider value={value}>
+      <tr className={className}>{children}</tr>
+      {line ? <tr className="rd-row-msg"><td colSpan={colSpan}>{line}</td></tr> : null}
+    </FieldErrorContext.Provider>
+  );
+}
+
+// 時刻の欄（24 時間「HH:MM」）。type="time" はブラウザの言語で「01:48 PM」になり欄で切れるため、文字で受ける。
+// 「1430」「9:05」も読み、欄を離れたときに「14:30」の形にする。読めない入力は赤のまま残し、値は変えない。
+export function ClockField({ value, onChange, className = "input input-time", ...rest }) {
+  const [text, setText] = useState(null);
+  const [message, setMessage] = useState(null);
+  const inputRef = useRef(null);
+  const messageId = useId();
+  const inline = useFieldReport(inputRef, messageId, rest["aria-label"], message, null);
+  const finish = () => {
+    if (text === null) return;
+    const next = normalizeClockText(text);
+    if (next === null) {
+      setMessage("時刻は「14:30」の形で入力");
+      return;
+    }
+    setText(null);
+    setMessage(null);
+    if (next !== (value || "")) onChange(next);
+  };
+  return (
+    <span className="num-field">
+      <input
+        {...rest}
+        aria-describedby={message ? messageId : undefined}
+        aria-invalid={message ? true : undefined}
+        autoComplete="off"
+        className={`${className}${message ? " is-invalid" : ""}`}
+        inputMode="numeric"
+        maxLength={5}
+        onBlur={finish}
+        onChange={(event) => {
+          setText(event.target.value);
+          if (message) setMessage(null);
+        }}
+        onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) finish(); }}
+        placeholder="14:30"
+        ref={inputRef}
+        type="text"
+        value={text ?? (value || "")}
+      />
+      {message && !inline ? <span className="num-msg is-error" id={messageId} role="alert">{message}</span> : null}
+    </span>
+  );
+}
 
 // Enter・「次へ」で次の入力欄へ。対象は data-enter-root の中の、data-enter-skip の付いていない入力欄。
 // includeSkipped はテンキーの「次へ」用（屈折の S → C → Ax も順にたどる）。
@@ -107,6 +220,7 @@ export function NumberField({
   const usePad = Boolean(pad && touch && !keyboard);
   const limits = { min, max, integer, step, read };
   usePopoverPlacement(padRef, padOpen && usePad);
+  const inline = useFieldReport(inputRef, messageId, rest["aria-label"], message, hint);
 
   // ほかの操作（前回値の写し・記録の切り替えなど）で保存値が変わったら、残っている入力と説明を消す
   useEffect(() => {
@@ -211,7 +325,7 @@ export function NumberField({
         type="text"
         value={shown}
       />
-      {message || hint ? (
+      {(message || hint) && !inline ? (
         <span className={`num-msg${message ? " is-error" : " is-hint"}`} id={messageId} role={message ? "alert" : "status"}>
           {message || `→ ${hint}`}
         </span>
@@ -354,6 +468,11 @@ export function normalizeVaText(text) {
   return String(text ?? "").normalize("NFKC").trim();
 }
 
+// 視力の入力を保存する形に。小数点なしの 2 桁は 1/10 として読む（「03」→ 0.3、「12」→ 1.2）。
+function readVaText(text) {
+  return readVaShorthand(text) ?? normalizeVaText(text);
+}
+
 // 視力の入力欄。PC では候補付きの文字入力、タッチ端末では値のタイルを開く（選ぶと次の欄へ進む）。
 // 視力として読める値（小数視力の段階・(1.2)・n.d. など。eye-contracts の isVisualAcuityText）だけを保存する。
 // 読めない入力は欄を離れたときに赤枠と説明を出して残し、保存値は編集前のままにする。
@@ -362,11 +481,14 @@ export function VaField({ value, onChange, previous = "", touch = false, classNa
   const [keyboard, setKeyboard] = useState(false);
   const [text, setText] = useState(null);
   const [message, setMessage] = useState(null);
+  // 「03」→ 0.3 のように読み替えたときの値（→ 0.3 と出す）
+  const [hint, setHint] = useState(null);
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
   const keepRef = useRef(false);
   const pickerRef = useRef(null);
   const messageId = useId();
+  const inline = useFieldReport(inputRef, messageId, rest["aria-label"], message, hint);
   const saved = value || "";
   const startRef = useRef(saved);
   const sentRef = useRef(saved);
@@ -384,6 +506,7 @@ export function VaField({ value, onChange, previous = "", touch = false, classNa
     if (document.activeElement !== inputRef.current) {
       setText(null);
       setMessage(null);
+      setHint(null);
     }
   }, [saved]);
 
@@ -398,11 +521,12 @@ export function VaField({ value, onChange, previous = "", touch = false, classNa
   };
   const finish = () => {
     close();
+    setHint(null);
     if (text === null || !editedRef.current) {
       setText(null);
       return;
     }
-    const next = normalizeVaText(text);
+    const next = readVaText(text);
     if (isVisualAcuityText(next)) {
       commit(next);
       setText(null);
@@ -415,11 +539,13 @@ export function VaField({ value, onChange, previous = "", touch = false, classNa
   const accept = (raw) => {
     editedRef.current = true;
     setText(raw);
-    const next = normalizeVaText(raw);
+    const next = readVaText(raw);
     if (isVisualAcuityText(next)) {
       setMessage(null);
+      setHint(readVaShorthand(raw) === next ? next : null);
       commit(next);
     } else {
+      setHint(null);
       // 入力の途中（「0.」など）は赤くしない。保存値は編集前のまま
       if (message && !next) setMessage(null);
       commit(startRef.current);
@@ -428,6 +554,7 @@ export function VaField({ value, onChange, previous = "", touch = false, classNa
   const choose = (next) => {
     setText(null);
     setMessage(null);
+    setHint(null);
     commit(next);
     close();
     focusNextField(inputRef.current);
@@ -443,7 +570,7 @@ export function VaField({ value, onChange, previous = "", touch = false, classNa
     >
       <input
         {...rest}
-        aria-describedby={message ? messageId : undefined}
+        aria-describedby={message || hint ? messageId : undefined}
         aria-invalid={message ? true : undefined}
         autoComplete="off"
         className={`${className}${message ? " is-invalid" : ""}`}
@@ -472,7 +599,11 @@ export function VaField({ value, onChange, previous = "", touch = false, classNa
         title={message || rest.title}
         value={text ?? saved}
       />
-      {message ? <span className="num-msg is-error" id={messageId} role="alert">{message}</span> : null}
+      {(message || hint) && !inline ? (
+        <span className={`num-msg${message ? " is-error" : " is-hint"}`} id={messageId} role={message ? "alert" : "status"}>
+          {message || `→ ${hint}`}
+        </span>
+      ) : null}
       {open && usePicker ? (
         <div aria-label="視力を選ぶ" className="va-picker" ref={pickerRef} role="group">
           <PadHead closeLabel="視力の選択を閉じる" onClose={() => { close(); inputRef.current?.blur(); }} press={press} title="視力" />

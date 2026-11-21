@@ -14,9 +14,10 @@ import {
 } from "@halunasu/eye-contracts";
 import { SaveIndicator } from "./encounter-dialogs";
 import { DilationFlags, Orders } from "./encounter-sections";
-import { VaDatalist } from "./exam-inputs";
-import { copyDeviceValues, DevicePanels, EXAM_TABS, ExamTabBody, tabHasValues, useScrollEdge, writeValue } from "./exam-regdata";
-import { Modal } from "./modal";
+import { ClockField, FieldErrorContext, VaDatalist } from "./exam-inputs";
+import { copyDeviceValues, DevicePanels, EXAM_TABS, ExamTabBody, FieldScope, tabHasValues, useScrollEdge, writeValue } from "./exam-regdata";
+import { showFlash } from "./flash-toast";
+import { ConfirmBox, Modal } from "./modal";
 import { PatientBanner } from "./patient-banner";
 import { useEncounterDraft } from "./use-encounter-draft";
 import { withImportedDevice } from "../lib/device-import";
@@ -25,25 +26,32 @@ import { useMediaQuery } from "./use-media-query";
 import { ensureEncounterFor, nextExamPatient } from "../lib/consult-flow";
 import {
   collectDeviceReadings,
+  examDayLabel,
   eyeRecordValues,
   eyesWithValues,
   hasAnyValue,
   hasExamValues,
   isoFromClock,
   nowClock,
+  plannedExamOrders,
   recordClock,
   recordHasEyeValues,
   recordLabel,
   sameValues,
   sortRecords
 } from "../lib/exam-record";
-import { EYE_LABELS, EYE_SHORT, formatDate, IOP_METHOD_LABELS, VA_CORRECTION_TYPE_LABELS } from "../lib/format";
+import { EYE_LABELS, EYE_SHORT, formatDate, IOP_METHOD_LABELS, todayIso, VA_CORRECTION_TYPE_LABELS } from "../lib/format";
 
 const SIDES = ["od", "os"];
 const HANDOFF_CHIPS = ["眼鏡持参なし", "CL装用中", "固視不良", "測定困難", "再検希望"];
 // 検査員がこの画面から「診察待ち」に進めてよい受付の状態。
 const FINISHABLE = new Set(["in_exam", "checked_in"]);
 const LEAVE_CONFIRM = "登録していない入力があります。破棄して移動しますか？";
+const SWITCH_CONFIRM = "登録していない入力があります。破棄して切り替えますか？";
+const FIX_FIRST = "赤い欄を直してから登録してください。";
+
+// 文書の順（画面の上から）に並べる
+const byDocumentOrder = (left, right) => (left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
 // 開いている大タブ・小タブ（URL の ?tab=&sub=）。ブラウザの「戻る」で同じタブに戻れるようにする。
 function tabFromUrl() {
@@ -77,6 +85,23 @@ export function ExamWorkbench({ encounterId }) {
   const [form, setForm] = useState(null);
   const [baseline, setBaseline] = useState(null);
   const [showData, setShowData] = useState(false);
+  // 画面内の確認の窓: { kind: "leave", href } | { kind: "switch", recordId } | { kind: "finish", names }
+  const [dialog, setDialog] = useState(null);
+  // 赤い（読めない・範囲外の）欄。ある間は登録・確認を止め、最初の欄へカーソルを移す
+  const invalidRef = useRef(new Map());
+  const [invalidCount, setInvalidCount] = useState(0);
+  const fieldErrors = useMemo(() => ({
+    inline: false,
+    report(node, entry) {
+      if (entry?.kind === "error") invalidRef.current.set(node, entry);
+      else invalidRef.current.delete(node);
+      setInvalidCount(invalidRef.current.size);
+    }
+  }), []);
+  // 赤い欄を直したら「赤い欄を直してから…」は消す
+  useEffect(() => {
+    if (!invalidCount) setMessage((current) => (current?.text === FIX_FIRST ? null : current));
+  }, [invalidCount]);
 
   useEffect(() => {
     const handle = setInterval(() => setNow(Date.now()), 30000);
@@ -89,6 +114,25 @@ export function ExamWorkbench({ encounterId }) {
   const records = useMemo(() => sortRecords(content?.examRecords || []), [content?.examRecords]);
   const serverRecord = selectedId ? records.find((record) => record.recordId === selectedId) || null : null;
   const dirty = Boolean(form && baseline && !sameForm(form, baseline));
+  // 過去の日のカルテでは「本日」と出さず「11/20 の記録」のように日付で呼ぶ
+  const dayLabel = examDayLabel(encounterDate, todayIso());
+  const dayPrefix = dayLabel === "本日" ? "本日" : `${dayLabel} `;
+
+  // 成功は数秒で消える緑の通知にする（画面に古い文を残さない）
+  const notify = useCallback((text) => {
+    setMessage(null);
+    showFlash(text);
+  }, []);
+
+  // 赤い欄があれば、最初の欄へカーソルを移して true を返す（登録・確認・タブの切り替えの前に呼ぶ）
+  const stopForErrors = useCallback(() => {
+    const nodes = [...invalidRef.current.keys()].filter((node) => node.isConnected).sort(byDocumentOrder);
+    if (!nodes.length) return false;
+    nodes[0].focus();
+    nodes[0].select?.();
+    setMessage({ kind: "danger", text: FIX_FIRST });
+    return true;
+  }, []);
 
   const newForm = useCallback(() => ({ values: {}, clock: nowClock(), examinerName: context?.displayName || "", note: "" }), [context?.displayName]);
 
@@ -112,6 +156,8 @@ export function ExamWorkbench({ encounterId }) {
   }, []);
 
   function chooseTab(key, sub = "") {
+    // 赤い欄を残したままタブを移ると、その入力が見えないまま消えるので先に直してもらう
+    if (stopForErrors()) return;
     setTab(key);
     if (sub) setSubtabs((current) => ({ ...current, [key]: sub }));
     const params = new URLSearchParams(window.location.search);
@@ -142,10 +188,10 @@ export function ExamWorkbench({ encounterId }) {
       if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
       const url = new URL(link.href, window.location.href);
       if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      if (!window.confirm(LEAVE_CONFIRM)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      // 画面内の窓で確かめ、「破棄して移動」のときだけ移る
+      event.preventDefault();
+      event.stopPropagation();
+      setDialog({ kind: "leave", href: `${url.pathname}${url.search}${url.hash}` });
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("click", onClick, true);
@@ -186,6 +232,11 @@ export function ExamWorkbench({ encounterId }) {
   const activeTab = EXAM_TABS.find((item) => item.key === tab) || EXAM_TABS[0];
   const activeSubtab = activeTab.subtabs ? subtabs[activeTab.key] || activeTab.subtabs[0][0] : "";
   const canRegister = editable && dirty && (selectedId || hasAnyValue(form.values));
+  // 赤い欄がある間は、登録・確認・保存のボタンを押せない見た目にする（押すと最初の赤い欄へ移る）
+  const blocked = invalidCount > 0;
+  // 検査値が 1 件もない（記録も入力もない）ときは「保存済み」を出さない。何も入れていなければ「保存して次へ」は「次へ」
+  const anyValues = records.length > 0 || hasAnyValue(form.values) || SIDES.some((side) => hasExamValues(content.exam?.[side]));
+  const nothingToSave = !dirty && saveState !== "dirty" && saveState !== "error";
   const oldExamOnly = !records.length && SIDES.some((side) => hasExamValues(content.exam[side]));
 
   const set = (path, value) => setForm((current) => ({ ...current, values: path.length ? writeValue(current.values, path, value) : value || {} }));
@@ -193,6 +244,7 @@ export function ExamWorkbench({ encounterId }) {
   // 入力中の記録を登録する（新しい記録は追加、選んだ記録は変更）。変更がなければ何もしない。
   // 戻り値: 失敗は false。登録したときはサーバーの最新のカルテ、何もしなかったときは true。
   async function register() {
+    if (stopForErrors()) return false;
     if (!editable || !dirty) return true;
     if (!selectedId && !hasAnyValue(form.values)) return true;
     const at = isoFromClock(encounterDate, form.clock);
@@ -202,6 +254,8 @@ export function ExamWorkbench({ encounterId }) {
     }
     setBusy("register");
     try {
+      // 先にカルテの未保存分（足したばかりの検査のオーダーなど）を保存する。値に合う予定のオーダーをサーバーで実施にするため
+      if (!(await save())) return false;
       const self = form.examinerName && form.examinerName === context?.displayName;
       const body = {
         expectedRevision: revisionRef.current,
@@ -214,12 +268,15 @@ export function ExamWorkbench({ encounterId }) {
       const payload = selectedId
         ? await api(`/v1/eye/encounters/${encounterId}/exam-records/${selectedId}`, { method: "PATCH", body })
         : await api(`/v1/eye/encounters/${encounterId}/exam-records`, { method: "POST", body });
+      // 値の入った検査の「予定」のオーダーは、サーバーで「実施」になる（その名前を添えて知らせる）
+      const plannedBefore = new Set(plannedExamOrders(content.orders || []).map((order) => order.orderId));
+      const performed = (payload.encounter.content?.orders || []).filter((order) => plannedBefore.has(order.orderId) && order.status === "performed");
       applyServerEncounter(payload.encounter);
       const saved = formFromRecord(payload.record);
       setSelectedId(payload.record.recordId);
       setForm(saved);
       setBaseline(saved);
-      setMessage({ kind: "ok", text: `${recordLabel(payload.record)} の検査記録を登録しました。` });
+      notify(`${recordLabel(payload.record)} の検査記録を登録しました。${performed.length ? `${performed.map((order) => order.name || order.code).join("・")}を実施にしました。` : ""}`);
       return payload.encounter;
     } catch (nextError) {
       setMessage({
@@ -233,9 +290,12 @@ export function ExamWorkbench({ encounterId }) {
     }
   }
 
-  function chooseRecord(recordId) {
+  function chooseRecord(recordId, { discard = false } = {}) {
     if (recordId === selectedId) return;
-    if (dirty && !window.confirm("登録していない入力があります。破棄して切り替えますか？")) return;
+    if (dirty && !discard) {
+      setDialog({ kind: "switch", recordId });
+      return;
+    }
     const record = records.find((item) => item.recordId === recordId);
     const next = record ? formFromRecord(record) : newForm();
     setSelectedId(record ? record.recordId : "");
@@ -247,7 +307,7 @@ export function ExamWorkbench({ encounterId }) {
   function cancelEdit() {
     if (!dirty) return;
     setForm(baseline);
-    setMessage({ kind: "ok", text: "入力を登録前の内容に戻しました。" });
+    notify("入力を登録前の内容に戻しました。");
   }
 
   // 記録とカルテの未保存分（本日の検査・散瞳・申し送り）をまとめて保存する
@@ -259,7 +319,9 @@ export function ExamWorkbench({ encounterId }) {
     return registered === true ? encounter : registered;
   }
 
-  async function finish() {
+  // skipPlanned: 未実施の検査が残っている確認で「検査終了にする」を選んだあと
+  async function finish({ skipPlanned = false } = {}) {
+    if (stopForErrors()) return;
     setBusy("finish");
     setMessage(null);
     try {
@@ -273,6 +335,13 @@ export function ExamWorkbench({ encounterId }) {
         setMessage({ kind: "warn", text: "検査値が未入力のため、確認していません。受付の状態も変えていません。" });
         return;
       }
+      // 検査終了（診察待ちへ）の前に、予定のままの検査が残っていれば一言確かめる
+      // 記録を登録しなかったとき latest は画面のカルテ（直前に足したオーダーは画面の content にある）
+      const remaining = plannedExamOrders((latest === encounter ? content.orders : latest.content?.orders) || []);
+      if (willMove && remaining.length && !skipPlanned) {
+        setDialog({ kind: "finish", names: remaining.map((order) => order.name || order.code) });
+        return;
+      }
       const done = sides.length === 2 ? "検査値" : `${EYE_LABELS[sides[0]]}の検査値`;
       const pending = sides.filter((side) => !latestConfirmations[side]);
       if (pending.length === 2) {
@@ -283,7 +352,7 @@ export function ExamWorkbench({ encounterId }) {
         }
       }
       if (!canReceive) {
-        setMessage({ kind: "ok", text: `${done}を確認済みにしました。受付の状態は受付で進めてください。` });
+        notify(`${done}を確認済みにしました。`);
         return;
       }
       let list;
@@ -294,19 +363,20 @@ export function ExamWorkbench({ encounterId }) {
         return;
       }
       setMatches(list);
-      if (list.length !== 1) {
-        setMessage({
-          kind: "warn",
-          text: list.length
-            ? `${done}を確認済みにしました。この患者の本日の受付が2件以上あるため、受付の状態は変えていません。受付画面で進めてください。`
-            : `${done}を確認済みにしました。検査中の受付が見つからないため、受付の状態は変えていません。`
-        });
+      if (!list.length) {
+        notify(`${done}を確認済みにしました。`);
+        return;
+      }
+      if (list.length > 1) {
+        setMessage({ kind: "warn", text: `${done}を確認済みにしました。この患者の受付が2件あるため、診察待ちへは受付画面で進めてください。` });
         return;
       }
       await api(`/v1/eye/appointments/${list[0].appointmentId}/status`, {
         method: "POST",
         body: { expectedRevision: list[0].revision, status: "waiting_doctor" }
       });
+      const name = encounter.patientSnapshot?.displayName || "";
+      showFlash(name ? `${name}さんを診察待ちにしました` : "診察待ちにしました");
       router.push("/reception");
     } catch (nextError) {
       setMessage({ kind: "danger", text: nextError.message });
@@ -316,6 +386,7 @@ export function ExamWorkbench({ encounterId }) {
   }
 
   async function saveAndBack() {
+    if (stopForErrors()) return;
     setBusy("back");
     try {
       if (!(await saveAll())) return;
@@ -328,13 +399,14 @@ export function ExamWorkbench({ encounterId }) {
 
   // 保存して、次に検査する患者（受付中・検査中で早い順）の検査入力へ
   async function saveAndNext() {
+    if (stopForErrors()) return;
     setBusy("next");
     try {
       if (!(await saveAll())) return;
       const payload = await api(`/v1/eye/appointments?date=${encounterDate}`);
       const next = nextExamPatient(payload.appointments || [], patientId);
       if (!next) {
-        setMessage({ kind: "ok", text: "保存しました。次に検査する患者はいません。" });
+        notify(nothingToSave ? "次に検査する患者はいません。" : "保存しました。次に検査する患者はいません。");
         return;
       }
       const nextEncounterId = await ensureEncounterFor(api, next, payload.encountersByPatient || {});
@@ -394,6 +466,7 @@ export function ExamWorkbench({ encounterId }) {
       {encounter.status !== "draft" ? <p className="alert alert-info">このカルテは確定済みのため、検査値は変更できません。</p> : null}
 
       <h1 className="sr-only">検査入力</h1>
+      <FieldErrorContext.Provider value={fieldErrors}>
       <fieldset className="rd-record-row" disabled={!editable}>
         <legend className="sr-only">検査日・時刻・検者</legend>
         <span className="rd-record-field">
@@ -402,19 +475,19 @@ export function ExamWorkbench({ encounterId }) {
         </span>
         <label className="rd-record-field">
           <span className="rd-record-label">検査時刻</span>
-          <input aria-label="検査時刻" className="input input-time" onChange={(event) => setForm({ ...form, clock: event.target.value })} type="time" value={form.clock} />
+          <ClockField aria-label="検査時刻" onChange={(value) => setForm({ ...form, clock: value })} value={form.clock} />
         </label>
         <label className="rd-record-field">
           <span className="rd-record-label">検者</span>
           <input aria-label="検者" className="input rd-examiner" maxLength={100} onChange={(event) => setForm({ ...form, examinerName: event.target.value })} title={form.examinerName || undefined} value={form.examinerName} />
         </label>
-        <button className="btn btn-primary rd-register" disabled={!canRegister || busy !== ""} onClick={register} title={selectedId ? "選んでいる記録を更新します" : "この時刻の記録を1件追加します"} type="button">
+        <button aria-disabled={blocked || undefined} className="btn btn-primary rd-register" disabled={!canRegister || busy !== ""} onClick={() => register()} title={blocked ? FIX_FIRST : selectedId ? "選んでいる記録を更新します" : "この時刻の記録を1件追加します"} type="button">
           {busy === "register" ? "登録中…" : "登録"}
         </button>
         {dirty ? <span className="rd-dirty" role="status">登録していない入力があります</span> : null}
       </fieldset>
-      <div className="rd-records" role="group" aria-label="本日の検査記録">
-        <span className="rd-records-label">本日の記録 {records.length}件</span>
+      <div className="rd-records" role="group" aria-label={`${dayPrefix}の検査記録`}>
+        <span className="rd-records-label">{dayPrefix}の記録 {records.length}件</span>
         {records.map((record) => (
           <button aria-pressed={record.recordId === selectedId} className="btn btn-chip btn-sm rd-record-chip" key={record.recordId} onClick={() => chooseRecord(record.recordId)} type="button">
             {recordLabel(record) || "時刻なし"}
@@ -465,7 +538,6 @@ export function ExamWorkbench({ encounterId }) {
           <fieldset aria-labelledby={`rd-tab-${activeTab.key}`} className="rd-panel" disabled={!editable} id="rd-panel" role="tabpanel">
             <h2 className="rd-panel-title">
               {activeTab.subtabs ? activeTab.subtabs.find(([key]) => key === activeSubtab)?.[1] : activeTab.label}
-              {activeTab.provisional ? <span className="tag tag-warn rd-provisional-tag">仮</span> : null}
             </h2>
             <ExamTabBody
               devicePanels={devicePanels}
@@ -477,7 +549,7 @@ export function ExamWorkbench({ encounterId }) {
               values={form.values}
             />
             <label className="rd-wide-field rd-record-note">
-              <span>記録のメモ</span>
+              <span>記録のメモ<FieldScope text="今回の検査記録全体" /></span>
               <input aria-label="記録のメモ" className="input" maxLength={200} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="例: 散瞳後、CL装用のまま" value={form.note} />
             </label>
           </fieldset>
@@ -490,7 +562,7 @@ export function ExamWorkbench({ encounterId }) {
             <DilationFlags content={content} editable={editable} now={now} update={update} variant="panel" />
           </section>
           <section className="exam-block" id="sec-staff-note">
-            <div className="mini-head"><h2>医師への申し送り</h2></div>
+            <div className="mini-head"><h2>医師への申し送り</h2><FieldScope text="診察画面に共有" /></div>
             <textarea aria-label="スタッフメモ" className="input" onChange={(event) => update(["staffNote"], event.target.value)} rows={3} value={content.staffNote} />
             {editable ? (
               <div className="handoff-chips">
@@ -509,7 +581,7 @@ export function ExamWorkbench({ encounterId }) {
       <div aria-label="検査の操作" className="exam-bar rd-bar" data-fixed-bar="bottom" ref={examBarRef} role="region">
         <div className="exam-bar-row">
           {/* 状態は 1 つだけ: 登録していない入力があるときは記録の行の「登録していない入力があります」（と［登録］）だけにする */}
-          {editable && (!dirty || saveState === "saving" || saveState === "error") ? <SaveIndicator onRetry={save} state={saveState} /> : null}
+          {editable && (!dirty || saveState === "saving" || saveState === "error") && (anyValues || saveState !== "saved") ? <SaveIndicator onRetry={save} state={saveState} /> : null}
           <span className="exam-bar-eyes">
             {SIDES.map((side) => (
               <span className={`exam-bar-eye is-${eyeState(side) === "確認済" ? "done" : eyeState(side) === "未確認" ? "pending" : "empty"}`} key={side}>
@@ -528,7 +600,7 @@ export function ExamWorkbench({ encounterId }) {
                 {SIDES.map((side) => (confirmations[side] ? (
                   <button className="btn btn-ghost" key={side} onClick={(event) => { closeMenu(event); confirmExam(side, false); }} type="button">{EYE_LABELS[side]}の確認を取り消す</button>
                 ) : savedSides.includes(side) ? (
-                  <button className="btn btn-ghost" key={side} onClick={(event) => { closeMenu(event); confirmExam(side, true); }} type="button">{EYE_LABELS[side]}だけ確認する</button>
+                  <button className="btn btn-ghost" key={side} onClick={(event) => { closeMenu(event); if (!stopForErrors()) confirmExam(side, true); }} type="button">{EYE_LABELS[side]}だけ確認する</button>
                 ) : null))}
                 <button aria-pressed={Boolean(flags.myopiaTreatment)} className="btn btn-ghost" onClick={(event) => { closeMenu(event); update(["flags"], { ...flags, myopiaTreatment: !flags.myopiaTreatment }); }} type="button">
                   近視治療中{flags.myopiaTreatment ? " ✓" : ""}
@@ -540,13 +612,13 @@ export function ExamWorkbench({ encounterId }) {
         {editable ? (
           <div className="rd-bar-buttons">
             {missing.length && !dirty ? <span className="exam-bar-hint">{missing.length === 2 ? "検査値が未入力です" : `${EYE_LABELS[missing[0]]}は未入力です`}</span> : null}
-            <button className="btn btn-primary rd-finish" disabled={busy !== "" || !valueSides.length} onClick={finish} title={finishTitle} type="button">
+            <button aria-disabled={blocked || undefined} className="btn btn-primary rd-finish" disabled={busy !== "" || !valueSides.length} onClick={() => finish()} title={blocked ? FIX_FIRST : finishTitle} type="button">
               {busy === "finish" ? "処理中…" : finishLabel}
             </button>
             <span className="rd-bar-gap" />
             <button className="btn btn-ghost" disabled={!dirty || busy !== ""} onClick={cancelEdit} type="button">キャンセル</button>
-            <button className="btn btn-ghost" disabled={busy !== ""} onClick={saveAndBack} type="button">{busy === "back" ? "保存中…" : "保存して戻る"}</button>
-            <button className="btn btn-ghost rd-next" disabled={busy !== ""} onClick={saveAndNext} title="保存して、次に検査する患者（受付中・検査中で早い順）を開きます" type="button">{busy === "next" ? "保存中…" : "保存して次へ"}</button>
+            <button aria-disabled={blocked || undefined} className="btn btn-ghost" disabled={busy !== ""} onClick={saveAndBack} title={blocked ? FIX_FIRST : undefined} type="button">{busy === "back" ? "保存中…" : "保存して戻る"}</button>
+            <button aria-disabled={blocked || undefined} className="btn btn-ghost rd-next" disabled={busy !== ""} onClick={saveAndNext} title={blocked ? FIX_FIRST : nothingToSave ? "次に検査する患者（受付中・検査中で早い順）を開きます" : "保存して、次に検査する患者（受付中・検査中で早い順）を開きます"} type="button">{busy === "next" ? "保存中…" : nothingToSave ? "次へ" : "保存して次へ"}</button>
           </div>
         ) : (
           <div className="rd-bar-buttons">
@@ -554,6 +626,18 @@ export function ExamWorkbench({ encounterId }) {
           </div>
         )}
       </div>
+      </FieldErrorContext.Provider>
+      {dialog?.kind === "leave" ? (
+        <ConfirmBox confirmLabel="破棄して移動" danger onCancel={() => setDialog(null)} onConfirm={() => { setDialog(null); router.push(dialog.href); }} title={LEAVE_CONFIRM} />
+      ) : null}
+      {dialog?.kind === "switch" ? (
+        <ConfirmBox confirmLabel="破棄して切り替える" danger onCancel={() => setDialog(null)} onConfirm={() => { setDialog(null); chooseRecord(dialog.recordId, { discard: true }); }} title={SWITCH_CONFIRM} />
+      ) : null}
+      {dialog?.kind === "finish" ? (
+        <ConfirmBox confirmLabel="検査終了にする" onCancel={() => setDialog(null)} onConfirm={() => { setDialog(null); finish({ skipPlanned: true }); }} title="予定のままの検査があります">
+          <p>{dialog.names.join("・")} が「予定」のままです。このまま診察待ちにしますか？</p>
+        </ConfirmBox>
+      ) : null}
       {showData ? (
         <ExamReport
           encounterDate={encounterDate}
@@ -585,11 +669,12 @@ function ExamReport({ records, previous, patient, encounterDate, onClose }) {
     return () => { document.body.classList.remove("rd-report-printing"); };
   }, []);
   const previousRecords = useMemo(() => previousExamRecords(previous), [previous]);
+  const isToday = examDayLabel(encounterDate, todayIso()) === "本日";
   const visits = [
-    { key: "today", label: `本日 ${formatDate(encounterDate)}`, records },
+    { key: "today", label: isToday ? `本日 ${formatDate(encounterDate)}` : formatDate(encounterDate), records },
     ...(withPrevious && previous ? [{ key: "previous", label: `前回 ${formatDate(previous.encounterDate)}`, records: previousRecords }] : [])
   ];
-  // 目次: 本日の記録にある検査の見出し（同じ見出しは最初の 1 つへ飛ぶ）
+  // 目次: 記録にある検査の見出し（同じ見出しは最初の 1 つへ飛ぶ）
   const headings = [];
   for (const visit of visits) {
     visit.records.forEach((record, recordIndex) => {
@@ -603,7 +688,7 @@ function ExamReport({ records, previous, patient, encounterDate, onClose }) {
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
-    <Modal as="section" backdropClassName="dialog-backdrop rd-report-backdrop" className="dialog rd-report" isolate label="本日の検査記録" onClose={onClose}>
+    <Modal as="section" backdropClassName="dialog-backdrop rd-report-backdrop" className="dialog rd-report" isolate label={isToday ? "本日の検査記録" : `${formatDate(encounterDate)} の検査記録`} onClose={onClose}>
       <div className="rd-report-head">
         <h2>検査データ表示</h2>
         {patient ? <span className="rd-report-patient">{patient.displayName || ""}</span> : null}

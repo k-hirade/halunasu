@@ -4,7 +4,8 @@ import { useMemo } from "react";
 import { DEFAULT_REFERENCE_RANGES, parseVisualAcuity, resolveReferenceRanges, sortExamRecords } from "@halunasu/eye-core";
 import { ResultMatrix } from "./chart-left-matrix";
 import { formatTime } from "./encounter-sections";
-import { formatDiopter, formatShortDate, IOP_METHOD_LABELS } from "../lib/format";
+import { examDayLabel, yearMarks } from "../lib/exam-record";
+import { formatDiopter, formatShortDate, IOP_METHOD_LABELS, todayIso } from "../lib/format";
 
 const SIDES = [["od", "R"], ["os", "L"]];
 // 基準値は医院の設定（設定 › 基準値。eye-core の reference-ranges.js が既定の値）。眼圧は正常眼圧の目安 10〜21 mmHg、
@@ -67,12 +68,16 @@ export function ExamResultsTab({ history, current, currentDate, onInsert = null,
       ...(current ? [{ encounterId: "current", encounterDate: currentDate, content: current, today: true }] : [])
     ];
     const withCells = visits.map((visit) => ({ visit, cells: examCells(visit.content?.exam, visit.content?.findings) })).filter(({ cells }) => Object.keys(cells).length);
-    const columnList = withCells.map(({ visit }) => ({
+    // 年をまたぐときは、最初の列と年が変わる列に年を出す（「2025/11/03」）
+    const years = yearMarks(withCells.map(({ visit }) => visit.encounterDate), todayIso());
+    const columnList = withCells.map(({ visit }, index) => ({
       key: visit.encounterId,
       date: visit.encounterDate,
-      label: formatShortDate(visit.encounterDate).replace(/\(.\)$/u, ""),
+      label: `${years[index] ? `${years[index]}/` : ""}${formatShortDate(visit.encounterDate).replace(/\(.\)$/u, "")}`,
       axisLabel: `${Number(visit.encounterDate.slice(5, 7))}/${Number(visit.encounterDate.slice(8, 10))}`,
       today: Boolean(visit.today),
+      // 今のカルテの列の印。過去の日のカルテでは「今日」と出さない
+      ...(visit.today && examDayLabel(visit.encounterDate, todayIso()) !== "本日" ? { tag: "このカルテ" } : {}),
       cells: visit
     }));
     const refs = resolveReferenceRanges(ranges).exam;
@@ -100,7 +105,7 @@ export function ExamResultsTab({ history, current, currentDate, onInsert = null,
       />
       {current?.examRecords?.length ? (
         <section className="exam-records-today cl-records">
-          <h3>本日の検査記録</h3>
+          <h3>{examDayLabel(currentDate, todayIso()) === "本日" ? "本日" : `${examDayLabel(currentDate, todayIso())} `}の検査記録</h3>
           <ol className="plain">
             {sortExamRecords(current.examRecords).map((record) => (
               <li key={record.recordId}>

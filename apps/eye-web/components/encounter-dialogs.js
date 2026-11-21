@@ -9,6 +9,7 @@ import { WarnIcon } from "./chart-icons";
 import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { formatDate, prescriptionText } from "../lib/format";
+import { examDayLabel } from "../lib/exam-record";
 
 // 保存状態。自動保存なので「いま保存されているか」だけをはっきり見せる。
 export function SaveIndicator({ state, onRetry }) {
@@ -450,7 +451,9 @@ const EXAM_EYES = [["od", "右眼"], ["os", "左眼"], ["ou", "両眼"]];
 
 // 検査依頼（デジカルの［検査依頼］）: 診察の途中で、検査をしてほしい項目を選んで検査室へ回す。
 // 選んだ項目は今日のカルテの検査・処置に「予定」として入り（受付一覧・検査室の予定に出る）、受付は「検査中」になる。
-export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, error = "", onSubmit, onCancel }) {
+export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, encounterDate = "", error = "", onSubmit, onCancel }) {
+  // 過去の日のカルテでは「今日の」「本日の」と出さず「11/20 の」と出す
+  const day = examDayLabel(encounterDate);
   const exams = catalog.filter((item) => item.kind === "exam" || item.code === "dilation");
   const [picked, setPicked] = useState(() => new Set());
   const [eye, setEye] = useState("ou");
@@ -464,7 +467,7 @@ export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointm
   return (
     <Modal busy={busy} className="dialog dialog-wide exam-request-dialog" dirty={picked.size > 0} labelledBy="exam-request-heading" onClose={onCancel}>
       <h2 id="exam-request-heading">検査依頼</h2>
-      <p className="small">検査してほしい項目を選びます。今日のカルテに「予定」として入り、受付を「{statusLabel}」にします。</p>
+      <p className="small">検査してほしい項目を選びます。{day === "本日" ? "今日" : `${day} `}のカルテに「予定」として入り、受付を「{statusLabel}」にします。</p>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       <div aria-label="よく使う組み合わせ" className="exam-request-presets" role="group">
         {NEXT_VISIT_PLAN_PRESETS.filter((preset) => preset.codes.length).map((preset) => (
@@ -491,7 +494,7 @@ export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointm
         </span>
       </div>
       <p className="muted small">
-        {appointmentLoading ? "受付を確認しています…" : appointment ? `受付: 現在「${appointment.label}」→「${statusLabel}」` : "本日の受付が見つからないため、受付の状態は変えずに予定だけ入れます。"}
+        {appointmentLoading ? "受付を確認しています…" : appointment ? `受付: 現在「${appointment.label}」→「${statusLabel}」` : `${day === "本日" ? "本日" : `${day} `}の受付が見つからないため、受付の状態は変えずに予定だけ入れます。`}
       </p>
       <div className="dialog-actions">
         <button className="btn btn-ghost" onClick={onCancel} type="button">キャンセル</button>

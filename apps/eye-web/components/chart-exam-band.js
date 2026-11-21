@@ -6,7 +6,8 @@ import { buildTrend, pupilLabel, sortExamRecords } from "@halunasu/eye-core";
 import { ALIGNMENT_LABELS, IOL_CL_LABELS, MOTILITY_LABELS, RAPD_LABELS } from "@halunasu/eye-contracts";
 import { DilationFlags, formatTime, hasExamValues } from "./encounter-sections";
 import { TrendPanel } from "./trend-chart";
-import { formatRefraction, formatShortDate, formatVisualAcuityLine, IOP_METHOD_LABELS } from "../lib/format";
+import { examDayLabel } from "../lib/exam-record";
+import { formatRefraction, formatShortDate, formatVisualAcuityLine, IOP_METHOD_LABELS, todayIso } from "../lib/format";
 
 const SIDES = ["od", "os"];
 const SIDE_MARK = { od: "RV", os: "LV" };
@@ -194,6 +195,8 @@ export function ExamHistoryTab({ history, current, currentDate, onInsert, editab
   }, [history, current, currentDate]);
   const trend = useMemo(() => buildTrend(history), [history]);
   const insert = (date, text) => onInsert(`${formatShortDate(date)} ${text}`);
+  // 過去の日のカルテでは「本日」「今日」と出さない
+  const dayLabel = examDayLabel(currentDate, todayIso());
   const cell = (visit, side, text, label) => (text ? (
     editable ? (
       <button className="exam-cell-button" onClick={() => insert(visit.encounterDate, `${side === "od" ? "右眼" : "左眼"} ${label} ${text}`)} title="主訴・所見へ書き込む" type="button">{text}</button>
@@ -208,7 +211,7 @@ export function ExamHistoryTab({ history, current, currentDate, onInsert, editab
             <tbody>
               {rows.map((visit) => (
                 <tr className={visit.today ? "is-today" : ""} key={visit.encounterId}>
-                  <th scope="row">{formatShortDate(visit.encounterDate)}{visit.today ? <span className="tag">今日</span> : null}</th>
+                  <th scope="row">{formatShortDate(visit.encounterDate)}{visit.today ? <span className="tag">{dayLabel === "本日" ? "今日" : "このカルテ"}</span> : null}</th>
                   {SIDES.map((side) => <td key={side}>{cell(visit, side, formatVisualAcuityLine(visit.content.exam[side] || {}), "視力")}</td>)}
                 </tr>
               ))}
@@ -248,7 +251,7 @@ export function ExamHistoryTab({ history, current, currentDate, onInsert, editab
       {trend.points.length > 1 ? <div className="exam-tab-trend"><TrendPanel trend={trend} /></div> : null}
       {current?.examRecords?.length ? (
         <section className="exam-records-today">
-          <h3>本日の検査記録</h3>
+          <h3>{dayLabel === "本日" ? "本日" : `${dayLabel} `}の検査記録</h3>
           <ol className="plain">
             {sortExamRecords(current.examRecords).map((record) => (
               <li key={record.recordId}>

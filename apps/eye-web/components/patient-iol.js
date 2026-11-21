@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useEyeApi } from "./eye-api";
-import { Modal, useChangedSince } from "./modal";
+import { ConfirmBox, Modal, useChangedSince } from "./modal";
 import { formatDate, formatDiopter, todayIso } from "../lib/format";
 import { hasPreopValues, preopSummary } from "../lib/preop";
 
@@ -58,6 +58,7 @@ export function IolPanel({ state, canWrite }) {
   const { iol, error, load, save } = state;
   const [editing, setEditing] = useState(null);
   const [message, setMessage] = useState(null);
+  const [removing, setRemoving] = useState(null);
   const records = iol?.records || [];
 
   async function saveRecords(next, text) {
@@ -79,7 +80,7 @@ export function IolPanel({ state, canWrite }) {
   }
 
   async function remove(record) {
-    if (!window.confirm(`${record.model} の記録を削除しますか？`)) return;
+    setRemoving(null);
     await saveRecords(records.filter((item) => item.iolId !== record.iolId).map(stripMeta), "IOL の記録を削除しました。");
   }
 
@@ -133,7 +134,7 @@ export function IolPanel({ state, canWrite }) {
                           {canWrite ? (
                             <td className="iol-actions">
                               <button aria-label={`${item.model} を編集`} className="btn btn-chip btn-sm" onClick={() => setEditing(formRecord(item))} type="button">編集</button>
-                              <button aria-label={`${item.model} を削除`} className="btn btn-chip btn-sm danger-text" onClick={() => remove(item)} type="button">削除</button>
+                              <button aria-label={`${item.model} を削除`} className="btn btn-chip btn-sm danger-text" onClick={() => setRemoving(item)} type="button">削除</button>
                             </td>
                           ) : null}
                         </tr>
@@ -150,6 +151,9 @@ export function IolPanel({ state, canWrite }) {
         })}
       </div>
       {editing ? createPortal(<IolDialog onCancel={() => setEditing(null)} onSubmit={submit} record={editing} />, document.body) : null}
+      {removing ? (
+        <ConfirmBox confirmLabel="削除する" danger onCancel={() => setRemoving(null)} onConfirm={() => remove(removing)} title={`${removing.model} の記録を削除しますか？`} />
+      ) : null}
     </div>
   );
 }

@@ -39,7 +39,7 @@ export function ResultMatrix({ label, columns, rows, defaultSelected = [], onCel
                   {onHeaderClick && column.editable !== false ? (
                     <button className="link-button" onClick={() => onHeaderClick(column)} title={column.title || "この日の記録を開く"} type="button">{column.label}</button>
                   ) : column.label}
-                  {column.today ? <span className="cl-today">今日</span> : null}
+                  {column.today ? <span className="cl-today">{column.tag || "今日"}</span> : null}
                 </th>
               ))}
             </tr>

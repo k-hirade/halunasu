@@ -395,6 +395,18 @@ const STATES = {
   "exam-import": { path: "exam", run: async (page) => { await page.getByRole("button", { name: "機器データ取込" }).click(); await page.getByLabel("機器データ（貼り付け）").fill("<R>\nS-1.25 C-0.50 A180\nS-1.50 C-0.50 A178\n<L>\nS-2.00 C-0.75 A90\nPD 63"); await page.locator(".rd-import-lines").waitFor(); } },
   "exam-checklist": { path: "exam", run: async (page) => { await page.getByRole("button", { name: "＋ 検査を追加" }).click(); await page.waitForTimeout(400); } },
   "exam-bottom": { path: "exam", run: async (page) => { await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(300); } },
+  // ==== ux2 exam: 赤い欄（行の下に 1 行）・視力「03」の読み替え・眼圧の ↑・離れるときの画面内の確認 ====
+  "exam-errors": {
+    path: "exam",
+    run: async (page) => {
+      await page.getByLabel("遠見 右眼 裸眼視力").fill("25");
+      await page.getByLabel("遠見 右眼 軸").fill("200");
+      await page.getByLabel("遠見 左眼 矯正視力").fill("03");
+      await page.waitForTimeout(300);
+    }
+  },
+  "exam-iop-high": { path: "exam", run: async (page) => { await page.getByRole("tab", { name: "眼圧", exact: true }).click(); await page.getByLabel("右眼 眼圧 1回目").fill("24"); await page.getByLabel("右眼 眼圧 2回目").fill("25"); await page.getByLabel("右眼 眼圧 2回目").press("Enter"); await page.waitForTimeout(300); } },
+  "exam-leave-confirm": { path: "exam", run: async (page) => { await page.getByLabel("遠見 右眼 裸眼視力").fill("0.5"); await page.getByRole("link", { name: "過去履歴" }).click(); await page.getByRole("alertdialog").waitFor(); } },
 
   // 患者ページ・画像の比較
   patient: { path: "patient" },
