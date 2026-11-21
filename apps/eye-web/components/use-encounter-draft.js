@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEyeApi } from "./eye-api";
+import { prefetchChartPanes } from "./chart-prefetch";
 import { CARRIED_OVER_SECTIONS, clearCarriedOver } from "@halunasu/eye-core";
 import { setIn } from "./encounter-sections";
 
@@ -66,10 +67,10 @@ export function useEncounterDraft(encounterId) {
   }, []);
 
   const load = useCallback(async ({ force = false } = {}) => {
-    const [detailPayload, bootstrapPayload] = await Promise.all([
-      apiRef.current(`/v1/eye/encounters/${encounterId}`),
-      apiRef.current("/v1/eye/bootstrap")
-    ]);
+    const detailPromise = apiRef.current(`/v1/eye/encounters/${encounterId}`);
+    // 左のペインなどの取得を、本文と初期情報を待たずに始める（開いたときだけ）
+    if (!force) prefetchChartPanes(apiRef.current, detailPromise);
+    const [detailPayload, bootstrapPayload] = await Promise.all([detailPromise, apiRef.current("/v1/eye/bootstrap")]);
     if (force) dirtyRef.current.clear();
     setDetail(detailPayload);
     setContext(bootstrapPayload.context);
@@ -152,7 +153,8 @@ export function useEncounterDraft(encounterId) {
   useEffect(() => {
     if (!encounter || encounter.status !== "draft") return undefined;
     const handle = setInterval(async () => {
-      if (savingRef.current) return;
+      // タブが見えていない間は取り直さない
+      if (savingRef.current || document.visibilityState === "hidden") return;
       try {
         const payload = await apiRef.current(`/v1/eye/encounters/${encounterId}`);
         if (payload.encounter.revision > revisionRef.current) {

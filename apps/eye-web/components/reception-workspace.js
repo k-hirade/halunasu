@@ -133,10 +133,13 @@ export function ReceptionWorkspace() {
     setData((current) => (current.date === date ? current : { appointments: [], encountersByPatient: {}, loaded: false }));
     setLoadError("");
     load().catch((nextError) => setLoadError(nextError.message));
-    const handle = setInterval(() => { load().catch(() => {}); }, REFRESH_MS);
+    // タブが見えていない間は取り直さず、戻ったらすぐ取り直す（ホームと同じ）
+    const handle = setInterval(() => { if (document.visibilityState !== "hidden") load().catch(() => {}); }, REFRESH_MS);
     const onChanged = () => { load().catch(() => {}); };
+    const onVisible = () => { if (document.visibilityState === "visible") load().catch(() => {}); };
     window.addEventListener(RECEPTION_CHANGED_EVENT, onChanged);
-    return () => { clearInterval(handle); window.removeEventListener(RECEPTION_CHANGED_EVENT, onChanged); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(handle); window.removeEventListener(RECEPTION_CHANGED_EVENT, onChanged); document.removeEventListener("visibilitychange", onVisible); };
   }, [load, date, dateReady]);
 
   // 患者メモ・前回受付日は、日付を変えたときと患者が増えたときだけ引く（15 秒ごとの更新では引かない）
