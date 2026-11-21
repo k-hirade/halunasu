@@ -6,6 +6,7 @@ import { useEyeApi } from "./eye-api";
 import { formatDate, formatDateCompact } from "../lib/format";
 import { DOCUMENT_TEMPLATES, DOCUMENT_TYPE_LABELS } from "./document-types";
 import { useDocumentStart } from "./document-picker";
+import { ChevronIcon, ReloadIcon } from "./chart-icons";
 
 export { DOCUMENT_TEMPLATES, DOCUMENT_TYPE_LABELS };
 
@@ -49,7 +50,7 @@ export function DocumentsPanel({ patientId, encounterId = "", canWrite, variant 
     <div className="docs-toolbar">
       {canWrite ? (
         <details className="more-menu docs-create">
-          <summary aria-disabled={creating} className={`btn ${variant === "side" ? "btn-chip btn-sm" : "btn-primary btn-sm"}`}>{creating ? "作成中…" : "文書作成 ▾"}</summary>
+          <summary aria-disabled={creating} className={`btn ${variant === "side" ? "btn-chip btn-sm" : "btn-primary btn-sm"}`}>{creating ? "作成中…" : <>文書作成<ChevronIcon /></>}</summary>
           <div className="more-menu-list docs-template-list">
             {DOCUMENT_TEMPLATES.map((template) => (
               <button
@@ -68,7 +69,7 @@ export function DocumentsPanel({ patientId, encounterId = "", canWrite, variant 
           </div>
         </details>
       ) : null}
-      <button aria-label="文書の一覧を読み込み直す" className="btn btn-ghost btn-sm docs-reload" disabled={reloading} onClick={reload} title="読み込み直す" type="button">⟳</button>
+      <button aria-label="文書の一覧を読み込み直す" className="btn btn-ghost btn-sm docs-reload" disabled={reloading} onClick={reload} title="読み込み直す" type="button"><ReloadIcon /></button>
     </div>
   );
 

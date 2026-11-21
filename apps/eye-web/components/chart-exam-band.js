@@ -8,6 +8,7 @@ import { DilationFlags, formatTime, hasExamValues } from "./encounter-sections";
 import { TrendPanel } from "./trend-chart";
 import { examDayLabel } from "../lib/exam-record";
 import { formatRefraction, formatShortDate, formatVisualAcuityLine, IOP_METHOD_LABELS, todayIso } from "../lib/format";
+import { ChevronIcon, CloseIcon } from "./chart-icons";
 
 const SIDES = ["od", "os"];
 const SIDE_MARK = { od: "RV", os: "LV" };
@@ -97,7 +98,7 @@ export function ExamBand({ content, encounterId, confirmations, canConfirm, onCo
       return (
         <span className="exam-confirmed" title="確認済み">
           {side === "od" ? "R" : "L"} ✓ {confirmation.by?.displayName} {formatTime(confirmation.at)}
-          {canConfirm ? <button aria-label={`${side === "od" ? "右眼" : "左眼"}の確認を取り消す`} className="rp-x" onClick={() => onConfirm(side, false)} type="button">×</button> : null}
+          {canConfirm ? <button aria-label={`${side === "od" ? "右眼" : "左眼"}の確認を取り消す`} className="rp-x" onClick={() => onConfirm(side, false)} type="button"><CloseIcon size={14} /></button> : null}
         </span>
       );
     }
@@ -112,7 +113,7 @@ export function ExamBand({ content, encounterId, confirmations, canConfirm, onCo
   return (
     <section aria-labelledby="exam-heading" className={`exam-band${collapsed ? " is-collapsed" : ""}`} id="sec-exam">
       <div className="exam-band-head">
-        <button aria-expanded={!collapsed} aria-label={collapsed ? "検査の欄を開く" : "検査の欄を畳む"} className="exam-band-toggle" onClick={() => setCollapsed(!collapsed)} title="畳むと主訴・所見と処置・行為を広く使えます" type="button">{collapsed ? "▸" : "▾"}</button>
+        <button aria-expanded={!collapsed} aria-label={collapsed ? "検査の欄を開く" : "検査の欄を畳む"} className="exam-band-toggle" onClick={() => setCollapsed(!collapsed)} title="畳むと主訴・所見と処置・行為を広く使えます" type="button"><ChevronIcon dir={collapsed ? "right" : "down"} /></button>
         <h3 id="exam-heading">検査</h3>
         <DilationFlags content={content} editable={editable} now={now} update={update} variant="chip" />
         {records.length ? <span className="muted small">記録 {records.length}件</span> : null}

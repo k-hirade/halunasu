@@ -7,6 +7,7 @@ import { FieldLabel } from "./field-label";
 import { Modal, useChangedSince } from "./modal";
 import { EYE_LABELS, formatDate, formatDateCompact, formatDateTime, todayIso } from "../lib/format";
 import { DateInput } from "./date-input";
+import { PlusIcon } from "./chart-icons";
 
 export const FILE_KIND_LABELS = {
   oct: "OCT",
@@ -159,7 +160,7 @@ export function FilesPanel({ patientId, context, onChanged, onUpload, reloadKey 
         <h2>画像{files?.length ? <span className="side-count">{files.length}</span> : null}</h2>
         <span className="side-head-actions">
           {files?.length ? <Link className="btn btn-chip btn-sm" href={`/patients/${patientId}/images`}>比較 ›</Link> : null}
-          {canUpload ? <button className="btn btn-chip btn-sm" onClick={onUpload} type="button">＋取込</button> : null}
+          {canUpload ? <button className="btn btn-chip btn-sm" onClick={onUpload} type="button"><PlusIcon />取込</button> : null}
         </span>
       </div>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}

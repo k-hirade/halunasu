@@ -24,7 +24,7 @@
   color: var(--muted);
   display: block;
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .more-menu-note {
@@ -80,7 +80,7 @@
   color: var(--muted);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-left: 6px;
 }
 
@@ -141,7 +141,7 @@
 .side-row-status {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -156,7 +156,7 @@
   color: var(--teal-dark);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 36px;
   padding: 4px 0;
 }
@@ -185,7 +185,7 @@
 
 .pt-current-title {
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
 }
 
 .pt-current-ago,
@@ -214,7 +214,7 @@
 
 .pt-eye-label {
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
 }
 
 .pt-eye-od .pt-eye-label {
@@ -234,13 +234,13 @@
 .pt-metric-label {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .pt-metric-value {
   font-size: var(--fs-lg);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .pt-va-corrected {
@@ -251,7 +251,7 @@
   color: var(--muted);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .pt-delta.is-up {
@@ -274,7 +274,7 @@
   color: var(--muted);
   flex-shrink: 0;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   line-height: 22px;
   width: 3.5em;
 }
@@ -310,7 +310,7 @@
 .trend-legend {
   display: flex;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   gap: 10px;
 }
 
@@ -346,7 +346,7 @@
 .trend-svg .band-label {
   fill: var(--text-soft);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .trend-svg .band-unit {
@@ -372,7 +372,7 @@
 .trend-svg .last-label {
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: var(--fw-bold);
 }
 
 .trend-svg .series-od .last-label {
@@ -412,7 +412,7 @@
 .trend-pop {
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   padding: 6px 10px;
   pointer-events: none;
@@ -467,7 +467,7 @@ a.visit-row:focus-visible {
 .visit-head {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 30px;
 }
 
@@ -480,14 +480,14 @@ a.visit-row:focus-visible {
 }
 
 .visit-row .v-date {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
 .v-today {
   color: var(--teal-dark);
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   margin-left: 6px;
 }
 
@@ -524,7 +524,7 @@ a.visit-row:focus-visible {
 
 .v-state {
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -548,12 +548,12 @@ a.visit-row:focus-visible {
 
 .appt-when {
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .appt-line.is-next .appt-when {
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
 }
 
 .appt-note {
@@ -581,7 +581,7 @@ a.visit-row:focus-visible {
 .thumb {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: inherit;
   display: grid;
   font: inherit;
@@ -608,7 +608,7 @@ a.visit-row:focus-visible {
   color: var(--muted);
   display: flex;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   justify-content: center;
 }
 
@@ -664,7 +664,7 @@ a.visit-row:focus-visible {
 .file-picker.file-drop {
   background: var(--surface-muted);
   border: 1.5px dashed var(--line-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin-bottom: 12px;
   padding: 14px;
 }
@@ -734,7 +734,7 @@ a.visit-row:focus-visible {
 
   .pt-eye {
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     display: grid;
     gap: 2px;
     padding: 6px 10px;
@@ -777,7 +777,7 @@ a.visit-row:focus-visible {
   .visit-row .v-iop.v-od::before {
     color: var(--muted);
     font-size: var(--fs-sm);
-    font-weight: 700;
+    font-weight: var(--fw-medium);
     margin-right: 6px;
   }
 
@@ -788,7 +788,7 @@ a.visit-row:focus-visible {
   .v-eye {
     display: inline;
     font-size: var(--fs-sm);
-    font-weight: 700;
+    font-weight: var(--fw-medium);
     margin-right: 3px;
   }
 
@@ -823,7 +823,7 @@ a.visit-row:focus-visible {
 .cmp-page .cmp-chip {
   font: inherit;
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .cmp-eyes {
@@ -859,7 +859,7 @@ a.visit-row:focus-visible {
   border-radius: 4px;
   color: var(--teal-dark);
   font-size: var(--fs-sm);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   left: 3px;
   padding: 0 4px;
   position: absolute;
@@ -914,20 +914,20 @@ a.visit-row:focus-visible {
   color: var(--surface);
   display: inline-flex;
   font-size: var(--fs-sm);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   height: 22px;
   justify-content: center;
   width: 22px;
 }
 
 .cmp-pane-rel {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .cmp-pane-date {
   font-size: var(--fs-lg);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .cmp-pane-meta {
@@ -1009,7 +1009,7 @@ a.visit-row:focus-visible {
   cursor: pointer;
   display: inline-flex;
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-bottom: -1px;
   min-height: 44px;
   padding: 4px 14px;
@@ -1049,7 +1049,7 @@ a.visit-row:focus-visible {
 
 .vi-table-wrap {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   max-height: 260px;
   min-width: 0;
   overflow: auto;
@@ -1065,7 +1065,7 @@ a.visit-row:focus-visible {
 .vi-table th {
   background: var(--surface-muted);
   color: var(--text-soft);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   position: sticky;
   text-align: left;
   top: 0;
@@ -1084,7 +1084,7 @@ a.visit-row:focus-visible {
 
 .vi-chart {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   min-width: 0;
   padding: 6px 8px 2px;
 }
@@ -1099,7 +1099,7 @@ a.visit-row:focus-visible {
 .vi-unit {
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 .vi-series {
@@ -1115,7 +1115,7 @@ a.visit-row:focus-visible {
   cursor: pointer;
   display: inline-flex;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   gap: 4px;
   min-height: 32px;
 }
@@ -1192,7 +1192,7 @@ a.visit-row:focus-visible {
 .vi-value {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .vi-svg .series-od .vi-value {
@@ -1238,7 +1238,7 @@ a.visit-row:focus-visible {
 .cmp-series-item {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   min-width: 0;
   padding: 6px;
 }

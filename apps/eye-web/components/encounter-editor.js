@@ -11,7 +11,7 @@ import { ActsColumn } from "./chart-rp";
 import { DiagnosisTab, useSaveDiagnoses, DEFAULT_DEPARTMENT } from "./chart-diagnoses";
 import { ExamBand, ExamHistoryTab } from "./chart-exam-band";
 import { FindingsColumn } from "./chart-findings";
-import { ExamRequestIcon, MoreIcon, NextIcon, PrintIcon, SaveIcon, YenIcon } from "./chart-icons";
+import { BackIcon, CloseIcon, EditIcon, ExamRequestIcon, MoreIcon, NextIcon, PrintIcon, SaveIcon, YenIcon } from "./chart-icons";
 import { ORDER_CATEGORIES, OrderPanel, regularRepeatLabel } from "./chart-order-panel";
 import { closeMenu, insertAtCursor, isTypingTarget, newOrderId, newRpId, orderFromItem, prescriptionFromDrug, useLearningList, dateWithWeekday } from "./chart-shared";
 import {
@@ -831,7 +831,7 @@ export function EncounterEditor({ encounterId }) {
           )}
           compact
           context={context}
-          leading={<Link aria-label="患者のカルテ一覧へ" className="back-link" href={`/patients/${encounter.patientId}`}>←</Link>}
+          leading={<Link aria-label="患者のカルテ一覧へ" className="back-link" href={`/patients/${encounter.patientId}`}><BackIcon /></Link>}
           nameLink
           onOpenDiagnoses={() => openLeft("diagnoses")}
           onProfileSaved={(saved) => setDetail((current) => ({ ...current, profile: saved }))}
@@ -852,7 +852,7 @@ export function EncounterEditor({ encounterId }) {
           <p className={`chart-toast${toast.alert ? " is-alert" : ""}`} key={toast.id}>
             <span>{notice}</span>
             {toast.action ? <button className="chart-toast-action" onClick={() => { toast.action.run(); setNotice(""); }} type="button">{toast.action.label}</button> : null}
-            <button aria-label="このお知らせを消す" className="chart-toast-close" onClick={() => setNotice("")} type="button">×</button>
+            <button aria-label="このお知らせを消す" className="chart-toast-close" onClick={() => setNotice("")} type="button"><CloseIcon /></button>
           </p>
         ) : null}
       </div>
@@ -918,7 +918,7 @@ export function EncounterEditor({ encounterId }) {
                 </span>
               ) : null}
               <span className="muted small chart-head-editors">記載 {encounter.updatedBy?.displayName || encounter.createdBy?.displayName || ""}{encounter.updatedAt ? ` ${formatDateTime(encounter.updatedAt).slice(11)}` : ""}</span>
-              {editable && !finalizedView ? <button aria-label={`診療日・区分を変える（${formatDate(meta.encounterDate)} ${VISIT_TYPE_LABELS[meta.visitType]}）`} className="btn btn-chip" onClick={() => setDialog("visit")} type="button">✎</button> : null}
+              {editable && !finalizedView ? <button aria-label={`診療日・区分を変える（${formatDate(meta.encounterDate)} ${VISIT_TYPE_LABELS[meta.visitType]}）`} className="btn btn-chip" onClick={() => setDialog("visit")} type="button"><EditIcon /></button> : null}
             </div>
             {/* カルテガイド（トプコン）: 項目ごとの記入状況をボタンの色で出す。押すとその欄へ移る。表示の設定・「…」で隠せる */}
             {showGuide ? <nav aria-label="カルテガイド" className="chart-guide">

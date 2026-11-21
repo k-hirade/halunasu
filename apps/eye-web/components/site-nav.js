@@ -17,6 +17,7 @@ import { PasswordChangeDialog } from "./password-change-dialog";
 import { PatientSearchModal } from "./patient-search-modal";
 import { usePlatformAuth } from "./platform-auth";
 import { applyTextSize, useDisplayPrefs } from "./use-display-prefs";
+import { ChevronIcon } from "./chart-icons";
 
 // 診察待ちの人数をほかの画面で取り直す間隔。診察画面（/）では画面側の 15 秒ごとの更新をそのまま使う。
 const BADGE_REFRESH_MS = 60000;
@@ -373,7 +374,7 @@ export function SiteNav() {
           <details className="eh-user" ref={userMenuRef}>
             <summary aria-label={`利用者メニュー（${userName}）`} className="eh-user-button">
               <span className="eh-user-name">{userName}</span>
-              <span aria-hidden="true" className="eh-user-caret">▾</span>
+              <ChevronIcon className="eh-user-caret" size={12} />
             </summary>
             <div className="eh-user-list">
               <p className="eh-user-who">

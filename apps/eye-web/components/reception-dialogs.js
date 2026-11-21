@@ -8,6 +8,7 @@ import { isImeKey } from "../lib/modal";
 import { APPOINTMENT_PURPOSE_LABELS, APPOINTMENT_STATUS_LABELS } from "../lib/format";
 import { HISTORY_FIELD_LABELS, historyTime, historyValueLabel, MARK_TONES, marksOf } from "../lib/reception-extras";
 import { queueLabel } from "../lib/reception-table";
+import { ChevronIcon, CloseIcon, PlusIcon } from "./chart-icons";
 
 // 受付の設定（受付メモのラベル・患者マークの定義）。読めなくても受付は使える（空の一覧になる）。
 export function useReceptionSettings(api) {
@@ -44,7 +45,7 @@ export function MarkBadges({ keys = [], definitions = [], name = "", onOpen = nu
   if (!onOpen) return <span aria-label={`マーク: ${label}`} className="rc-marks">{badges}</span>;
   return (
     <button aria-label={`${name} のマーク: ${label}`} className="rc-marks rc-marks-edit" onClick={onOpen} title={marks.length ? label : "マークを付ける"} type="button">
-      {badges || <span aria-hidden="true" className="rc-mark-empty">＋</span>}
+      {badges || <PlusIcon className="rc-mark-empty" size={14} />}
     </button>
   );
 }
@@ -105,7 +106,7 @@ export function StatusMenu({ appointment, display, disabled, onChange, onRequest
         type="button"
       >
         {label || APPOINTMENT_STATUS_LABELS[display] || display}
-        <span aria-hidden="true" className="rc-status-caret">▾</span>
+        <ChevronIcon className="rc-status-caret" size={8} />
       </button>
       {open ? (
         <div aria-label={`${appointment.patientName} のステータスを変える`} className="rc-status-menu" onKeyDown={onMenuKey} ref={panelRef} role="menu">
@@ -200,11 +201,11 @@ export function ReceptionMemoDialog({ appointment, labels: allLabels, onAddLabel
           {labels.length ? labels.map((label) => (
             <span className="rc-label-chip" key={label} role="listitem">
               {label}
-              <button aria-label={`ラベル「${label}」を外す`} className="rc-label-remove" onClick={() => setLabels(labels.filter((item) => item !== label))} type="button">×</button>
+              <button aria-label={`ラベル「${label}」を外す`} className="rc-label-remove" onClick={() => setLabels(labels.filter((item) => item !== label))} type="button"><CloseIcon size={14} /></button>
             </span>
           )) : <span className="muted small">ラベルなし</span>}
         </div>
-        <button aria-expanded={picking} aria-label="ラベルを追加" className="btn btn-ghost btn-sm rc-label-add" onClick={() => setPicking(!picking)} type="button">＋</button>
+        <button aria-expanded={picking} aria-label="ラベルを追加" className="btn btn-ghost btn-sm rc-label-add" onClick={() => setPicking(!picking)} type="button"><PlusIcon /></button>
       </div>
       {picking ? (
         <div className="rc-label-picker" role="group" aria-label="ラベルを選ぶ">

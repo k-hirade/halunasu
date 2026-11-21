@@ -141,7 +141,7 @@
 
 .doc-checks li.is-blocker > span {
   color: var(--red);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .doc-checks li.is-blocker > span::before {
@@ -189,14 +189,14 @@
 }
 
 .doc-suggest .btn.btn-chip {
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   white-space: normal;
 }
 
 .doc-suggest-meta {
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .doc-seg,
@@ -253,7 +253,7 @@
 
 .doc-settings > summary {
   cursor: pointer;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .doc-settings-grid {
@@ -388,7 +388,7 @@
 .doc-insert-group legend {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 0 6px 0 0;
 }
 
@@ -566,7 +566,7 @@
 .docs-template-name {
   align-items: baseline;
   display: flex;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 8px;
 }
 
@@ -574,7 +574,7 @@
 .docs-template-note {
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .docs-reload {
@@ -602,7 +602,7 @@
 }
 
 .docs-title a {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .docs-type {
@@ -703,5 +703,5 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }

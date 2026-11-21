@@ -41,6 +41,7 @@ import {
   sortRecords
 } from "../lib/exam-record";
 import { EYE_LABELS, EYE_SHORT, formatDate, IOP_METHOD_LABELS, todayIso, VA_CORRECTION_TYPE_LABELS } from "../lib/format";
+import { PlusIcon } from "./chart-icons";
 
 const SIDES = ["od", "os"];
 const HANDOFF_CHIPS = ["眼鏡持参なし", "CL装用中", "固視不良", "測定困難", "再検希望"];
@@ -494,7 +495,7 @@ export function ExamWorkbench({ encounterId }) {
           </button>
         ))}
         {editable ? (
-          <button aria-pressed={selectedId === ""} className="btn btn-chip btn-sm rd-record-chip is-new" onClick={() => chooseRecord("")} type="button">＋ 新しい記録</button>
+          <button aria-pressed={selectedId === ""} className="btn btn-chip btn-sm rd-record-chip is-new" onClick={() => chooseRecord("")} type="button"><PlusIcon />新しい記録</button>
         ) : null}
         <span className="rd-records-spacer" />
         <button className="btn btn-ghost btn-sm" disabled={!records.length} onClick={() => setShowData(true)} type="button">データ表示</button>

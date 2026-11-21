@@ -8,7 +8,7 @@
 
 [data-copy-kind]:hover {
   background: var(--teal-soft);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 [data-copy-kind]:active {
@@ -32,7 +32,7 @@
 }
 
 .pt-photo.is-lg {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   float: right;
   height: 72px;
   margin: 0 0 6px 8px;
@@ -62,7 +62,7 @@
 }
 
 .pt-photo-large {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: block;
   margin: 8px auto;
   max-height: min(60vh, 520px);
@@ -134,7 +134,7 @@
 .iol-eye,
 .preop-eye {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   min-width: 0;
   padding: 8px 10px;
 }
@@ -163,7 +163,7 @@
   border-radius: 50%;
   display: inline-flex;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   height: 20px;
   justify-content: center;
   width: 20px;
@@ -193,7 +193,7 @@
 .iol-table th {
   background: var(--surface-muted);
   color: var(--text-soft);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   text-align: left;
   white-space: nowrap;
 }
@@ -276,7 +276,7 @@
 .preop-dl dt {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .preop-dl dd {
@@ -308,7 +308,7 @@
 
 .preop-files-link {
   display: inline-block;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 /* IOL の表は列が多いので眼ごとに縦に積む（術前検査は左右に並べる） */
@@ -347,14 +347,14 @@
   align-items: center;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   font: inherit;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 2px;
   line-height: 1.2;
   padding: 6px 2px;

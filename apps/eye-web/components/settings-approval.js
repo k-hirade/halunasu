@@ -6,6 +6,7 @@ import { useEyeApi } from "./eye-api";
 import { useClinicConfig } from "./settings-config";
 import { SectionHead, SettingsDialog } from "./settings-master";
 import { formatDateTime } from "../lib/format";
+import { EditIcon } from "./chart-icons";
 
 // 設定 › カルテの承認（指導医の承認）と、設定 › 基準値（バイタル・検査）。
 // どちらも /v1/eye/clinic-config/<項目> を読み書きする。古い API（項目が無い）では「まだ使えません」と出す。
@@ -223,7 +224,7 @@ export function ReferenceRangesSection({ canEdit }) {
 
   return (
     <Frame
-      action={canEdit ? <button className="btn btn-ghost" onClick={startEdit} type="button">✎ 編集</button> : null}
+      action={canEdit ? <button className="btn btn-ghost" onClick={startEdit} type="button"><EditIcon />編集</button> : null}
       config={config}
       description="カルテ左の「バイタル」「検査」で、基準値を外れた値の色分けとグラフの破線に使います（目安で、診断の基準ではありません）。空欄の側は線を引きません。"
       title="基準値（バイタル・検査）"

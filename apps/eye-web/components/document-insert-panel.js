@@ -78,7 +78,6 @@ export function DocumentInsertPanel({ patientId, sourceEncounterId = "", onInser
     <section aria-labelledby="doc-insert-heading" className="doc-insert" role="dialog">
       <header className="doc-insert-head">
         <h2 id="doc-insert-heading">カルテから挿入</h2>
-        <button aria-label="閉じる" className="btn btn-chip" onClick={onClose} type="button">×</button>
       </header>
       {/* 見出しと下のボタンの間は 1 つのスクロール領域（低い画面でも項目の一覧まで届く） */}
       <div className="doc-insert-body">

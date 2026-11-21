@@ -7,6 +7,7 @@ import { DeleteButton, LeftDialog, saveErrorMessage, SectionHead, useSaveProfile
 import { useChangedSince } from "./modal";
 import { formatDate, formatDateCompact, formatDateTime, formatShortDate } from "../lib/format";
 import { DateInput } from "./date-input";
+import { EditIcon, PlusIcon } from "./chart-icons";
 
 // 左「問診」「バイタル」「サマリー」（デジカルの同名タブ）。どれも患者ごとの記録で、区画ごとに保存する。
 
@@ -75,7 +76,7 @@ export function VitalsTab({ patientId, profile, context, onSaved, encounterDate,
     <div className="cl-sections">
       <section aria-labelledby="cl-vitals" className="cl-section">
         <SectionHead count={vitals.length || null} id="cl-vitals" title="バイタル">
-          {canEdit ? <button aria-label="バイタルを追加" className="btn btn-chip cl-plus" onClick={() => setDialog({ index: -1 })} title="バイタルを追加" type="button">＋</button> : null}
+          {canEdit ? <button aria-label="バイタルを追加" className="btn btn-chip cl-plus" onClick={() => setDialog({ index: -1 })} title="バイタルを追加" type="button"><PlusIcon /></button> : null}
         </SectionHead>
         <ResultMatrix
           cellTitle={onInsert ? "主訴・所見へ日付つきで書き込む" : ""}
@@ -181,7 +182,7 @@ export function InterviewTab({ patientId, profile, context, onSaved, encounterDa
     <div className="cl-sections">
       <section aria-labelledby="cl-interview" className="cl-section">
         <SectionHead count={interviews.length || null} id="cl-interview" title="問診">
-          {canEdit ? <button aria-label="問診を追加" className="btn btn-chip cl-plus" onClick={() => setDialog({ index: -1 })} title="問診を追加" type="button">＋</button> : null}
+          {canEdit ? <button aria-label="問診を追加" className="btn btn-chip cl-plus" onClick={() => setDialog({ index: -1 })} title="問診を追加" type="button"><PlusIcon /></button> : null}
         </SectionHead>
         {interviews.length ? (
           <ul className="cl-entries">
@@ -192,7 +193,7 @@ export function InterviewTab({ patientId, profile, context, onSaved, encounterDa
                   <span className="muted small">{item.updatedBy?.displayName || ""}</span>
                   <span className="cl-entry-actions">
                     {onInsert ? <button aria-label={`${formatDate(item.date)} の問診を主訴・所見へ複写`} className="btn btn-chip" onClick={() => onInsert(`${formatShortDate(item.date)} 問診: ${item.text}`)} title="主訴・所見へ複写" type="button">複写</button> : null}
-                    {canEdit ? <button aria-label={`${formatDate(item.date)} の問診を編集`} className="btn btn-chip cl-pencil" onClick={() => setDialog({ index })} title="編集" type="button">✎</button> : null}
+                    {canEdit ? <button aria-label={`${formatDate(item.date)} の問診を編集`} className="btn btn-chip cl-pencil" onClick={() => setDialog({ index })} title="編集" type="button"><EditIcon /></button> : null}
                   </span>
                 </div>
                 <p className="pre cl-entry-text">{item.text}</p>
@@ -266,7 +267,7 @@ export function SummaryTab({ patientId, profile, context, onSaved }) {
     <div className="cl-sections">
       <section aria-labelledby="cl-summary" className="cl-section">
         <SectionHead id="cl-summary" title="サマリー">
-          {canEdit ? <button aria-label="サマリーを編集" className="btn btn-chip cl-pencil" onClick={() => setEditing(true)} title="編集" type="button">✎</button> : null}
+          {canEdit ? <button aria-label="サマリーを編集" className="btn btn-chip cl-pencil" onClick={() => setEditing(true)} title="編集" type="button"><EditIcon /></button> : null}
         </SectionHead>
         {summary ? (
           <>

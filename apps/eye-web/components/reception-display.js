@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEyeApi } from "./eye-api";
 import { todayIso } from "../lib/format";
 import { displayBoard } from "../lib/reception-extras";
+import { BackIcon } from "./chart-icons";
 
 const REFRESH_MS = 10000;
 
@@ -44,7 +45,7 @@ export function ReceptionDisplay() {
   return (
     <main aria-label="受付番号の院内掲示" className="rcd-board">
       <div className="rcd-bar no-print">
-        <a className="btn btn-ghost btn-sm" href="/reception">← 受付</a>
+        <a className="btn btn-ghost btn-sm" href="/reception"><BackIcon />受付</a>
         <label className="rcd-dept">
           <span>診療科</span>
           <select className="input" onChange={(event) => router.replace(event.target.value ? `/reception/display?department=${encodeURIComponent(event.target.value)}` : "/reception/display")} value={department}>

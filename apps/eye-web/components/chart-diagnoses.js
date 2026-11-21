@@ -9,6 +9,7 @@ import { Modal, useChangedSince } from "./modal";
 import { COMMON_DIAGNOSES } from "./patient-banner";
 import { EYE_LABELS, formatDate } from "../lib/format";
 import { DateInput } from "./date-input";
+import { CloseIcon, EditIcon, PlusIcon } from "./chart-icons";
 
 const OUTCOMES = [["", "継続"], ["cured", "治癒"], ["discontinued", "中止"], ["deceased", "死亡"], ["transferred", "移行（転医）"], ["other", "その他"]];
 const OUTCOME_LABELS = Object.fromEntries(OUTCOMES);
@@ -104,7 +105,7 @@ export function DiagnosisTab({ profile, patientId, canEdit, encounterDate, onSav
             レセコン送信
           </button>
         ) : null}
-        {canEdit ? <button aria-label="病名を追加" className="btn btn-chip" onClick={() => setAddOpen(true)} title="病名を追加（B）" type="button">＋</button> : null}
+        {canEdit ? <button aria-label="病名を追加" className="btn btn-chip" onClick={() => setAddOpen(true)} title="病名を追加（B）" type="button"><PlusIcon /></button> : null}
       </div>
       {sendNote ? <p className="alert alert-ok small dx-send-note" role="status">{sendNote} <button className="btn btn-chip" onClick={() => setSendNote("")} type="button">閉じる</button></p> : null}
       {error ? <p className="alert alert-danger small" role="alert">{error}</p> : null}
@@ -152,7 +153,7 @@ export function DiagnosisTab({ profile, patientId, canEdit, encounterDate, onSav
                     {item.endDate ? <span className="dx-inline-date">{formatDate(item.endDate)}</span> : null}
                   </td>
                   <td className="dx-col-dept">{item.department || ""}</td>
-                  {canEdit ? <td><button aria-label={`${item.name}を編集`} className="btn btn-chip" onClick={() => setEditing(index)} type="button">✎</button></td> : null}
+                  {canEdit ? <td><button aria-label={`${item.name}を編集`} className="btn btn-chip" onClick={() => setEditing(index)} type="button"><EditIcon /></button></td> : null}
                 </tr>
               ))}
             </tbody>
@@ -339,7 +340,7 @@ function DiagnosisEditDialog({ item, onSave, onCancel, onDelete }) {
             <p className="dx-modifiers">
               表示: <strong>{diagnosisName(draft)}</strong>
               {draft.modifiers.map((modifier, index) => (
-                <button aria-label={`修飾語「${modifier.name}」を外す`} className="btn btn-chip" key={`${modifier.code || modifier.name}-${index}`} onClick={() => set({ modifiers: draft.modifiers.filter((_, modifierIndex) => modifierIndex !== index) })} type="button">{modifier.name} ×</button>
+                <button aria-label={`修飾語「${modifier.name}」を外す`} className="btn btn-chip" key={`${modifier.code || modifier.name}-${index}`} onClick={() => set({ modifiers: draft.modifiers.filter((_, modifierIndex) => modifierIndex !== index) })} type="button">{modifier.name}<CloseIcon size={12} /></button>
               ))}
             </p>
           ) : null}

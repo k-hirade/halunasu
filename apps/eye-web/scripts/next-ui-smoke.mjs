@@ -137,7 +137,7 @@ async function runDoctorFlow(browser) {
   await page.getByRole("dialog").getByLabel("診療日", { exact: true }).fill("2026-07-28");
   await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();
   await page.locator(".chart-date").filter({ hasText: "2026/07/28" }).waitFor();
-  await page.getByRole("button", { name: "＋ 主訴" }).click();
+  await page.getByRole("button", { name: "主訴", exact: true }).click();
   await page.getByRole("textbox", { name: "主訴", exact: true }).fill("緑内障の定期検査");
   // 検査値は検査ページで入る（ここでは記録を API で入れる）。カルテには読み取りの帯で出る
   await page.getByText("保存済み").waitFor({ timeout: 15_000 });
@@ -233,19 +233,19 @@ async function runDoctorFlow(browser) {
   assert.equal(await page.getByRole("tab", { name: "セット" }).getAttribute("aria-selected"), "false", "digit keys do nothing while typing");
   await findingsText.press("Backspace");
   // 眼別の所見（従来の欄。空なら＋チップ）。「空欄を異常なし」は追加の欄を埋めない
-  await page.getByRole("button", { name: "＋ 眼別の所見" }).click();
-  await page.getByRole("button", { name: "＋ C/D 比" }).click();
+  await page.getByRole("button", { name: "眼別の所見", exact: true }).click();
+  await page.getByRole("button", { name: "C/D 比", exact: true }).click();
   await page.getByLabel("右眼 C/D 比").fill("0.7");
-  await page.getByRole("button", { name: "＋ その他" }).click();
+  await page.getByRole("button", { name: "その他", exact: true }).click();
   await page.getByLabel("右眼 その他", { exact: true }).fill("眼瞼腫脹なし");
   await page.getByRole("textbox", { name: "両眼・全体" }).fill("全身状態良好");
   await page.getByRole("button", { name: "空欄を異常なし", exact: true }).click();
   assert.equal(await page.getByLabel("左眼 前眼部").inputValue(), "異常なし");
   assert.equal(await page.getByLabel("左眼 その他", { exact: true }).inputValue(), "", "normal-fill must not touch the added findings");
   // 方針・説明・同意（＋チップ）と点眼アドヒアランス（処方の下）
-  await page.getByRole("button", { name: "＋ 評価・方針" }).click();
+  await page.getByRole("button", { name: "評価・方針", exact: true }).click();
   await page.getByRole("textbox", { name: "方針", exact: true }).fill("点眼継続");
-  await page.getByRole("button", { name: "＋ 説明・同意" }).click();
+  await page.getByRole("button", { name: "説明・同意", exact: true }).click();
   await page.getByRole("button", { name: "散瞳後の注意" }).click();
   await page.getByLabel("同意", { exact: true }).selectOption("not_required");
   await page.getByRole("group", { name: "点眼アドヒアランス" }).getByRole("button", { name: "時々忘れる" }).click();
@@ -366,7 +366,7 @@ async function runDoctorFlow(browser) {
   assert.equal(await page.getByLabel("右眼 その他", { exact: true }).inputValue(), "眼瞼腫脹なし");
   assert.equal(await page.getByLabel("右眼 C/D 比").inputValue(), "", "C/D is re-measured");
   assert.equal(await page.locator(".findings-hint").filter({ hasText: "前回 0.7" }).count(), 1);
-  await page.getByRole("button", { name: "＋ 説明・同意" }).waitFor();
+  await page.getByRole("button", { name: "説明・同意", exact: true }).waitFor();
   // 引き継いだ処方は Rp ごと「引継」（未確認）。次回予定はオーダーの「前回予定」として入る
   assert.equal(await page.locator(".rp-group.is-rx.is-carried").count(), 1);
   await page.locator(".rp-group.is-order").getByText("前回予定").first().waitFor();
@@ -452,14 +452,14 @@ async function runDoctorFlow(browser) {
   assert.equal(await printPage.locator(".print-sketches polyline").count() > 0, true, "copied sketch strokes are printed");
   assert.equal(await printPage.locator(".print-watermark").count(), 0, "a finalized chart prints without the draft watermark");
   assert.match(await printPage.locator(".cs-table").innerText(), /0\.8/u);
-  await printPage.getByRole("link", { name: "← カルテに戻る" }).waitFor();
+  await printPage.getByRole("link", { name: "カルテに戻る", exact: true }).waitFor();
   await printPage.close();
 
   // 設定（デジカルの施設管理と同じ形）: 最初は医療機関情報。［編集］のダイアログで入れた値が紙に載る
   await page.goto(`${baseUrl}/settings`);
   await page.getByRole("heading", { name: "医療機関情報" }).waitFor();
   assert.deepEqual(await page.locator(".settings-nav-item").allInnerTexts().then((items) => items.map((text) => text.replace(/\d+$/u, "").trim())), ["医療機関情報", "利用者管理", "診療時間・予約枠", "カルテの承認", "受付ラベル・患者マーク", "セット", "定型文", "記載の型", "よく使う薬剤", "検査会社・院内検査項目", "検査の組み合わせ", "基準値（バイタル・検査）", "文書雛形", "帳票設定", "その他設定", "操作記録", "経営データ集計", "データ出力"]);
-  await page.getByRole("button", { name: "✎ 編集" }).click();
+  await page.getByRole("button", { name: "編集", exact: true }).click();
   const facilityDialog = page.getByRole("dialog", { name: "医療機関情報の編集" });
   await facilityDialog.getByLabel("医療機関名").fill("スモーク眼科クリニック");
   await facilityDialog.getByLabel("郵便番号").fill("1000001");
@@ -483,7 +483,7 @@ async function runDoctorFlow(browser) {
   // 薬剤を追加（薬剤名は公開マスターから探せる）→ 1本で何日分の表示 → 既存の薬剤を編集 → 停止・再開
   await page.locator(".settings-nav-item", { hasText: "よく使う薬剤" }).click();
   await page.waitForURL(/#drugs$/u);
-  await page.getByRole("button", { name: "＋ 薬剤を追加" }).click();
+  await page.getByRole("button", { name: "薬剤を追加", exact: true }).click();
   const drugPanel = page.getByRole("dialog", { name: "薬剤の編集" });
   await drugPanel.getByLabel("薬剤名").fill("ヒアレイン");
   await drugPanel.locator(".master-search-option").first().waitFor();
@@ -544,7 +544,7 @@ async function runDoctorFlow(browser) {
   await page.getByText("保存しました", { exact: false }).first().waitFor();
   await usersTable.locator("tr").filter({ hasText: "山田 一郎" }).waitFor();
   // 新規登録（仮のパスワードを出す）→ 無効化 → 一覧から隠れる
-  await page.getByRole("button", { name: "＋ 新規登録" }).click();
+  await page.getByRole("button", { name: "新規登録", exact: true }).click();
   const newUser = page.getByRole("dialog", { name: "利用者の新規登録" });
   await newUser.getByLabel("ログイン ID").fill("smoke-nurse");
   await newUser.getByLabel("利用者名").fill("看護 花子");
@@ -601,7 +601,7 @@ async function runDoctorFlow(browser) {
   await page.getByRole("heading", { name: /^画像/u }).waitFor();
   // 取り込みは「＋取込」からダイアログで行う
   async function uploadFile(path, fields) {
-    await page.getByRole("button", { name: "＋取込" }).click();
+    await page.getByRole("button", { name: "取込", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("ファイル", { exact: true }).setInputFiles(path);
     if (fields.checkEye) {
@@ -666,7 +666,7 @@ async function runDoctorFlow(browser) {
   assert.equal(await page.locator(".cmp-series-item").count(), 2);
   await page.getByRole("button", { name: "比較", exact: true }).click();
   await page.locator(".cmp-strip").waitFor();
-  await page.getByRole("link", { name: "← 患者ページ" }).click();
+  await page.getByRole("link", { name: "患者ページ", exact: true }).click();
   await page.locator(".trend-svg").waitFor();
   // ==== replicate-2 eye: 顔写真（ファイルの種類「顔写真」）を帯に出す・IOL 管理・術前検査 ====
   await uploadFile(pngPath, { kind: "face_photo", eye: "ou", title: "顔写真" });
@@ -676,7 +676,7 @@ async function runDoctorFlow(browser) {
   await page.getByRole("dialog", { name: "顔写真" }).getByRole("button", { name: "閉じる" }).click();
   await page.getByRole("tab", { name: "IOL", exact: true }).click();
   await page.getByText("記録はありません。").first().waitFor();
-  await page.getByRole("button", { name: "＋ 右眼に追加" }).click();
+  await page.getByRole("button", { name: "右眼に追加", exact: true }).click();
   const iolDialog = page.getByRole("dialog", { name: /IOL の記録/u });
   await iolDialog.getByLabel("レンズ（型番）", { exact: true }).fill("SN60WF");
   await iolDialog.getByLabel("度数（D）", { exact: true }).fill("21.5");
@@ -693,7 +693,7 @@ async function runDoctorFlow(browser) {
 
   // 定型文とセットを登録して、新しいカルテで使う（定型文は複数行、作った後に表示名を直す）
   await page.goto(`${baseUrl}/settings#phrases`);
-  await page.getByRole("button", { name: "＋ 定型文を追加" }).click();
+  await page.getByRole("button", { name: "定型文を追加", exact: true }).click();
   const phrasePanel = page.getByRole("dialog", { name: "定型文の編集" });
   // 差し込む欄は SOAP の区分ごと。追加の自由記載欄も選べる
   assert.equal(await phrasePanel.locator('optgroup[label^="O"] option[value="findings.other"]').count(), 1);
@@ -708,10 +708,10 @@ async function runDoctorFlow(browser) {
   await phrasePanel.getByRole("button", { name: "閉じる", exact: true }).click();
   await page.locator(".settings-nav-item", { hasText: "セット" }).click();
   await page.waitForURL(/#sets$/u);
-  await page.getByRole("button", { name: "＋ セットを追加" }).click();
+  await page.getByRole("button", { name: "セットを追加", exact: true }).click();
   const setPanel = page.getByRole("dialog", { name: "セットの編集" });
   await setPanel.getByLabel("セット名").fill("緑内障 定期");
-  await setPanel.getByRole("button", { name: "＋ 検査" }).click();
+  await setPanel.getByRole("button", { name: "検査", exact: true }).click();
   assert.equal(await setPanel.getByLabel("検査1", { exact: true }).inputValue(), "", "adding a test row does not pick a test by itself");
   await setPanel.getByRole("button", { name: "保存", exact: true }).click();
   await setPanel.getByText("検査が選ばれていない行があります").waitFor();
@@ -722,11 +722,11 @@ async function runDoctorFlow(browser) {
   await setPanel.getByRole("button", { name: "閉じる", exact: true }).click();
   // フォルダは入れ子にできる（デジカルのセットのフォルダ）。選んでいるフォルダが親の既定になる
   const folderDialog = page.getByRole("dialog", { name: "フォルダを追加" });
-  await page.getByRole("button", { name: "＋ フォルダ" }).click();
+  await page.getByRole("button", { name: "フォルダ", exact: true }).click();
   await folderDialog.getByLabel("フォルダ名").fill("緑内障");
   await folderDialog.getByRole("button", { name: "保存", exact: true }).click();
   await folderDialog.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "＋ フォルダ" }).click();
+  await page.getByRole("button", { name: "フォルダ", exact: true }).click();
   assert.equal(await folderDialog.getByLabel("親フォルダ").locator("option:checked").innerText(), "緑内障");
   await folderDialog.getByLabel("フォルダ名").fill("点眼");
   await folderDialog.getByRole("button", { name: "保存", exact: true }).click();
@@ -735,7 +735,7 @@ async function runDoctorFlow(browser) {
   await page.locator(".set-tree-item", { hasText: "すべて" }).click();
   await page.locator(".master-row").filter({ hasText: "緑内障 定期" }).locator(".master-row-open").click();
   await setPanel.getByLabel("フォルダ").selectOption({ index: 2 });
-  await setPanel.getByRole("button", { name: "＋ 傷病名" }).click();
+  await setPanel.getByRole("button", { name: "傷病名", exact: true }).click();
   await setPanel.getByLabel("傷病名1", { exact: true }).fill("開放隅角緑内障");
   await setPanel.locator(".master-search-option").first().click();
   assert.match(await setPanel.getByLabel("傷病名1", { exact: true }).inputValue(), /緑内障/u);
@@ -746,7 +746,7 @@ async function runDoctorFlow(browser) {
   await page.locator(".master-row").filter({ hasText: "緑内障 定期" }).filter({ hasText: "緑内障 / 点眼" }).waitFor();
   // フォルダの中で作ったセットは先頭に入り、▲▼ で並べ替えられる
   await page.locator(".set-tree-item", { hasText: "点眼" }).click();
-  await page.getByRole("button", { name: "＋ セットを追加" }).click();
+  await page.getByRole("button", { name: "セットを追加", exact: true }).click();
   await setPanel.getByLabel("セット名").fill("緑内障 追加");
   await setPanel.getByRole("button", { name: "保存", exact: true }).click();
   await setPanel.getByText("保存しました").waitFor();
@@ -785,7 +785,7 @@ async function runDoctorFlow(browser) {
   await chartMenuItem(page, "セット登録");
   const setDialog = page.getByRole("dialog", { name: /セット登録/u });
   await setDialog.getByLabel("セット名").fill("緑内障 再診 Do");
-  await setDialog.getByRole("button", { name: "＋ フォルダ" }).click();
+  await setDialog.getByRole("button", { name: "フォルダ", exact: true }).click();
   await setDialog.getByLabel("新しいフォルダ名").fill("緑内障");
   await setDialog.getByRole("button", { name: "追加", exact: true }).click();
   await page.waitForFunction(() => document.querySelector('select[aria-label="フォルダ"]')?.value, null, { timeout: 10_000 });
@@ -858,7 +858,7 @@ async function runDoctorFlow(browser) {
   assert.doesNotMatch(sheetText, /\d{4}-\d{2}-\d{2}|\d{4}\/\d{2}\/\d{2}/u, "one date style on the letter");
   assert.notEqual((await page.locator(".doc-preview-pane .ls-sign-name").innerText()).trim(), "", "the sender doctor shows on a draft");
   // 「← カルテ」で元のカルテへ戻る。もう一度「紹介状を作成」を押すと、新しく作らず「続きから」を先に出す（#85）
-  await page.getByRole("link", { name: /^← カルテ/u }).click();
+  await page.getByRole("link", { name: /^カルテ/u }).click();
   await page.waitForURL(/\/encounters\//u);
   await page.getByRole("tab", { name: "ファイル" }).click();
   await page.locator(".cl-files-list").getByText("診療情報提供書").first().waitFor();
@@ -888,14 +888,14 @@ async function runDoctorFlow(browser) {
   await page.locator(".sheet .ls-to-inst").filter({ hasText: "県立中央病院 御中" }).waitFor();
   assert.equal(await page.locator(".sheet .print-watermark").count(), 1);
   await page.getByRole("button", { name: "下書きとして印刷" }).waitFor();
-  await page.getByRole("link", { name: "← 文書に戻る" }).click();
+  await page.getByRole("link", { name: "文書に戻る", exact: true }).click();
   await page.waitForURL(documentUrl);
   await page.getByRole("textbox", { name: "紹介目的", exact: true }).fill("緑内障の精査をお願いいたします。");
   assert.match(await page.locator("textarea.document-body").inputValue(), /【紹介目的】\n緑内障の精査をお願いいたします。\n/u);
   await page.locator(".doc-preview-pane .ls-grid").getByText("緑内障の精査をお願いいたします。").waitFor();
   // カルテから挿入: 既にある本文は変えず、末尾（カーソル位置）に足すだけ
   const bodyBefore = await page.locator("textarea.document-body").inputValue();
-  await page.getByRole("button", { name: "＋カルテから挿入" }).click();
+  await page.getByRole("button", { name: "カルテから挿入", exact: true }).first().click();
   await page.getByRole("button", { name: /^選んだ [1-9]\d* 件をカーソル位置に挿入$/u }).click();
   const bodyAfter = await page.locator("textarea.document-body").inputValue();
   assert.equal(bodyAfter.startsWith(bodyBefore), true, `inserting keeps the existing text\n${JSON.stringify(bodyBefore)}\n${JSON.stringify(bodyAfter)}`);
@@ -1058,7 +1058,7 @@ async function runReceptionFlow(browser) {
   assert.equal((await row.locator(".rc-col-previous").innerText()).trim(), "初");
 
   // 絞り込み: ステータスを外すと「表示数 / 全数件」、表示する列は端末に記憶する。×で解除
-  await page.getByRole("button", { name: "▼ 絞り込み" }).click();
+  await page.getByRole("button", { name: "絞り込み", exact: true }).click();
   const filter = page.getByRole("dialog", { name: "絞り込み" });
   await filter.getByRole("checkbox", { name: /受付中/u }).uncheck();
   await page.getByText("0 / 2件").waitFor();
@@ -1071,7 +1071,7 @@ async function runReceptionFlow(browser) {
   await page.reload();
   await row.waitFor();
   assert.equal(await table.locator("th.rc-col-wait").count(), 0, "hidden columns are remembered on this device");
-  await page.getByRole("button", { name: "▼ 絞り込み" }).click();
+  await page.getByRole("button", { name: "絞り込み", exact: true }).click();
   await filter.getByRole("checkbox", { name: "待ち時間" }).check();
   await page.keyboard.press("Escape");
   // 見出しで並べ替え（氏名はカナ順）
@@ -1188,14 +1188,14 @@ async function runReceptionFlow(browser) {
   await page.locator('.bill-row-wrap[data-state="draft"]').first().waitFor();
   assert.match(await pendingRow.locator(".bill-summary").innerText(), /処方\d/u);
   // 行を開けることを示す ▸（2026-11-21 #69）。連携のボタンは行の右端の 1 か所だけ
-  assert.equal(await pendingRow.locator(".bill-caret").innerText(), "▸");
+  assert.equal(await pendingRow.locator(".bill-caret").getAttribute("data-dir"), "right");
   assert.equal(await page.getByRole("button", { name: /全件 CSV/u }).isVisible(), false, "the all-day CSV is tucked away in the menu");
   assert.equal(await page.locator(".bill-selbar").count(), 0, "nobody is selected for the bulk handoff at first");
   // 行を開くと区分ごとの品目。連絡票は 1 人 1 枚で、その人だけを印刷する
   await pendingRow.locator(".flow-row-open").click();
   const detail = page.locator(".bill-detail").first();
   await detail.locator(".bill-items").waitFor();
-  assert.equal(await pendingRow.locator(".bill-caret").innerText(), "▾");
+  assert.equal(await pendingRow.locator(".bill-caret").getAttribute("data-dir"), "down");
   assert.equal(await detail.getByRole("button", { name: /を連携$|この人を連携/u }).count(), 0, "the detail has no second handoff button");
   await page.evaluate(() => {
     window.__printed = [];
@@ -1495,7 +1495,7 @@ async function runOrthoptistFlow(browser) {
   await page.getByText("登録していない入力があります").waitFor({ state: "detached" });
   assert.equal(await page.locator(".rd-tab.has-values").count(), 2, "tabs with values are marked");
   // 同じ日の 2 件目（散瞳後など）: 眼位の 9 方向と Worth 4 灯（図のボタン）
-  await page.getByRole("button", { name: "＋ 新しい記録" }).click();
+  await page.getByRole("button", { name: "新しい記録", exact: true }).click();
   await page.getByRole("tab", { name: "視力" }).click();
   assert.equal(await page.getByLabel("遠見 右眼 裸眼視力").inputValue(), "", "a new record starts empty");
   await page.getByRole("tab", { name: "眼位" }).click();
@@ -1543,7 +1543,7 @@ async function runOrthoptistFlow(browser) {
   assert.equal(await page.getByLabel("遠見 右眼 裸眼視力").inputValue(), "0.3");
 
   // 本日の検査: 追加 → 押して実施（オーダーを足しただけでは実施にしない）
-  await page.getByRole("button", { name: "＋ 検査を追加" }).click();
+  await page.getByRole("button", { name: "検査を追加", exact: true }).click();
   await page.locator(".checklist-choices").getByRole("button", { name: "視力検査" }).click();
   await page.locator(".checklist-row").filter({ hasText: "視力検査" }).getByText("値あり").waitFor();
   assert.equal(await page.locator(".checklist-row .order-status-performed").count(), 0, "adding an order does not mark it performed");
@@ -1615,12 +1615,12 @@ async function runOrthoptistFlow(browser) {
   await page.goto(`${baseUrl}/settings#audit`);
   await page.getByRole("heading", { name: "医療機関情報" }).waitFor();
   await page.locator(".kv-row").filter({ hasText: "医療機関名" }).getByText("スモーク眼科クリニック").waitFor();
-  assert.equal(await page.getByRole("button", { name: "✎ 編集" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "編集", exact: true }).count(), 0);
   assert.equal(await page.locator(".settings-nav-item", { hasText: "操作記録" }).count(), 0);
   assert.equal(await page.locator(".settings-nav-item", { hasText: "利用者" }).count(), 0);
   await page.locator(".settings-nav-item", { hasText: "よく使う薬剤" }).click();
   await page.getByRole("heading", { name: /よく使う薬剤/u }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "＋ 薬剤を追加" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "薬剤を追加", exact: true }).count(), 0);
   await page.locator(".master-row").first().click();
   await page.getByRole("dialog", { name: "薬剤の編集" }).getByText("変更は管理者が行います。").waitFor();
   assert.equal(await page.getByRole("button", { name: "保存", exact: true }).count(), 0);
@@ -1827,7 +1827,7 @@ async function runReceptionRep2Flow(browser) {
   // 取消の知らせは数秒で消える通知（緑の帯を残さない）
   await page.locator(".rc-toast").filter({ hasText: "目印 花子さんの受付を取り消しました" }).waitFor();
   assert.equal(await page.locator(".alert-ok").count(), 0, "no lasting green band");
-  await page.getByRole("button", { name: "▼ 絞り込み" }).click();
+  await page.getByRole("button", { name: "絞り込み", exact: true }).click();
   await page.getByRole("dialog", { name: "絞り込み" }).getByRole("checkbox", { name: /取消/u }).check();
   await page.keyboard.press("Escape");
   await waitForStatus(row, "cancelled");
@@ -2131,7 +2131,7 @@ async function assertDisplaySettings(page) {
   await dialog.waitFor({ state: "detached" });
   await page.locator(".eh-tool-schedule").first().waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.textSize || ""), "");
-  assert.equal((await tabNames()).join(","), "患者情報,問診,副作用薬等,バイタル,検査結果,診療履歴,薬歴,ファイル,サマリー,病名");
+  assert.equal((await tabNames()).join(","), "患者情報,問診,副作用等,バイタル,検査結果,診療履歴,薬歴,ファイル,サマリー,病名");
 }
 
 // カルテ上の「…」（その他の操作）から項目を選ぶ（版履歴・定期登録・セット登録・カルテガイドはここ）
@@ -2250,7 +2250,7 @@ async function runReceptionResponsiveChecks(browser) {
   assert.ok(nameBox.x >= wrapBox.x - 1 && nameBox.x + nameBox.width <= wrapBox.x + wrapBox.width, `the name column stays visible while scrolled: ${JSON.stringify(nameBox)}`);
 
   // 絞り込み: 1100px 以下は背景を暗くし、［閉じる］は見出しの行（画面の中）にある
-  await page.getByRole("button", { name: "▼ 絞り込み" }).click();
+  await page.getByRole("button", { name: "絞り込み", exact: true }).click();
   const filter = page.getByRole("dialog", { name: "絞り込み" });
   await page.locator(".rc-filter-backdrop").waitFor();
   await inside(filter.getByRole("button", { name: "閉じる" }), "the filter close button");
@@ -2411,7 +2411,7 @@ async function assertExamLayoutFits(page) {
 // ==== replicate-2 chart-left: カルテ左ペイン（デジカルの 2 段タブ・副作用薬等・バイタル・問診・サマリー・診療履歴の一覧・患者情報） ====
 async function runChartLeftChecks(page) {
   const tabs = await page.locator(".chart-left .pane-tab").allInnerTexts();
-  assert.deepEqual(tabs.map((text) => text.replace(/\d+$/u, "").trim()), ["患者情報", "問診", "副作用薬等", "バイタル", "検査結果", "診療履歴", "薬歴", "ファイル", "サマリー", "病名"], "left tabs follow the DigiKar two-row order");
+  assert.deepEqual(tabs.map((text) => text.replace(/\d+$/u, "").trim()), ["患者情報", "問診", "副作用等", "バイタル", "検査結果", "診療履歴", "薬歴", "ファイル", "サマリー", "病名"], "left tabs follow the DigiKar two-row order");
   // 診療履歴の「一覧」: 日付 × 区分の表。行を押すとその日のカルテ 1 件だけを下に出す
   await page.locator(".chart-head").click();
   await page.keyboard.press("Shift+Digit7");
@@ -2625,12 +2625,12 @@ async function runRep2ReconcileChecks(browser) {
   await page.goto(`${baseUrl}/settings#labels`);
   const section = page.getByRole("region", { name: "受付ラベル・患者マーク" });
   await section.getByText("発熱あり", { exact: true }).waitFor();
-  await section.getByRole("button", { name: "＋ ラベルを追加" }).click();
+  await section.getByRole("button", { name: "ラベルを追加", exact: true }).click();
   const labelDialog = page.getByRole("dialog", { name: "受付ラベルの登録" });
   await labelDialog.getByLabel("ラベル名").fill("要再検");
   await labelDialog.getByRole("button", { name: "保存", exact: true }).click();
   await page.getByText("受付ラベルを保存しました。").waitFor();
-  await section.getByRole("button", { name: "＋ マークを追加" }).click();
+  await section.getByRole("button", { name: "マークを追加", exact: true }).click();
   const markDialog = page.getByRole("dialog", { name: "患者マークの登録" });
   await markDialog.getByLabel("マークの名前").fill("杖");
   await markDialog.getByLabel("表示する字（1〜2文字）").fill("杖");
@@ -2698,7 +2698,7 @@ async function runRep2ReconcileChecks(browser) {
   assert.equal(await table.locator("th.rc-col-birth").count(), 0, "the birth date column is hidden by default");
   const fits = await page.locator(".rc-table-wrap").evaluate((node) => ({ scroll: node.scrollWidth, client: node.clientWidth }));
   assert.ok(fits.scroll <= fits.client + 1, `the reception table fits at 1366x768: ${JSON.stringify(fits)}`);
-  await page.getByRole("button", { name: "▼ 絞り込み" }).click();
+  await page.getByRole("button", { name: "絞り込み", exact: true }).click();
   await page.getByRole("dialog", { name: "絞り込み" }).getByRole("checkbox", { name: "生年月日" }).check();
   await table.locator("th.rc-col-birth").waitFor();
   await page.keyboard.press("Escape");
@@ -2757,7 +2757,7 @@ async function runApprovalFlow(browser) {
   await director.goto(`${baseUrl}/settings#ranges`);
   const ranges = director.getByRole("region", { name: "基準値（バイタル・検査）" });
   await ranges.locator("[data-range-row='exam.iop'] td.ranges-num").first().getByText("10〜21").waitFor();
-  await ranges.getByRole("button", { name: "✎ 編集" }).click();
+  await ranges.getByRole("button", { name: "編集", exact: true }).click();
   await director.locator("[data-range-input='exam.iop.high']").fill("20");
   await director.getByRole("dialog", { name: "基準値の編集" }).getByRole("button", { name: "保存", exact: true }).click();
   await ranges.locator("[data-range-row='exam.iop'] td.ranges-changed").getByText("10〜20").waitFor();
@@ -2872,7 +2872,7 @@ async function runChartTemplateFlow(browser) {
 
   // 定型文（管理者）: 主訴・所見の S)・P) と方針の文。区分は設定で選べる
   await director.goto(`${baseUrl}/settings#phrases`);
-  await director.getByRole("button", { name: "＋ 定型文を追加" }).click();
+  await director.getByRole("button", { name: "定型文を追加", exact: true }).click();
   const phrasePanel = director.getByRole("dialog", { name: "定型文の編集" });
   await phrasePanel.getByLabel("差し込む欄").selectOption("findingsText");
   await phrasePanel.getByLabel("S・O・A・P の区分").selectOption("S");

@@ -2,7 +2,7 @@
 
 .approval-tag {
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -74,7 +74,7 @@
 
 /* 紙: 受診日の行の「未承認」は枠で囲んで目立たせる（紙面は黒と灰色だけ。白黒の印刷でも分かるように） */
 .cs-approval {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .cs-approval.is-unapproved {
@@ -117,7 +117,7 @@
 
 .ranges-changed {
   color: var(--teal-dark);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .ranges-group + .ranges-group {
@@ -148,7 +148,7 @@
 }
 
 .cl-matrix th.cl-matrix-item .cl-matrix-ref {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   margin-left: auto;
   text-align: right;
 }

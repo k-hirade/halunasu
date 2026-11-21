@@ -17,6 +17,7 @@ import { documentHref, letterChecks, parseLetter, readPurpose, writePurpose } fr
 import { DEFAULT_HONORIFIC, HONORIFIC_OPTIONS } from "../lib/paper";
 import { DateInput } from "./date-input";
 import { RequiredMark } from "./field-label";
+import { BackIcon, PlusIcon } from "./chart-icons";
 
 export { DocumentPrint } from "./document-print";
 
@@ -337,7 +338,7 @@ export function DocumentEditor({ documentId, returnTo = "" }) {
     <main className={`eye-page doc-page${editable ? " is-editing" : " is-reading"}`}>
       <header className="doc-head">
         <div className="doc-head-main">
-          <Link className="back-link" href={backHref}>← {backToChart ? `カルテ（${patient.displayName}）` : patient.displayName}</Link>
+          <Link className="back-link" href={backHref}><BackIcon />{backToChart ? `カルテ（${patient.displayName}）` : patient.displayName}</Link>
           <h1>
             {form.title} <span className={`tag ${document.status === "finalized" ? "tag-ok" : document.status === "discarded" ? "tag-warn" : "tag-draft"}`}>{STATUS_LABELS[document.status] || document.status}</span>
           </h1>
@@ -477,7 +478,7 @@ export function DocumentEditor({ documentId, returnTo = "" }) {
                   <button aria-pressed={inputMode === "fields"} className="btn btn-chip" onClick={() => setInputMode("fields")} type="button">項目ごと</button>
                   <button aria-pressed={inputMode !== "fields"} className="btn btn-chip" onClick={() => setInputMode("text")} type="button">本文全体</button>
                 </span>
-                <button className="btn btn-ghost btn-sm" onClick={() => setInserting(true)} type="button">＋カルテから挿入</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setInserting(true)} type="button"><PlusIcon />カルテから挿入</button>
               </div>
               <TemplatePicker busy={applying} onApply={(template) => (form.body.trim() ? setTemplateDialog(template) : applyTemplate(template))} templates={templates} type={document.type} />
               {inputMode === "fields" ? (

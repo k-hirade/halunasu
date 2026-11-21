@@ -65,6 +65,14 @@
   --abnormal-low: #1e40af;
   --abnormal-low-soft: #e6f0ff;
   --radius: 10px;
+  /* 部品（ボタン・入力欄・チップ・小さな枠）の角丸。8px と 6px が混ざっていたのを 1 つにした（見11） */
+  --radius-sm: 8px;
+  /* 入力欄の枠。白地との明るさの比 3 以上（見6）。区切り線の --line-strong より一段濃い */
+  --input-line: #7d8ea3;
+  /* 文字の太さ（見1）: 本文は標準、ラベル・区画の題は中、太字は氏名・見出し・数値（測定値・件数）と異常の印だけ */
+  --fw-regular: 400;
+  --fw-medium: 600;
+  --fw-bold: 700;
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-md: 14px;
@@ -113,6 +121,7 @@
   --surface-muted: #19253a;
   --line: #2a3a55;
   --line-strong: #3d5070;
+  --input-line: #5a6f91;
   --text: #e6edf6;
   --text-soft: #cbd5e1;
   --muted: #9fb0c5;
@@ -194,6 +203,32 @@ a:focus-visible {
 input,
 table {
   font-variant-numeric: tabular-nums;
+}
+
+/* 表でない数値の並び（検査値・時刻・番号・件数・金額）も等幅の数字にして桁をそろえる（見8）。
+ * 書体は --font のまま（Mac はヒラギノ、Windows は Yu Gothic UI・メイリオ）。等幅の数字はどちらも持っている */
+.mono,
+time,
+.xt-grid,
+.exam-block,
+.vi-value,
+.cl-matrix-cell,
+.rd-grid,
+.cl-no,
+.cl-wait,
+.rc-table,
+.bill-number,
+.ps-dl dd,
+.flow-wait,
+.history-col-head {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 小さな操作の線画（components/chart-icons.js の CloseIcon など）。文字の高さの中央にそろえ、縮めない */
+.line-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.15em;
 }
 
 /* 共通 CSS（halunasu-ui.css）の input / .field input { width:100% } を、チェックボックスとラジオでは打ち消す。
@@ -281,7 +316,7 @@ h3 {
 .kana {
   color: var(--muted);
   font-size: var(--fs-md);
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   margin-left: 8px;
 }
 
@@ -321,9 +356,9 @@ h3 {
 .btn.btn {
   align-items: center;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: inline-flex;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 6px;
   justify-content: center;
   min-height: 40px;
@@ -351,10 +386,12 @@ h3 {
   color: var(--on-accent);
 }
 
+/* 枠だけのボタンと小さなチップは本文と同じ太さ（太字が並んで強弱が消えないように。塗りのボタンは中） */
 .btn.btn-ghost {
   background: var(--surface);
   border-color: var(--line);
   color: var(--text-soft);
+  font-weight: var(--fw-regular);
 }
 
 .btn.btn-ghost:hover:not(:disabled) {
@@ -366,6 +403,7 @@ h3 {
   border-color: var(--line);
   color: var(--text-soft);
   font-size: var(--fs-md);
+  font-weight: var(--fw-regular);
   min-height: 32px;
   padding: 4px 10px;
 }
@@ -380,12 +418,22 @@ h3 {
   color: var(--red);
 }
 
+/* .input の付かない入力欄も、共通 CSS の薄い枠（#cbd7e6）ではなく入力欄の枠の色にする（見6） */
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])),
+select,
+textarea,
+.field input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])),
+.field select,
+.field textarea {
+  border-color: var(--input-line);
+}
+
 /* 共通 CSS の .field input などより優先させるため .field .input も並べる */
 .input,
 .field .input {
   background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 15px;
   min-height: 40px;
@@ -473,7 +521,7 @@ fieldset:disabled .input {
 
 .input::placeholder {
   color: var(--placeholder);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 fieldset:disabled .input::placeholder {
@@ -493,7 +541,7 @@ fieldset:disabled .input::placeholder {
 
 .input.input-va {
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   width: 120px;
 }
 
@@ -506,7 +554,7 @@ fieldset:disabled .input::placeholder {
 .field > span {
   color: var(--text-soft);
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 /* 必須・任意の印（components/field-label.js）。全画面でこの 1 つだけを使う */
@@ -518,7 +566,7 @@ fieldset:disabled .input::placeholder {
   display: inline-block;
   font-size: var(--fs-xs);
   font-style: normal;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   line-height: 1.4;
   margin-left: 6px;
   padding: 0 4px;
@@ -534,7 +582,7 @@ fieldset:disabled .input::placeholder {
   background: none;
   border-color: var(--line-strong);
   color: var(--text-soft);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .field-row {
@@ -594,7 +642,7 @@ fieldset:disabled .input::placeholder {
   color: var(--text-soft);
   display: inline-block;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 1px 9px;
 }
 
@@ -618,7 +666,7 @@ fieldset:disabled .input::placeholder {
 
 .alert {
   border: 1px solid;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin: 0 0 12px;
   padding: 10px 14px;
 }
@@ -651,7 +699,7 @@ fieldset:disabled .input::placeholder {
   color: var(--red);
   display: block;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-top: 2px;
 }
 
@@ -900,7 +948,7 @@ fieldset:disabled .input::placeholder {
 .suggestion {
   align-items: center;
   background: var(--teal-soft);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
@@ -918,7 +966,7 @@ fieldset:disabled .input::placeholder {
 
 .sketch-card {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: grid;
   gap: 8px;
   padding: 10px;
@@ -960,7 +1008,7 @@ fieldset:disabled .input::placeholder {
 .sketch-canvas {
   aspect-ratio: 1;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   cursor: crosshair;
   display: block;
   touch-action: none;
@@ -983,7 +1031,7 @@ fieldset:disabled .input::placeholder {
 }
 
 .change-label {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .change-values del {
@@ -997,7 +1045,7 @@ fieldset:disabled .input::placeholder {
 
 .prev-list dt {
   color: var(--muted);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .prev-list dd {
@@ -1209,7 +1257,7 @@ fieldset:disabled .input::placeholder {
 .board-card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin-bottom: 8px;
   padding: 10px;
 }
@@ -1231,11 +1279,11 @@ fieldset:disabled .input::placeholder {
 
 .queue-number {
   background: var(--text);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--surface);
   font-size: var(--fs-xl);
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: var(--fw-bold);
   min-width: 40px;
   padding: 4px 8px;
   text-align: center;
@@ -1243,7 +1291,7 @@ fieldset:disabled .input::placeholder {
 
 .board-note {
   background: var(--surface-muted);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 4px 6px;
 }
 
@@ -1294,7 +1342,7 @@ fieldset:disabled .input::placeholder {
 .picked-patient {
   align-items: center;
   background: var(--teal-soft);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: flex;
   justify-content: space-between;
   margin-bottom: 10px;
@@ -1303,7 +1351,7 @@ fieldset:disabled .input::placeholder {
 
 .candidate-list {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   list-style: none;
   margin: 4px 0 0;
   max-height: 220px;
@@ -1396,10 +1444,10 @@ fieldset:disabled .input::placeholder {
 .allergy-badge {
   background: var(--red-soft);
   border: 1px solid var(--red-line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--red);
   font-size: var(--fs-md);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
   padding: 2px 10px;
 }
 
@@ -1509,7 +1557,7 @@ fieldset:disabled .input::placeholder {
 .history-label {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-right: 6px;
 }
 
@@ -1527,7 +1575,7 @@ fieldset:disabled .input::placeholder {
 }
 
 .readiness li {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: var(--fs-md);
   margin-bottom: 4px;
   padding: 4px 8px;
@@ -1536,7 +1584,7 @@ fieldset:disabled .input::placeholder {
 .readiness .is-blocker {
   background: var(--red-soft);
   color: var(--red);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .readiness .is-warning {
@@ -1546,7 +1594,7 @@ fieldset:disabled .input::placeholder {
 
 .readiness.is-ok {
   color: var(--green);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .candidate-buttons {
@@ -1560,7 +1608,7 @@ fieldset:disabled .input::placeholder {
 .candidate-button {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: flex;
   justify-content: space-between;
   padding: 8px 10px;
@@ -1581,13 +1629,13 @@ fieldset:disabled .input::placeholder {
 .confirm-ok {
   color: var(--green);
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .confirm-pending {
   color: var(--amber);
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .order-list {
@@ -1611,7 +1659,7 @@ fieldset:disabled .input::placeholder {
 }
 
 .order-name {
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 .order-actions {
@@ -1679,7 +1727,7 @@ fieldset:disabled .input::placeholder {
 
 .set-editor {
   background: var(--surface-muted);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin-top: 12px;
   padding: 12px;
 }
@@ -1725,7 +1773,7 @@ fieldset:disabled .input::placeholder {
 .file-preview {
   background: #0f172a;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: block;
   height: 70vh;
   object-fit: contain;
@@ -1809,7 +1857,7 @@ fieldset:disabled .input::placeholder {
 
 .input.input-iop {
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   width: 76px;
 }
 
@@ -1856,7 +1904,7 @@ fieldset:disabled .input::placeholder {
 }
 
 .patient-banner.is-compact .back-link {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: var(--fs-lg);
   margin: 0;
   padding: 2px 6px;
@@ -1873,7 +1921,7 @@ fieldset:disabled .input::placeholder {
 .save-state {
   border-radius: 999px;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 4px 10px;
   white-space: nowrap;
 }
@@ -1911,7 +1959,7 @@ fieldset:disabled .input::placeholder {
   background: var(--surface);
   white-space: normal;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
   min-width: 160px;
   padding: 6px;
@@ -2128,7 +2176,7 @@ fieldset:disabled .input::placeholder {
   border-radius: 999px;
   color: var(--text-soft);
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 40px;
   padding: 6px 14px;
   white-space: nowrap;
@@ -2168,7 +2216,7 @@ fieldset:disabled .input::placeholder {
 
 .upcoming-time {
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .upcoming-patient {
@@ -2180,7 +2228,7 @@ fieldset:disabled .input::placeholder {
 
 .upcoming-patient a {
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   padding: 4px 0;
 }
 
@@ -2207,7 +2255,7 @@ fieldset:disabled .input::placeholder {
 .encounter-slot {
   color: var(--muted);
   display: inline-block;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-width: 44px;
 }
 
@@ -2270,7 +2318,7 @@ fieldset:disabled .input::placeholder {
 }
 
 .file-picker-name {
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   overflow-wrap: anywhere;
 }
 
@@ -2444,7 +2492,7 @@ kbd {
   display: inline-flex;
   flex: 0 0 auto;
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--fw-medium);
   gap: 6px;
   margin-bottom: -1px;
   min-height: 40px;
@@ -2460,13 +2508,13 @@ kbd {
   color: var(--muted);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .flow-chip[aria-pressed="true"] {
   border-bottom-color: var(--teal);
   color: var(--teal-dark);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .flow-chip[aria-pressed="true"] strong {
@@ -2499,7 +2547,7 @@ kbd {
   border: 0;
   color: inherit;
   font: inherit;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 0;
 }
 
@@ -2552,7 +2600,7 @@ kbd {
   z-index: 1;
 }
 
-.flow-slot { grid-area: slot; color: var(--muted); font-weight: 700; }
+.flow-slot { grid-area: slot; color: var(--muted); font-weight: var(--fw-medium); }
 .flow-time { grid-area: time; color: var(--text-soft); }
 .flow-age { grid-area: age; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 
@@ -2594,7 +2642,7 @@ kbd {
   border-radius: 4px;
   color: var(--blue-ink);
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   padding: 0 5px;
 }
 
@@ -2618,7 +2666,7 @@ kbd {
 .flow-step {
   border-radius: 4px;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 0 4px;
   white-space: nowrap;
 }
@@ -2636,7 +2684,7 @@ kbd {
   color: var(--st-dilating);
   display: inline-flex;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 6px;
   white-space: nowrap;
 }
@@ -2666,7 +2714,7 @@ kbd {
 .flow-wait {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   grid-area: wait;
   text-align: right;
   white-space: nowrap;
@@ -2960,8 +3008,7 @@ kbd {
   }
 
   .col-tool:is(.col-tool, #_),
-  .num-pad-close:is(.num-pad-close, #_),
-  .master-panel-close:is(.master-panel-close, #_) {
+  .num-pad-close:is(.num-pad-close, #_) {
     min-height: 36px;
     min-width: 36px;
   }

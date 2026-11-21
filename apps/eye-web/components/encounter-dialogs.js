@@ -5,7 +5,7 @@ import { isUnapproved } from "../lib/approval";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { defaultPresets } from "../lib/presets";
-import { WarnIcon } from "./chart-icons";
+import { CloseIcon, PlusIcon, WarnIcon } from "./chart-icons";
 import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { formatDate, prescriptionText } from "../lib/format";
@@ -437,7 +437,7 @@ export function SetCreateDialog({ api, encounterId, orderSets, setFolders: initi
               <option value="">（フォルダなし）</option>
               {folders.filter((item) => item.active !== false).map((item) => <option key={item.folderId} value={item.folderId}>{item.name}</option>)}
             </select>
-            <button className="btn btn-chip" onClick={() => setNewFolder(newFolder ? null : { name: "", parentId: "" })} type="button">＋ フォルダ</button>
+            <button className="btn btn-chip" onClick={() => setNewFolder(newFolder ? null : { name: "", parentId: "" })} type="button"><PlusIcon />フォルダ</button>
           </div>
           {newFolder ? (
             <div className="row-line">
@@ -539,7 +539,7 @@ export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointm
       {fromPrevious ? <p className="muted small">前回（{formatDate(previous.date)}）の検査を選んであります。要らない項目は外してください。</p> : null}
       <div aria-label="よく使う組み合わせ" className="exam-request-presets" role="group">
         {(presets || defaultPresets()).map((preset) => (
-          <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.codes)} type="button">＋{preset.label}</button>
+          <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.codes)} type="button"><PlusIcon />{preset.label}</button>
         ))}
       </div>
       <fieldset className="plain-fieldset exam-request-items">
@@ -669,7 +669,7 @@ export function RpCommentDialog({ kind = "rx", onAdd, onCancel }) {
     <Modal className="dialog rp-comment-dialog" dirty={Boolean(q)} initialFocus={inputRef} isolate labelledBy="rp-comment-heading" onClose={onCancel}>
       <div className="rp-comment-head">
         <h2 id="rp-comment-heading">コメント追加</h2>
-        <button aria-label="閉じる" className="btn btn-chip" onClick={onCancel} type="button">×</button>
+        <button aria-label="閉じる" className="btn btn-chip" onClick={onCancel} type="button"><CloseIcon /></button>
       </div>
       <fieldset className="plain-fieldset rp-comment-scope-pick">
         <legend className="field-legend">記載先</legend>

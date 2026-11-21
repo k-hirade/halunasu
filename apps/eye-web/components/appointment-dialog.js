@@ -17,6 +17,7 @@ import { RequiredMark } from "./field-label";
 import { DateInput } from "./date-input";
 import { isImeKey } from "../lib/modal";
 import { receptionPrintHref, registerInitialFromQuery } from "../lib/reception-extras";
+import { ChevronIcon, EditIcon, PlusIcon } from "./chart-icons";
 
 // 予約登録・受付登録・受付編集（デジカルの予約登録ダイアログと受付登録ダイアログ）。
 // - 予約（walkIn なし）: 左にこの患者の予約一覧（✎ 編集・取消・カルテ）、右に予約フォーム（予約日＋予約状況・医師・診療科・目的・予約時間（空欄可）・受付メモ）。
@@ -448,9 +449,9 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
               <strong className="ap-list-title">予約一覧</strong>
               {/* 720px 以下は一覧をたたみ、フォームと［登録］を先に見せる */}
               <button aria-expanded={listOpen} className="btn btn-ghost btn-sm ap-list-toggle" onClick={() => setListOpen(!listOpen)} type="button">
-                予約一覧{patient && historyReady && upcoming.length ? `（今後 ${upcoming.length}件）` : ""} {listOpen ? "▴" : "▾"}
+                予約一覧{patient && historyReady && upcoming.length ? `（今後 ${upcoming.length}件）` : ""} <ChevronIcon dir={listOpen ? "up" : "down"} />
               </button>
-              {patient ? <button aria-label="新しい予約" className="btn btn-ghost btn-sm" disabled={!editingItem} onClick={startNew} type="button">＋</button> : null}
+              {patient ? <button aria-label="新しい予約" className="btn btn-ghost btn-sm" disabled={!editingItem} onClick={startNew} type="button"><PlusIcon /></button> : null}
             </div>
             <div className="ap-list-content">
             {/* 今後（今日から、日付の早い順）と過去（新しい順）に分ける。読み込み中は「ありません」を出さない */}
@@ -470,7 +471,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
                                   <span className="muted small">{pastDayLabel(item, today) || APPOINTMENT_STATUS_LABELS[item.displayStatus || item.status]}{item.doctorMemberId ? ` ・ ${doctorName(doctors, item.doctorMemberId)}` : ""}</span>
                                 </div>
                                 <div className="ap-list-actions">
-                                  <button aria-label={`${item.date} の予約を編集`} className="btn btn-ghost btn-sm" onClick={() => startEdit(item)} type="button">✎</button>
+                                  <button aria-label={`${item.date} の予約を編集`} className="btn btn-ghost btn-sm" onClick={() => startEdit(item)} type="button"><EditIcon /></button>
                                   {item.status === "booked" && item.date >= today ? <button aria-label={`${item.date} の予約を取り消す`} className="btn btn-ghost btn-sm" onClick={() => setConfirmCancel(item)} type="button">取消</button> : null}
                                   {patient ? <Link className="btn btn-ghost btn-sm" href={`/patients/${patient.patientId}`}>カルテ</Link> : null}
                                 </div>

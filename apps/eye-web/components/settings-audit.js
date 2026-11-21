@@ -6,6 +6,7 @@ import { useEyeApi } from "./eye-api";
 import { formatDate, todayIso } from "../lib/format";
 import { AUDIT_CATEGORY_LABELS, AUDIT_EVENT_LABELS, auditRangeFor, auditTargetLabel } from "../lib/settings";
 import { DateInput } from "./date-input";
+import { CloseIcon } from "./chart-icons";
 
 const PAGE_SIZE = 100;
 const RANGE_OPTIONS = [["day", "日付で見る"], ["today", "今日"], ["week", "7日間"], ["month", "30日間"], ["custom", "期間を指定"]];
@@ -145,7 +146,7 @@ export function AuditLogSection({ masters, defaultPreset = "week" }) {
         {patient ? (
           <span className="audit-patient-chip">
             患者: <strong>{patient.displayName}</strong>{patient.primaryPatientNumber ? <span className="muted"> No.{patient.primaryPatientNumber}</span> : null}
-            <button aria-label="患者の絞り込みを外す" className="audit-chip-clear" onClick={() => setPatient(null)} type="button">×</button>
+            <button aria-label="患者の絞り込みを外す" className="audit-chip-clear" onClick={() => setPatient(null)} type="button"><CloseIcon size={14} /></button>
           </span>
         ) : (
           <form className="audit-patient-search" onSubmit={findPatient} role="search">

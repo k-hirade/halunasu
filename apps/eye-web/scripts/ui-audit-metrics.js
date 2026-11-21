@@ -11,11 +11,13 @@
   const desc = (el) => el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".") : "");
   // text elements
   const textEls = [...document.querySelectorAll("body *")].filter((el) => !el.closest("nextjs-portal") && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && vis(el));
-  const sizes = {}; const lhs = {}; const smallest = []; const fails = [];
+  const sizes = {}; const weights = {}; const boldBy = {}; const lhs = {}; const smallest = []; const fails = [];
   for (const el of textEls) {
     const cs = getComputedStyle(el); const fs = parseFloat(cs.fontSize);
     const chars = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join("").length;
     sizes[fs] = (sizes[fs] || 0) + chars;
+    weights[cs.fontWeight] = (weights[cs.fontWeight] || 0) + chars;
+    if (+cs.fontWeight >= 600 && chars) boldBy[desc(el)] = (boldBy[desc(el)] || 0) + chars;
     const lh = cs.lineHeight === "normal" ? "normal" : (parseFloat(cs.lineHeight) / fs).toFixed(2);
     lhs[lh] = (lhs[lh] || 0) + 1;
     const txt = el.innerText?.replace(/\s+/g, " ").slice(0, 30) || "";
@@ -37,6 +39,8 @@
     url: location.pathname, innerWidth, scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight, overflowX: document.documentElement.scrollWidth > innerWidth, overflowEls,
     bodyFont: getComputedStyle(document.body).fontSize, bodyFamily: getComputedStyle(document.body).fontFamily, bodyLH: getComputedStyle(document.body).lineHeight,
     fontSizesByChars: Object.fromEntries(Object.entries(sizes).sort((a, b) => +a[0] - +b[0])), lineHeights: lhs,
+    // 太さごとの文字数と、600 以上（太字）の割合（見1: 本文は標準、太字は氏名・見出し・数値だけ）
+    fontWeightsByChars: weights, boldSamples: Object.entries(boldBy).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([sel, n]) => `${sel} ${n}`), boldShare: +(Object.entries(weights).filter(([w]) => +w >= 600).reduce((n, [, c]) => n + c, 0) / Math.max(1, Object.values(weights).reduce((n, c) => n + c, 0))).toFixed(3),
     smallestSamples: smallest.sort((a, b) => a.fs - b.fs).slice(0, 15),
     contrastChecked: textEls.length, contrastFails: fails.length, contrastFailSamples: fails.sort((a, b) => a.r - b.r).slice(0, 15), placeholder: ph,
     interactiveTotal: t.length, interactiveInView: t.filter((x) => x.inView).length,

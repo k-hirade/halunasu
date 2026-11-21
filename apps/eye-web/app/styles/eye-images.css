@@ -32,7 +32,7 @@
 .cmp-fu-label {
   border-radius: 4px;
   font-size: var(--fs-sm);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   padding: 2px 8px;
 }
 
@@ -61,7 +61,7 @@
 .cmp-page .cmp-fu-select {
   font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 32px;
   width: auto;
 }
@@ -84,7 +84,7 @@
 .cmp-fu-cell-head {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-bottom: 3px;
 }
 
@@ -124,7 +124,7 @@
 }
 
 .cmp-fu-eye {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .cmp-fu-eye.eye-od {

@@ -17,6 +17,7 @@ import { ApprovalSettingsSection, ReferenceRangesSection } from "./settings-appr
 import { COMMON_USAGES, downloadJson, formatDateTime, PHRASE_TARGET_LABELS, PHRASE_TARGET_SOAP, PRESCRIPTION_KIND_LABELS, SOAP_LABELS, todayIso } from "../lib/format";
 import { daysPerBottle, drugBottleText, drugDefaultText, drugSearchValues, matchesSearch, normalizeSearch, phraseSearchValues } from "../lib/settings";
 import { RequiredMark } from "./field-label";
+import { PlusIcon } from "./chart-icons";
 
 // デジカルの施設管理と同じく、左にメニュー・右に「見出し + 内容」。医院の情報を先頭に、受付・カルテの候補、帳票、記録・出力の順。
 // 項目はデジカルのメニュー（約 20）のうち、眼科カルテで本当に使えるものだけ（保険・労災・電子処方箋などはレセコン側）。
@@ -292,7 +293,7 @@ function DrugsSection({ presets, canEdit, onSaved, onDirtyChange }) {
 
   return (
     <section aria-label="よく使う薬剤" className="settings-section">
-      <SectionHead action={canEdit ? <button className="btn btn-primary" onClick={editor.openNew} type="button">＋ 薬剤を追加</button> : null} count={presets.filter((item) => item.active !== false).length} title="よく使う薬剤">
+      <SectionHead action={canEdit ? <button className="btn btn-primary" onClick={editor.openNew} type="button"><PlusIcon />薬剤を追加</button> : null} count={presets.filter((item) => item.active !== false).length} title="よく使う薬剤">
         カルテの処方の候補に出ます。薬剤名は医薬品マスターから選べます。{canEdit ? "" : "登録・変更は管理者が行います。"}
       </SectionHead>
       <div className={`master-layout${editor.selection ? " has-panel" : ""}`}>
@@ -453,7 +454,7 @@ function PhrasesSection({ phrases, canEdit, onSaved, onDirtyChange }) {
 
   return (
     <section aria-label="定型文" className="settings-section">
-      <SectionHead action={canEdit ? <button className="btn btn-primary" onClick={editor.openNew} type="button">＋ 定型文を追加</button> : null} count={phrases.filter((item) => item.active !== false).length} title="定型文">
+      <SectionHead action={canEdit ? <button className="btn btn-primary" onClick={editor.openNew} type="button"><PlusIcon />定型文を追加</button> : null} count={phrases.filter((item) => item.active !== false).length} title="定型文">
         カルテの「候補」に、表示名（空なら本文）で出ます。{canEdit ? "" : "登録・変更は管理者が行います。"}
       </SectionHead>
       <div className={`master-layout${editor.selection ? " has-panel" : ""}`}>

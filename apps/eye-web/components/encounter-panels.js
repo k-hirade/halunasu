@@ -11,6 +11,7 @@ import { formatTime } from "./encounter-sections";
 import { EYE_LABELS, formatDate, formatDateTime, formatShortDate, formatVisualAcuityLine, VISIT_TYPE_LABELS } from "../lib/format";
 import { copyDragProps, findingDragText } from "../lib/chart-dnd";
 import { encounterImages, HistoryImages, usePatientImages } from "./chart-left-files";
+import { EditIcon } from "./chart-icons";
 
 // 患者情報・ファイルのタブは chart-left-*.js へ移した（カルテ画面の import はここからのまま）。
 export { PatientInfoTab } from "./chart-left-info";
@@ -22,7 +23,7 @@ export { FilesTab } from "./chart-left-files";
 export const LEFT_TABS = [
   { id: "info", label: "患者情報", codes: ["Digit1", "Digit2"], keyLabel: "Shift+1" },
   { id: "interview", label: "問診", codes: ["Digit3"], keyLabel: "Shift+3" },
-  { id: "allergy", label: "副作用薬等", codes: ["Digit4"], keyLabel: "Shift+4" },
+  { id: "allergy", label: "副作用等", codes: ["Digit4"], keyLabel: "Shift+4" },
   { id: "vitals", label: "バイタル", codes: ["Digit5"], keyLabel: "Shift+5" },
   { id: "exam", label: "検査結果", codes: ["Digit6"], keyLabel: "Shift+6" },
   { id: "history", label: "診療履歴", codes: ["Digit7"], keyLabel: "Shift+7" },
@@ -151,7 +152,7 @@ export function HistoryTab({ history, editable, onCopy, changes, previous, highl
   return (
     <div className="history-tab">
       <div className="pane-tools">
-        <input aria-label="診療履歴の全文検索" className="input pane-search" onChange={(event) => setKeyword(event.target.value)} placeholder="キーワード（全文検索）" type="search" value={keyword} />
+        <input aria-label="診療履歴の全文検索" className="input pane-search" onChange={(event) => setKeyword(event.target.value)} placeholder="履歴を検索" type="search" value={keyword} />
         <button aria-pressed={showDiff} className="btn btn-chip" onClick={() => setShowDiff(!showDiff)} title={previous ? `前回の確定カルテ（${formatDate(previous.encounterDate)}）と今回の違い` : undefined} type="button">前回{previous ? `（${shortMonthDay(previous.encounterDate)}）` : ""}との差分{changes.length ? ` ${changes.length}` : ""}</button>
         <button aria-pressed={showIndex} className="btn btn-chip" onClick={() => setShowIndex(!showIndex)} title="日付 × 区分の一覧表を出す（行を押すとその日のカルテ）" type="button">一覧</button>
       </div>
@@ -258,7 +259,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted, images = null }
           </span>
         </div>
         <span className="history-card-actions">
-          <Link aria-label={`${formatDate(encounter.encounterDate)} のカルテを開いて編集`} className="btn btn-chip" href={`/encounters/${encounter.encounterId}`} title="このカルテを開く（直すと新しい版になります）">✎</Link>
+          <Link aria-label={`${formatDate(encounter.encounterDate)} のカルテを開いて編集`} className="btn btn-chip" href={`/encounters/${encounter.encounterId}`} title="このカルテを開く（直すと新しい版になります）"><EditIcon /></Link>
         </span>
       </div>
       {images ? <HistoryImages failed={images.failed} files={encounterImages(images.files, encounter)} onOpen={images.open} urls={images.urls} /> : null}

@@ -18,6 +18,7 @@ import { addDays, COMMON_USAGES, EYE_LABELS, formatShortDate } from "../lib/form
 import { closedDayNotice } from "../lib/booking-hours";
 import { useClinicSchedule } from "./use-clinic-hours";
 import { displayDrugName } from "../lib/drug-name";
+import { ChevronIcon, CloseIcon, TrashIcon } from "./chart-icons";
 
 const EYE_CHOICES = [["od", "R"], ["os", "L"], ["ou", "両"]];
 const ORDER_STATUS_LABELS = { planned: "予定", performed: "実施済", cancelled: "取消" };
@@ -105,7 +106,7 @@ export function ActsColumn({
       <div className="chart-col-head">
         <h2 id="acts-heading">処置・行為</h2>
         {editable && !empty ? (
-          <button aria-label="処置・行為をすべて消す" className="col-tool" onClick={onClearAll} title="処方・検査処置・眼鏡をすべて消す" type="button">🗑</button>
+          <button aria-label="処置・行為をすべて消す" className="col-tool" onClick={onClearAll} title="処方・検査処置・眼鏡をすべて消す" type="button"><TrashIcon /></button>
         ) : null}
       </div>
       <div className="chart-col-body">
@@ -186,7 +187,7 @@ function RpBadgeMenu({ label, className = "", editable, children, title }) {
   return (
     <details className={`more-menu rp-badge-menu`} onClick={(event) => event.stopPropagation()}>
       {/* summary は押しやすい大きさ（タッチ端末で 36px）、見た目のバッジは中の span */}
-      <summary aria-label={`${label}の操作`} className={`rp-badge rp-badge-summary ${className}`} title={title}><span className={`rp-badge ${className}`}>{label}▾</span></summary>
+      <summary aria-label={`${label}の操作`} className={`rp-badge rp-badge-summary ${className}`} title={title}><span className={`rp-badge ${className}`}>{label}<ChevronIcon size={12} /></span></summary>
       <div className="more-menu-list">{children}</div>
     </details>
   );
@@ -280,7 +281,7 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
                   <input aria-label="コメント" className="input rp-comment-input" maxLength={200} onChange={(event) => update(["prescriptions", index, "text"], event.target.value)} placeholder="コメント（例: 後発品変更不可）" value={row.text || ""} />
                 ) : <span className="rp-comment-text">{row.text}</span>}
                 <span className="rp-comment-scope">{row.scope === "chart" ? "カルテのみ" : "処方箋"}</span>
-                {editable ? <button aria-label={`コメント「${row.text}」を削除`} className="rp-x" onClick={() => removeRow(index)} type="button">×</button> : null}
+                {editable ? <button aria-label={`コメント「${row.text}」を削除`} className="rp-x" onClick={() => removeRow(index)} type="button"><CloseIcon size={14} /></button> : null}
               </li>
             );
           }
@@ -342,7 +343,7 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
                     目安{bottles.bottles}本 反映
                   </button>
                 ) : null}
-                {editable ? <button aria-label={`${row.name || "薬剤"}を削除`} className="rp-x" onClick={() => removeRow(index)} type="button">×</button> : null}
+                {editable ? <button aria-label={`${row.name || "薬剤"}を削除`} className="rp-x" onClick={() => removeRow(index)} type="button"><CloseIcon size={14} /></button> : null}
               </span>
               {problemOf("quantity", index) || problemOf("unit", index) || problemOf("name", index) ? (
                 <span className="rp-field-error" id={`rx-err-${group.rpId}-${index}`} role="alert">{problemOf("quantity", index) || problemOf("unit", index) || problemOf("name", index)}</span>
@@ -389,7 +390,7 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
           {carried && editable ? (
             <button className="btn btn-chip" onClick={() => setShared({})} title="この束を今回の処方として確認します" type="button">継続</button>
           ) : null}
-          {editable ? <button aria-label={`Rp${number}を削除`} className="col-tool rp-delete" onClick={removeGroup} title="この束を削除" type="button">🗑</button> : null}
+          {editable ? <button aria-label={`Rp${number}を削除`} className="col-tool rp-delete" onClick={removeGroup} title="この束を削除" type="button"><TrashIcon /></button> : null}
         </span>
         {problemOf("days") || problemOf("usage") || problemOf("timesPerDay") || problemOf("route") || problemOf("eye") ? (
           <span className="rp-field-error" id={`rx-err-${group.rpId}-days`} role="alert">{problemOf("days") || problemOf("usage") || problemOf("timesPerDay") || problemOf("route") || problemOf("eye")}</span>
@@ -467,7 +468,7 @@ function OrderGroup({ group, content, update, editable, selected, onSelect, poin
                   <input aria-label="コメント" className="input rp-comment-input" maxLength={200} onChange={(event) => setRow(index, { text: event.target.value })} placeholder="コメント（例: 両側）" value={row.text || ""} />
                 ) : <span className="rp-comment-text">{row.text}</span>}
                 <span className="rp-comment-scope">{row.scope === "chart" ? "カルテのみ" : "レセプト"}</span>
-                {editable ? <button aria-label={`コメント「${row.text}」を削除`} className="rp-x" onClick={() => removeRow(index)} type="button">×</button> : null}
+                {editable ? <button aria-label={`コメント「${row.text}」を削除`} className="rp-x" onClick={() => removeRow(index)} type="button"><CloseIcon size={14} /></button> : null}
               </li>
             );
           }
@@ -570,7 +571,7 @@ export function NextPlan({ content, update, editable, catalog, encounterDate, su
                       value={item.eye || "none"}
                     />
                   </td>
-                  {editable ? <td><button aria-label={`${item.name || item.code}を予定から削除`} className="rp-x" onClick={() => setItems(items.filter((_, entryIndex) => entryIndex !== index))} type="button">×</button></td> : null}
+                  {editable ? <td><button aria-label={`${item.name || item.code}を予定から削除`} className="rp-x" onClick={() => setItems(items.filter((_, entryIndex) => entryIndex !== index))} type="button"><CloseIcon size={14} /></button></td> : null}
                 </tr>
               ))}
             </tbody>

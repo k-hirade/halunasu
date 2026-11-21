@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMasterSearch } from "./chart-shared";
 import { useChangedSince } from "./modal";
 import { DeleteButton, LeftDialog, OnsetField, onsetText, saveErrorMessage, SectionHead, useSaveProfileSection } from "./chart-left-shared";
+import { EditIcon, PlusIcon } from "./chart-icons";
 
 const CATEGORY_LABELS = { drug: "薬剤", food: "食物", contrast: "造影剤", latex: "ラテックス", other: "その他" };
 const SEVERITY_LABELS = { unknown: "程度不明", mild: "軽度", moderate: "中等度", severe: "重篤" };
@@ -19,10 +20,10 @@ export function SideEffectsTab({ patientId, profile, context, onSaved }) {
   const meds = profile?.regularMedications || [];
   const close = () => setDialog(null);
   const plus = (label, kind) => (canEdit ? (
-    <button aria-label={`${label}を追加`} className="btn btn-chip cl-plus" onClick={() => setDialog({ kind, index: -1 })} title={`${label}を追加`} type="button">＋</button>
+    <button aria-label={`${label}を追加`} className="btn btn-chip cl-plus" onClick={() => setDialog({ kind, index: -1 })} title={`${label}を追加`} type="button"><PlusIcon /></button>
   ) : null);
   const pencil = (label, kind, index) => (canEdit ? (
-    <button aria-label={`${label}を編集`} className="btn btn-chip cl-pencil" onClick={() => setDialog({ kind, index })} title="編集" type="button">✎</button>
+    <button aria-label={`${label}を編集`} className="btn btn-chip cl-pencil" onClick={() => setDialog({ kind, index })} title="編集" type="button"><EditIcon /></button>
   ) : null);
 
   return (
@@ -91,7 +92,7 @@ export function SideEffectsTab({ patientId, profile, context, onSaved }) {
       </section>
 
       <section aria-labelledby="cl-past" className="cl-section">
-        <SectionHead id="cl-past" title="既往歴">{canEdit ? <button aria-label="既往歴を編集" className="btn btn-chip cl-pencil" onClick={() => setDialog({ kind: "history" })} title="編集" type="button">✎</button> : null}</SectionHead>
+        <SectionHead id="cl-past" title="既往歴">{canEdit ? <button aria-label="既往歴を編集" className="btn btn-chip cl-pencil" onClick={() => setDialog({ kind: "history" })} title="編集" type="button"><EditIcon /></button> : null}</SectionHead>
         <dl className="cl-kv">
           <dt>全身既往・内服</dt><dd className="pre">{profile?.medicalHistory || <span className="muted">未記入</span>}</dd>
           <dt>眼科既往</dt><dd className="pre">{profile?.ophthalmicHistory || <span className="muted">未記入</span>}</dd>

@@ -7,6 +7,7 @@ import { useEyeApi } from "./eye-api";
 import { AllergyBadge } from "./patient-banner";
 import { PatientRegisterDialog } from "./patient-register-dialog";
 import { ageOn, SEX_LABELS } from "../lib/format";
+import { EditIcon } from "./chart-icons";
 
 const SEX_FULL = { male: "男性", female: "女性", other: "その他", unknown: "不明" };
 
@@ -72,7 +73,7 @@ export function PatientInfoTab({ patient: snapshot, profile, context, onEditProf
         <div className="cl-card-head">
           <h3 id="cl-info-title">患者情報</h3>
           {context?.canRegisterPatients ? (
-            <button aria-label="患者情報を編集" className="btn btn-chip cl-pencil" disabled={!patient} onClick={() => setEditing(true)} title="患者情報を編集（氏名・生年月日・住所・電話）" type="button">✎</button>
+            <button aria-label="患者情報を編集" className="btn btn-chip cl-pencil" disabled={!patient} onClick={() => setEditing(true)} title="患者情報を編集（氏名・生年月日・住所・電話）" type="button"><EditIcon /></button>
           ) : null}
         </div>
         {loadError ? <p className="alert alert-danger small" role="alert">{loadError}</p> : null}
@@ -98,7 +99,7 @@ export function PatientInfoTab({ patient: snapshot, profile, context, onEditProf
       <section aria-labelledby="cl-clinical-title" className="cl-card">
         <div className="cl-card-head">
           <h3 id="cl-clinical-title">診療の注意</h3>
-          {context?.canEditProfile ? <button aria-label="アレルギー・既往を編集" className="btn btn-chip cl-pencil" onClick={onEditProfile} title="アレルギー・既往を編集" type="button">✎</button> : null}
+          {context?.canEditProfile ? <button aria-label="アレルギー・既往を編集" className="btn btn-chip cl-pencil" onClick={onEditProfile} title="アレルギー・既往を編集" type="button"><EditIcon /></button> : null}
         </div>
         <table className="cl-info-table">
           <tbody>
@@ -114,7 +115,7 @@ export function PatientInfoTab({ patient: snapshot, profile, context, onEditProf
       <section aria-labelledby="cl-memo-title" className="cl-card">
         <div className="cl-card-head">
           <h3 id="cl-memo-title">患者メモ</h3>
-          {context?.canReceive && memo === null ? <button aria-label="患者メモを編集" className="btn btn-chip cl-pencil" onClick={() => setMemo(current)} title="患者メモを編集" type="button">✎</button> : null}
+          {context?.canReceive && memo === null ? <button aria-label="患者メモを編集" className="btn btn-chip cl-pencil" onClick={() => setMemo(current)} title="患者メモを編集" type="button"><EditIcon /></button> : null}
         </div>
         {memo === null ? (
           <p className="pre cl-memo">{current || <span className="muted">メモはありません。</span>}</p>

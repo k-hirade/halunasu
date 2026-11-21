@@ -7,6 +7,7 @@ import { CounsellingFields, PatientHistoryLine, previousCdHint } from "./encount
 import { NumberField } from "./exam-inputs";
 import { SketchEditDialog, SketchTemplateDialog, SketchThumb } from "./sketch-pad";
 import { EYE_LABELS } from "../lib/format";
+import { ChevronIcon, PlusIcon, TrashIcon } from "./chart-icons";
 
 const SIDES = ["od", "os"];
 const FONT_KEY = "halunasu-eye-findings-font";
@@ -128,7 +129,7 @@ export function FindingsColumn({
           <span className="col-tool-value" aria-label="文字の大きさ">{fontSize}</span>
           <button aria-label="文字を大きく" className="col-tool" disabled={fontSize === FONT_SIZES.at(-1)} onClick={() => changeFont(1)} type="button">A＋</button>
           {editable && templates.length ? <TemplateMenu onInsert={(text) => update(["findingsText"], insertAtCursor(textareaRef?.current, content.findingsText, text))} templates={templates} /> : null}
-          {editable && content.findingsText ? <button aria-label="主訴・所見の自由記載を消す" className="col-tool" onClick={onClearText} type="button">🗑</button> : null}
+          {editable && content.findingsText ? <button aria-label="主訴・所見の自由記載を消す" className="col-tool" onClick={onClearText} type="button"><TrashIcon /></button> : null}
         </span>
       </div>
       <div className="chart-col-body">
@@ -198,7 +199,7 @@ export function FindingsColumn({
         {editable && OPTIONAL.some(([key]) => !isOpen(key)) ? (
           <div className="add-chips">
             {OPTIONAL.filter(([key]) => !isOpen(key)).map(([key, label]) => (
-              <button className="add-chip" data-open={key} key={key} onClick={() => open(key)} type="button">＋ {label}</button>
+              <button className="add-chip" data-open={key} key={key} onClick={() => open(key)} type="button"><PlusIcon />{label}</button>
             ))}
           </div>
         ) : null}
@@ -234,7 +235,7 @@ function TemplateMenu({ templates, onInsert }) {
   }
   return (
     <details className="more-menu findings-template-menu">
-      <summary className="col-tool" onMouseDown={keepFocus} title="記載の型を入れます">型を入れる ▾</summary>
+      <summary className="col-tool" onMouseDown={keepFocus} title="記載の型を入れます">型を入れる<ChevronIcon size={12} /></summary>
       <div className="more-menu-list">
         {templates.map((template) => (
           <button className="btn btn-ghost" key={template.memberId} onClick={(event) => { closeMenu(event); onInsert(template.text); }} onMouseDown={keepFocus} title={template.text} type="button">{template.name}の型</button>
@@ -287,9 +288,9 @@ function EyeFindings({ content, update, replaceContent, editable, previous, forc
       {editable ? (
         <div className="eye-findings-tools">
           <button className="btn btn-chip" onClick={() => fillNormal(SIDES)} title="両眼の空欄を「異常なし」にします" type="button">空欄を異常なし</button>
-          {!showAngle ? <button className="add-chip" onClick={() => setExtra(new Set([...extra, "angle"]))} type="button">＋ 隅角</button> : null}
-          {!showCd ? <button className="add-chip" onClick={() => setExtra(new Set([...extra, "cd"]))} type="button">＋ C/D 比</button> : null}
-          {!showOther ? <button className="add-chip" onClick={() => setExtra(new Set([...extra, "other"]))} type="button">＋ その他</button> : null}
+          {!showAngle ? <button className="add-chip" onClick={() => setExtra(new Set([...extra, "angle"]))} type="button"><PlusIcon />隅角</button> : null}
+          {!showCd ? <button className="add-chip" onClick={() => setExtra(new Set([...extra, "cd"]))} type="button"><PlusIcon />C/D 比</button> : null}
+          {!showOther ? <button className="add-chip" onClick={() => setExtra(new Set([...extra, "other"]))} type="button"><PlusIcon />その他</button> : null}
         </div>
       ) : null}
       <fieldset className="plain-fieldset" disabled={!editable}>

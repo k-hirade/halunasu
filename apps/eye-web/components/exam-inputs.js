@@ -6,6 +6,7 @@ import { usePopoverPlacement } from "./popover-placement";
 import { checkNumber, normalizeNumberText, readDiopter, readNumber, readVaShorthand } from "../lib/exam-number";
 import { normalizeClockText } from "../lib/exam-record";
 import { formatDiopter } from "../lib/format";
+import { CloseIcon } from "./chart-icons";
 
 // 検査値の入力部品。
 // - 数値は type="text" で受け、入力途中（「-」「-1.」など）を消さない。完全な数値になった時点で保存値（数値）に反映する。
@@ -402,7 +403,7 @@ function PadHead({ title, onClose, press, closeLabel = "テンキーを閉じる
   return (
     <div className="num-pad-head">
       <span>{title}</span>
-      <button aria-label={closeLabel} className="num-pad-close" {...press(onClose)}>×</button>
+      <button aria-label={closeLabel} className="num-pad-close" {...press(onClose)}><CloseIcon /></button>
     </div>
   );
 }

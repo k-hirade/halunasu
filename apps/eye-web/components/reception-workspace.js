@@ -45,6 +45,7 @@ import {
 import { countByLocation, filterByLocation, LOCATION_LABELS, locationOf, marksOf, RECEPTION_LOCATIONS, receptionPrintHref } from "../lib/reception-extras";
 import { activeFilterChips, lateMinutes, pastDayLabel, rememberWorkDate, savedMessage, totalWaitOf } from "../lib/reception-flow";
 import { ToastSlot, useToast } from "./reception-toast";
+import { CloseIcon, EditIcon, FilterIcon, ReloadIcon } from "./chart-icons";
 
 const REFRESH_MS = 15000;
 const IN_CLINIC = ["checked_in", "in_exam", "in_treatment", "waiting_doctor", "in_consult", "checkout"];
@@ -444,7 +445,7 @@ export function ReceptionWorkspace() {
     const editable = canReceive && !["cancelled"].includes(item.status);
     const editCell = (content, label) => (editable ? (
       <button aria-label={`${item.patientName} の${label}を編集`} className="rc-cell-edit" onClick={() => setDialog({ appointment: item })} type="button">
-        <span>{content || <span className="muted">-</span>}</span><span aria-hidden="true" className="rc-pencil">✎</span>
+        <span>{content || <span className="muted">-</span>}</span><span aria-hidden="true" className="rc-pencil"><EditIcon size={12} /></span>
       </button>
     ) : content);
     switch (column.key) {
@@ -574,8 +575,8 @@ export function ReceptionWorkspace() {
         {!isToday ? <button className="btn btn-ghost btn-sm" onClick={() => setDate(todayIso())} type="button">今日</button> : null}
         <span className="rc-count" aria-live="polite">{!data.loaded ? "全 —件" : filteredOn ? `${rows.length} / ${totalShown}件` : `全 ${rows.length}件`}</span>
         <div className="rc-filter-wrap">
-          <button aria-expanded={filterOpen} aria-haspopup="dialog" className={`btn btn-ghost btn-sm rc-filter-button${filteredOn ? " is-active" : ""}`} onClick={() => setFilterOpen(!filterOpen)} type="button">▼ 絞り込み</button>
-          {filteredOn ? <button aria-label="絞り込みを解除" className="btn btn-ghost btn-sm" onClick={() => setFilters(DEFAULT_FILTERS)} type="button">×</button> : null}
+          <button aria-expanded={filterOpen} aria-haspopup="dialog" className={`btn btn-ghost btn-sm rc-filter-button${filteredOn ? " is-active" : ""}`} onClick={() => setFilterOpen(!filterOpen)} type="button"><FilterIcon />絞り込み</button>
+          {filteredOn ? <button aria-label="絞り込みを解除" className="btn btn-ghost btn-sm" onClick={() => setFilters(DEFAULT_FILTERS)} type="button"><CloseIcon /></button> : null}
           {filterOpen ? (
             <FilterPopover
               appointments={baseRows}
@@ -598,7 +599,7 @@ export function ReceptionWorkspace() {
               {isToday ? <button className="btn btn-primary btn-sm" onClick={() => setDialog({ walkIn: true })} type="button">当日受付</button> : null}
             </>
           ) : null}
-          <button aria-label="受付一覧を更新" className="btn btn-ghost btn-sm" disabled={refreshing} onClick={refresh} title="更新" type="button">↻</button>
+          <button aria-label="受付一覧を更新" className="btn btn-ghost btn-sm" disabled={refreshing} onClick={refresh} title="更新" type="button"><ReloadIcon /></button>
         </div>
         {/* 900px 以下は表をカードにして列の見出しを出さないので、並べ替えはここで選ぶ */}
         <div className="rc-mobile-sort">
@@ -610,14 +611,14 @@ export function ReceptionWorkspace() {
         </div>
       </div>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
-      {loadError ? <p className="alert alert-danger" role="alert">受付一覧を読み込めませんでした。{loadError}（↻ で読み直せます）</p> : null}
+      {loadError ? <p className="alert alert-danger" role="alert">受付一覧を読み込めませんでした。{loadError}（右上の更新ボタンで読み直せます）</p> : null}
       <ToastSlot onClose={() => setNotice("")} toast={toast} />
       {filterChips.length ? (
         <div aria-label="効いている絞り込み" className="rc-filter-chips" role="group">
           <span className="rc-filter-chips-label">絞り込み中</span>
           {filterChips.map((chip) => (
             <button aria-label={`${chip.label} を外す`} className="rc-filter-chip" key={chip.key} onClick={() => setFilters(chip.clear(filters))} type="button">
-              {chip.label}<span aria-hidden="true" className="rc-filter-chip-x">×</span>
+              {chip.label}<CloseIcon className="rc-filter-chip-x" size={12} />
             </button>
           ))}
         </div>
@@ -813,7 +814,7 @@ function MemoCell({ text, label, name, disabled, onOpen, labels = [] }) {
   if (disabled) return <span className="rc-memo" title={summary || undefined}>{chips}{text}</span>;
   return (
     <button aria-label={`${name} の${label}${summary ? `: ${summary}` : "（なし）"}`} className="rc-cell-edit rc-memo" onClick={onOpen} title={summary || undefined} type="button">
-      <span>{chips}{text || (chips ? null : <span className="muted">-</span>)}</span><span aria-hidden="true" className="rc-pencil">✎</span>
+      <span>{chips}{text || (chips ? null : <span className="muted">-</span>)}</span><span aria-hidden="true" className="rc-pencil"><EditIcon size={12} /></span>
     </button>
   );
 }

@@ -10,6 +10,7 @@ import { UnapprovedTag } from "./chart-approval";
 import { PatientRegisterDialog } from "./patient-register-dialog";
 import { BILLING_TABS, billingRows, changedFields, countByState, diffChips, diffItems, groupByCategory, isBlocked, itemDisplayName, itemSummary, receptionStatusOf, selectableRows } from "../lib/billing-diff";
 import { addDays, ageOn, APPOINTMENT_STATUS_LABELS, DIAGNOSIS_STATUS_LABELS, formatDate, SEX_LABELS, todayIso, VISIT_TYPE_LABELS } from "../lib/format";
+import { ChevronIcon, CloseIcon } from "./chart-icons";
 
 const EYE = { od: "右", os: "左", ou: "両" };
 const MAX_CHIPS = 3;
@@ -367,7 +368,7 @@ export function BillingWorkspace() {
             <button aria-expanded={isOpen} aria-label={`${name} の品目を${isOpen ? "閉じる" : "開く"}`} className="flow-row-open" onClick={() => toggleOpen(row.key)} type="button" />
           ) : null}
           {/* 行を押すと品目が開くことを示す印 */}
-          {row.state !== "draft" ? <span aria-hidden="true" className="bill-caret">{isOpen ? "▾" : "▸"}</span> : null}
+          {row.state !== "draft" ? <ChevronIcon className="bill-caret" dir={isOpen ? "down" : "right"} /> : null}
           <span className="bill-check">
             {row.state === "pending" && !isBlocked(row) && (tab === null || tab === "pending") ? (
               <label className="bill-check-hit">
@@ -483,7 +484,7 @@ export function BillingWorkspace() {
             {notice.text}
             {notice.file ? <span className="muted small"> CSV: {notice.file}</span> : null}
             {lastRun ? <button className="btn btn-ghost btn-sm" onClick={() => download(lastRun.csv, lastRun.name)} type="button">もう一度保存</button> : null}
-            <button aria-label="通知を閉じる" className="btn btn-ghost btn-sm" onClick={() => setNotice(null)} type="button">×</button>
+            <button aria-label="通知を閉じる" className="btn btn-ghost btn-sm" onClick={() => setNotice(null)} type="button"><CloseIcon /></button>
           </p>
         ) : null}
 
@@ -540,7 +541,7 @@ export function BillingWorkspace() {
             {day.handoffs.length ? (
               <section className="panel bill-log">
                 <h2>
-                  <button aria-expanded={showLog} className="flow-group-toggle" onClick={() => setShowLog(!showLog)} type="button">{showLog ? "▼" : "▶"} 連携の記録</button>
+                  <button aria-expanded={showLog} className="flow-group-toggle" onClick={() => setShowLog(!showLog)} type="button"><ChevronIcon dir={showLog ? "down" : "right"} />連携の記録</button>
                   <span className="count">{day.handoffs.length}回</span>
                 </h2>
                 {showLog ? (

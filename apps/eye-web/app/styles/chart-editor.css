@@ -72,7 +72,7 @@
   align-items: center;
   animation: chart-toast-in 0.18s ease-out;
   background: var(--text);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
   color: var(--surface);
   display: flex;
@@ -87,7 +87,7 @@
 .chart-toast-close {
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
   flex: 0 0 auto;
@@ -106,7 +106,7 @@
   background: var(--red-soft);
   border: 2px solid var(--red);
   color: var(--red);
-  font-weight: 600;
+  font-weight: var(--fw-medium);
 }
 
 .chart-toast.is-alert .chart-toast-close:hover {
@@ -117,12 +117,12 @@
 .chart-toast-action {
   background: transparent;
   border: 1px solid currentColor;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
   flex: 0 0 auto;
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--fw-medium);
   min-height: 28px;
   padding: 0 10px;
 }
@@ -288,7 +288,7 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-bottom: -1px;
   min-height: 36px;
   padding: 4px 8px;
@@ -398,7 +398,7 @@
   color: var(--text-soft);
   display: flex;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   justify-content: space-between;
   min-height: 28px;
 }
@@ -415,7 +415,7 @@
 
 .history-free {
   background: var(--surface-muted);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: grab;
   padding: 4px 6px;
 }
@@ -442,7 +442,7 @@
 .history-group {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
   display: grid;
@@ -483,7 +483,7 @@
 /* 「この処方を写す」は束に乗せたとき・フォーカスしたときだけ出す */
 .history-group-copy {
   color: var(--teal-dark);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   margin-left: 8px;
   visibility: hidden;
 }
@@ -518,7 +518,7 @@
 
 .history-index {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   list-style: none;
   margin: 0 0 8px;
   max-height: 200px;
@@ -528,7 +528,7 @@
 
 .history-diff {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin-bottom: 8px;
   padding: 6px 8px;
 }
@@ -547,7 +547,7 @@
 }
 
 .drug-matrix tbody th {
-  font-weight: 600;
+  font-weight: var(--fw-regular);
   max-width: 180px;
   overflow: hidden;
   text-align: left;
@@ -559,7 +559,7 @@
   border: 0;
   color: var(--teal-dark);
   cursor: pointer;
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   min-height: 24px;
   min-width: 24px;
 }
@@ -575,7 +575,7 @@
 
 .info-list dt {
   color: var(--muted);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .info-list dd {
@@ -611,7 +611,7 @@
 .exam-history-table td.is-high {
   background: var(--abnormal-soft);
   color: var(--abnormal);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
 }
 
 /* 眼圧の基準値超え: 色だけでなく ↑ の印でも示す（右眼の赤と見分ける） */
@@ -681,7 +681,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   padding: 0 4px;
 }
 
@@ -704,7 +704,7 @@
 .dx-eye-hint {
   color: var(--orange);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   margin: 4px 0 0;
 }
 
@@ -717,7 +717,7 @@
 
 .dx-add-list {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   list-style: none;
   margin: 0;
   max-height: 46vh;
@@ -804,7 +804,7 @@
 .field-legend {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 0;
 }
 
@@ -843,9 +843,9 @@
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-bottom-color: var(--teal);
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 2px 10px;
 }
 
@@ -854,7 +854,7 @@
 }
 
 .chart-head-dx {
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 /* 受付メモと予定の検査（並べて出す。長いときは省略し、title で全文） */
@@ -947,12 +947,12 @@
 .col-tool {
   background: none;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text-soft);
   cursor: pointer;
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 30px;
   min-width: 30px;
   padding: 0 4px;
@@ -1018,7 +1018,7 @@
 .exam-band {
   background: var(--surface-muted);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   margin-bottom: 8px;
   padding: 6px 10px;
@@ -1070,12 +1070,12 @@
 
 .exam-block-label {
   color: var(--text-soft);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
 }
 
 .exam-block-stamp {
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   margin-left: 6px;
 }
 
@@ -1092,7 +1092,7 @@
 }
 
 .exam-eye-mark {
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   margin-right: 2px;
 }
 
@@ -1104,7 +1104,7 @@
 .exam-iop.is-high {
   background: var(--abnormal-soft);
   color: var(--abnormal);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
 }
 
 /* 眼圧の基準値超え: 色だけでなく ↑ の印でも示す（右眼の赤と見分ける） */
@@ -1142,7 +1142,7 @@
 
 .exam-confirmed {
   color: var(--green);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 /* シェーマの縮小図 */
@@ -1171,7 +1171,7 @@
 .sketch-thumb-button {
   background: none;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   display: block;
   padding: 0;
@@ -1182,7 +1182,7 @@
 }
 
 .sketch-thumb-svg {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   display: block;
   height: auto;
   width: 100%;
@@ -1202,13 +1202,13 @@
 .sketch-template-choice {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
   display: grid;
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 4px;
   padding: 6px;
 }
@@ -1218,7 +1218,7 @@
 }
 
 .sketch-template-choice svg {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   width: 100%;
 }
 
@@ -1229,7 +1229,7 @@
 /* 眼別の所見（従来の欄。畳んでおく） */
 .eye-findings {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 4px 8px;
 }
 
@@ -1245,7 +1245,7 @@
 .eye-findings-title {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .eye-findings-tools {
@@ -1259,7 +1259,7 @@
 /* ---- 処置・行為: 区分バッジ付きの束（Rp） ---- */
 .acts-empty {
   background: var(--surface-muted);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: var(--fs-sm);
   margin: 0;
@@ -1269,7 +1269,7 @@
 .rp-group {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 4px 8px 6px;
 }
 
@@ -1328,7 +1328,7 @@
 }
 
 .rp-comment-mark {
-  font-weight: 800;
+  font-weight: var(--fw-medium);
 }
 
 .input.rp-comment-input {
@@ -1352,7 +1352,7 @@
   display: inline-flex;
   flex: 0 0 auto;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   line-height: 18px;
   margin-right: 4px;
   padding: 0 4px;
@@ -1394,7 +1394,7 @@
 
 .rp-name {
   flex: 1 1 8em;
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1444,11 +1444,11 @@
 .rp-x {
   background: none;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   cursor: pointer;
   font: inherit;
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   min-height: 28px;
   min-width: 28px;
 }
@@ -1477,7 +1477,7 @@
 .rp-route-static,
 .rp-eye-static {
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 .rp-eye-static.is-missing {
@@ -1555,7 +1555,7 @@
   cursor: pointer;
   display: inline-flex;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   list-style: none;
   min-height: 30px;
   align-items: center;
@@ -1683,7 +1683,7 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   min-height: 32px;
   padding: 0 2px;
   white-space: nowrap;
@@ -1712,7 +1712,7 @@
 .order-group-title {
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   margin: 0 0 2px;
 }
 
@@ -1755,7 +1755,7 @@
 
 .order-item.is-free {
   color: var(--teal-dark);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 .order-bundle {
@@ -1795,7 +1795,7 @@
   background: var(--surface-muted);
   border-radius: 999px;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   padding: 0 6px;
   position: absolute;
   right: 4px;
@@ -1809,7 +1809,7 @@
 /* 検索で 0 件: まずそう言う。自由記載で入れるボタンは見出しを付けて別の操作にする */
 .order-no-hit {
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   margin: 4px 0 8px;
 }
 
@@ -1836,7 +1836,7 @@
 .set-folder > summary {
   cursor: pointer;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 32px;
   padding: 4px 0;
 }
@@ -1947,7 +1947,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   padding: 0 4px;
 }
 
@@ -2255,7 +2255,7 @@
   border-radius: 999px;
   color: var(--amber);
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
   line-height: 1.6;
   padding: 0 8px;
 }
@@ -2285,7 +2285,7 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 32px;
   padding: 4px 12px;
 }
@@ -2334,7 +2334,7 @@
 .findings-label {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   grid-column: 1;
   grid-row: var(--r);
   padding-top: 9px;
@@ -2394,7 +2394,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   margin-right: 4px;
   padding: 0 4px;
 }
@@ -2445,13 +2445,13 @@
 }
 
 .rx-line-name {
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 .rx-line-name.is-missing,
 .rx-line-missing {
   color: var(--red);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .rx-line-detail {
@@ -2471,7 +2471,7 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 32px;
   padding: 4px 0;
 }
@@ -2505,7 +2505,7 @@
   border: 1px solid;
   border-radius: 999px;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 2px 10px;
 }
 
@@ -2552,7 +2552,7 @@
   border-radius: 4px;
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   line-height: 16px;
   min-width: 18px;
   padding: 0 3px;
@@ -2571,7 +2571,7 @@
 .history-line-label {
   color: var(--text-soft);
   flex: 0 0 auto;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .history-line-text {
@@ -2585,7 +2585,7 @@
 .history-line-kind {
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .history-line-sep {
@@ -2660,7 +2660,7 @@
 .counselling-line .inline-field > span {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .adherence-line {
@@ -2676,7 +2676,7 @@
 .adherence-label {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .adherence-line .input.adherence-note {
@@ -2911,7 +2911,7 @@
   }
 
   .warnings-table td.warn-target {
-    font-weight: 700;
+    font-weight: var(--fw-regular);
     padding-right: 0;
   }
 

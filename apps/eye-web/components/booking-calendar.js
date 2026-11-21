@@ -9,6 +9,7 @@ import { useDoctors } from "./use-doctors";
 import { appointmentsInSlot, breaksOf, countBySlot, hoursForGrid, isClosedDay, isOpenAt, minutesOf, slotStartsInHour } from "../lib/booking-hours";
 import { holidayName } from "../lib/jp-holidays";
 import { addDays, todayIso } from "../lib/format";
+import { ChevronIcon } from "./chart-icons";
 
 export function weekStartOf(iso) {
   return addDays(iso, -new Date(`${iso}T00:00:00Z`).getUTCDay());
@@ -82,7 +83,7 @@ export function BookingCalendar({ date = todayIso(), onPickSlot, onPickDay = nul
     <div className="bk-cal">
       <aside className={`bk-cal-side${monthOpen ? " is-open" : ""}`}>
         <button aria-expanded={monthOpen} className="btn btn-ghost btn-sm bk-month-toggle" onClick={() => setMonthOpen(!monthOpen)} type="button">
-          月のカレンダー {monthOpen ? "▴" : "▾"}
+          月のカレンダー<ChevronIcon dir={monthOpen ? "up" : "down"} />
         </button>
         <div className="bk-cal-month">
           <MiniCalendar counts={monthDays} highlightWeekOf={focus} label="予約の件数（月）" month={month} onMonthChange={setMonth} onSelect={pickDay} selected={focus} />
