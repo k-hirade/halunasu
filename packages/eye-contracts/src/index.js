@@ -55,8 +55,12 @@ export const ENCOUNTER_SECTIONS = Object.freeze([
   // 説明・同意の記録、点眼アドヒアランス。入力があるカルテだけが持つ（古いカルテには無い）。
   "counselling", "adherence",
   // 主訴・所見の自由記載（デジカルの「主訴・所見」、トプコンの文字所見にあたる 1 欄）。入力があるカルテだけが持つ。
-  "findingsText"
+  "findingsText",
+  // 再診で前回から写した欄の印（{ findings: true, plan: true … }）。写したカルテだけが持つ。
+  "carriedOverSections"
 ]);
+// 「前回から」の印を付けられる欄（eye-core の copyContentForRevisit と同じ）
+const CARRIED_OVER_KEYS = Object.freeze(["findingsText", "findings", "sketches", "assessment", "plan", "nextVisit"]);
 // 瞳孔・対光反射・RAPD・眼位・眼球運動（検査帯の追加項目）。値は exam.{od,os} と exam.binocular に入れる。
 export const PUPIL_REACTIONS = Object.freeze(["brisk", "sluggish", "absent"]);
 export const PUPIL_REACTION_LABELS = Object.freeze({ brisk: "迅速", sluggish: "緩慢", absent: "消失" });
@@ -305,7 +309,8 @@ export function validateFinalizeEncounterInput(input = {}) {
   if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
     throw validationError("expectedRevision must be a positive integer", "expectedRevision");
   }
-  return { expectedRevision };
+  // 修正の確定で一言の理由を入れ直したとき（任意。空なら修正を始めたときの理由のまま）
+  return { expectedRevision, amendmentReason: optionalString(input.amendmentReason, "amendmentReason", MAX_TEXT) };
 }
 
 // 修正理由は任意（デジカルと同じく、確定後もそのまま直せる）。空なら「修正」として版に残す。
@@ -443,8 +448,16 @@ export function validateEncounterContent(input = {}) {
     // 追加の項目は、送られてきたときだけ持たせる（古いカルテの形・内容ハッシュを変えないため）。
     ...(hasKey(input, "counselling") ? { counselling: validateCounselling(input.counselling) } : {}),
     ...(hasKey(input, "adherence") ? { adherence: validateAdherence(input.adherence) } : {}),
-    ...(hasKey(input, "findingsText") ? { findingsText: optionalText(input.findingsText, "content.findingsText", MAX_LONG_TEXT) } : {})
+    ...(hasKey(input, "findingsText") ? { findingsText: optionalText(input.findingsText, "content.findingsText", MAX_LONG_TEXT) } : {}),
+    ...(hasKey(input, "carriedOverSections") ? { carriedOverSections: validateCarriedOverSections(input.carriedOverSections) } : {})
   };
+}
+
+// 前回から写した欄の印。true の欄だけを残す（全部外れたら {}）。
+function validateCarriedOverSections(value) {
+  const input = value === null ? {} : value;
+  if (!isPlainObject(input)) throw validationError("carriedOverSections must be an object", "content.carriedOverSections");
+  return Object.fromEntries(CARRIED_OVER_KEYS.filter((key) => input[key] === true).map((key) => [key, true]));
 }
 
 function hasKey(input, key) {
@@ -1516,7 +1529,8 @@ export function validateCloseEncounterInput(input = {}) {
   return {
     expectedRevision,
     nextStatus,
-    appointmentId: optionalString(input.appointmentId, "appointmentId", MAX_SHORT_TEXT)
+    appointmentId: optionalString(input.appointmentId, "appointmentId", MAX_SHORT_TEXT),
+    amendmentReason: optionalString(input.amendmentReason, "amendmentReason", MAX_TEXT)
   };
 }
 

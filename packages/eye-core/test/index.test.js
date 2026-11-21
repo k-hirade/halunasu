@@ -16,7 +16,12 @@ import {
   diffEncounterContent,
   parseVisualAcuity,
   prescriptionLabel,
-  suggestNextVisit
+  suggestNextVisit,
+  allergyMatchesForDrug,
+  allergyNoticeForDrugs,
+  clearCarriedOver,
+  isCarriedOver,
+  prescriptionEntryProblems
 } from "../src/index.js";
 
 test("parses decimal visual acuity notations", () => {
@@ -138,7 +143,7 @@ test("evaluates blockers and warnings before finalization", () => {
   const result = evaluateFinalizeReadiness({
     chiefComplaint: "かすむ",
     plan: "経過観察",
-    prescriptions: [{ kind: "eye_drop", name: "" }, { kind: "eye_drop", name: "ラタノプロスト", eye: "" }],
+    prescriptions: [{ kind: "eye_drop", name: "" }, { kind: "eye_drop", name: "ラタノプロスト", eye: "", timesPerDay: 1, quantity: 1 }],
     nextVisit: {}
   });
   // 記録として成り立たない行（薬剤名なし）だけが止める。眼の未指定は確認を促す（level high）だけ。
@@ -167,13 +172,14 @@ test("finalize readiness warns instead of blocking, except for rows that are not
 
 test("finalize readiness asks to confirm allergies before drugs and notes exam values without an order", () => {
   const base = { chiefComplaint: "かすむ", plan: "継続", nextVisit: { intervalWeeks: 4 } };
-  const drugs = { ...base, prescriptions: [{ kind: "injection", name: "アフリベルセプト", eye: "od" }] };
+  const drugs = { ...base, prescriptions: [{ kind: "injection", name: "アフリベルセプト", eye: "od", days: 1 }] };
   const codes = (content, options) => evaluateFinalizeReadiness(content, options).warnings.map((item) => [item.code, item.level]);
   // 患者の情報を渡さないときは見ない（従来どおり）
   assert.deepEqual(codes(drugs), []);
   assert.deepEqual(codes(drugs, { allergyProfile: { allergies: [], noKnownAllergies: false } }), [["allergy_unconfirmed", "high"]]);
   assert.deepEqual(codes(drugs, { allergyProfile: { allergies: [], noKnownAllergies: true } }), []);
-  assert.deepEqual(codes(drugs, { allergyProfile: { allergies: [{ substance: "ペニシリン" }], noKnownAllergies: false } }), []);
+  // 登録済みのアレルギーがあれば、薬と重ならなくても再掲する（判定はしない）
+  assert.deepEqual(codes(drugs, { allergyProfile: { allergies: [{ substance: "ペニシリン" }], noKnownAllergies: false } }), [["allergy_registered", "high"]]);
   // 処方が無ければアレルギーは問わない
   assert.deepEqual(codes(base, { allergyProfile: { allergies: [], noKnownAllergies: false } }), []);
 
@@ -202,7 +208,7 @@ test("checks glasses and contact lens prescriptions only when they are issued", 
 });
 
 test("prescriptions carried over to a revisit are flagged for review before finalizing", () => {
-  const copied = copyContentForRevisit({ prescriptions: [{ kind: "eye_drop", name: "ラタノプロスト点眼液", eye: "ou", timesPerDay: 1 }] });
+  const copied = copyContentForRevisit({ prescriptions: [{ kind: "eye_drop", name: "ラタノプロスト点眼液", eye: "ou", timesPerDay: 1, quantity: 1, unit: "本" }] });
   assert.equal(copied.prescriptions[0].carriedOver, true);
   const pending = evaluateFinalizeReadiness({ ...copied, chiefComplaint: "定期", plan: "継続", nextVisit: { intervalWeeks: 8 } });
   assert.deepEqual(pending.blockers, []);
@@ -356,4 +362,70 @@ test("groups Rps, labels comment rows and suspected or modified diagnoses, and c
   assert.equal("findingsText" in copyContentForRevisit({}), false);
   const changes = diffEncounterContent({ findingsText: "前回", diagnoses: [{ name: "緑内障", status: "suspected" }] }, { findingsText: "今回", diagnoses: [{ name: "緑内障", suspected: true }] });
   assert.deepEqual(changes.map((item) => item.path), ["findingsText"], "the old suspected status and the new flag are the same diagnosis");
+});
+
+test("prescription entry problems: chip and warnings list share one rule (usage, quantity, injection count)", () => {
+  const prescriptions = [
+    { kind: "eye_drop", name: "ラタノプロスト点眼液", eye: "ou", quantity: 1 },
+    { kind: "eye_drop", name: "チモロール点眼液", eye: "ou", timesPerDay: 2 },
+    { kind: "injection", name: "アフリベルセプト", eye: "od" },
+    { kind: "injection", name: "ラニビズマブ", eye: "os", days: 1 },
+    { kind: "eye_drop", name: "ヒアルロン酸点眼液", eye: "ou", issued: false },
+    { kind: "comment", rpId: "r1", text: "一包化" },
+    { kind: "eye_drop", name: "" }
+  ];
+  const problems = prescriptionEntryProblems(prescriptions);
+  assert.deepEqual(problems.map((item) => [item.code, item.index]), [
+    ["prescription_usage_missing", 0], ["prescription_quantity_missing", 1], ["injection_count_missing", 2]
+  ]);
+  const readiness = evaluateFinalizeReadiness({ chiefComplaint: "定期", plan: "継続", nextVisit: { intervalWeeks: 4 }, prescriptions });
+  const listed = readiness.warnings.filter((item) => problems.some((problem) => problem.code === item.code));
+  assert.equal(listed.length, problems.length, "the warnings list shows the same count as the chip");
+  assert.ok(listed.every((item) => item.level === "high"));
+  assert.equal(listed[2].field, "content.prescriptions.2.days");
+});
+
+test("registered allergies are re-listed for any drug and a name overlap is flagged as a possible match", () => {
+  const profile = { allergies: [{ substance: "ペニシリン系", reaction: "発疹" }], adverseDrugs: [{ name: "チモロール点眼液0.5%" }] };
+  assert.deepEqual(allergyMatchesForDrug("サワシリン錠250", profile), [], "no judgement beyond the names");
+  assert.deepEqual(allergyMatchesForDrug("ペニシリンＧカリウム", profile).map((item) => item.label), ["ペニシリン系（発疹）"]);
+  assert.deepEqual(allergyMatchesForDrug("チモロールマレイン酸塩点眼液", profile).map((item) => item.label), ["チモロール点眼液0.5%（副作用）"]);
+  assert.equal(allergyNoticeForDrugs(["サワシリン錠250"], profile), "登録済みのアレルギー・副作用: ペニシリン系（発疹）、チモロール点眼液0.5%（副作用）");
+  assert.match(allergyNoticeForDrugs(["ペニシリンＧカリウム"], profile), /該当の可能性: 「ペニシリンＧカリウム」→ ペニシリン系/);
+  assert.equal(allergyNoticeForDrugs(["サワシリン錠250"], { allergies: [], noKnownAllergies: true }), "");
+
+  const base = { chiefComplaint: "かすむ", plan: "継続", nextVisit: { intervalWeeks: 1 } };
+  const rx = (name) => ({ ...base, prescriptions: [{ kind: "oral", name, timesPerDay: 3, usage: "毎食後", quantity: 9 }] });
+  const sawacillin = evaluateFinalizeReadiness(rx("サワシリン錠250"), { allergyProfile: profile }).warnings;
+  assert.deepEqual(sawacillin.map((item) => [item.code, item.level]), [["allergy_registered", "high"]]);
+  assert.match(sawacillin[0].message, /ペニシリン系（発疹）/);
+  const penicillin = evaluateFinalizeReadiness(rx("ペニシリンＧカリウム"), { allergyProfile: profile }).warnings;
+  assert.deepEqual(penicillin.map((item) => [item.code, item.field]), [["allergy_possible_match", "content.prescriptions.0"]]);
+  assert.match(penicillin[0].message, /該当の可能性/);
+});
+
+test("revisits do not warn about an empty chief complaint", () => {
+  const content = { plan: "継続" };
+  assert.ok(evaluateFinalizeReadiness(content).warnings.some((item) => item.code === "chief_complaint_empty"));
+  assert.ok(evaluateFinalizeReadiness(content, { visitType: "initial" }).warnings.some((item) => item.code === "chief_complaint_empty"));
+  assert.ok(!evaluateFinalizeReadiness(content, { visitType: "revisit" }).warnings.some((item) => item.code === "chief_complaint_empty"));
+});
+
+test("revisit copy marks the copied sections until they are edited", () => {
+  const copied = copyContentForRevisit({
+    findingsText: "前房清明",
+    findings: { od: { fundus: "C/D 0.7", cdRatio: 0.7 } },
+    sketches: [],
+    assessment: "",
+    plan: "点眼継続",
+    nextVisit: { intervalWeeks: 12 }
+  });
+  assert.deepEqual(copied.carriedOverSections, { findingsText: true, findings: true, plan: true, nextVisit: true });
+  assert.equal(isCarriedOver(copied, "plan"), true);
+  assert.equal(isCarriedOver(copied, "assessment"), false);
+  const edited = clearCarriedOver(copied, ["plan"]);
+  assert.deepEqual(edited.carriedOverSections, { findingsText: true, findings: true, nextVisit: true });
+  assert.deepEqual(clearCarriedOver(edited).carriedOverSections, {}, "kept as an empty object so the save sends it");
+  assert.equal(clearCarriedOver(copyContentForRevisit({}), ["plan"]).carriedOverSections, undefined);
+  assert.equal("carriedOverSections" in copyContentForRevisit({ findings: { od: { cdRatio: 0.6 } } }), false, "C/D alone is not copied");
 });

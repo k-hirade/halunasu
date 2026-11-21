@@ -592,7 +592,7 @@ async function routeEyeApiRequest(input = {}) {
           .filter((item) => item.status === "finalized" && item.encounterId !== encounter.encounterId && item.encounterDate <= encounter.encounterDate)
           .reverse()
           .slice(0, 20),
-        readiness: evaluateFinalizeReadiness(encounter.content, { examConfirmations: encounter.examConfirmations, allergyProfile: profile }),
+        readiness: evaluateFinalizeReadiness(encounter.content, { examConfirmations: encounter.examConfirmations, allergyProfile: profile, visitType: encounter.visitType }),
         previous,
         changes: previous ? diffEncounterContent(previous.content, encounter.content) : [],
         bottleSuggestions: eyeDropBottleSuggestions(encounter, drugPresets),
@@ -684,9 +684,9 @@ async function routeEyeApiRequest(input = {}) {
     if (method === "POST" && action === "finalize" && parts.length === 5) {
       requireAccess(context, EYE_FINALIZE_ROLES, "Only a doctor can finalize an eye chart");
       requirePlatformCsrf(input.headers || {}, context.session);
-      const { expectedRevision } = validateFinalizeEncounterInput(input.body || {});
+      const { expectedRevision, amendmentReason } = validateFinalizeEncounterInput(input.body || {});
       const current = await requireEncounter(eyeStore, orgId, encounterId);
-      const { encounter, version, warnings } = await finalizeAndSave({ eyeStore, orgId, current, expectedRevision, actor, now, audit, context });
+      const { encounter, version, warnings } = await finalizeAndSave({ eyeStore, orgId, current, expectedRevision, actor, now, audit, context, amendmentReason });
       return ok({ encounter, version: versionSummary(version), warnings, approval: approvalBrief(encounter) });
     }
 
@@ -705,13 +705,13 @@ async function routeEyeApiRequest(input = {}) {
       let version = null;
       let profile = null;
       if (current.status === "draft") {
-        ({ encounter, version, profile } = await finalizeAndSave({ eyeStore, orgId, current, expectedRevision: validated.expectedRevision, actor, now, audit, context }));
+        ({ encounter, version, profile } = await finalizeAndSave({ eyeStore, orgId, current, expectedRevision: validated.expectedRevision, actor, now, audit, context, amendmentReason: validated.amendmentReason }));
       } else if (current.revision !== validated.expectedRevision) {
         throw conflictError("encounter was updated by someone else; reload and try again");
       } else {
         profile = await loadProfile(eyeStore, orgId, current.patientId, await eyeStore.listPatientEncounters(orgId, current.patientId));
       }
-      const readiness = evaluateFinalizeReadiness(encounter.content, { examConfirmations: encounter.examConfirmations, allergyProfile: profile });
+      const readiness = evaluateFinalizeReadiness(encounter.content, { examConfirmations: encounter.examConfirmations, allergyProfile: profile, visitType: encounter.visitType });
       let appointment = target.appointment;
       let appointmentError = target.error;
       let appointmentMoved = false;
@@ -1856,7 +1856,7 @@ async function loadProfile(eyeStore, orgId, patientId, encounters) {
 }
 
 // カルテを確定して保存する（確定の API と診察終了で共通）。止める条件は finalizeEncounter が決める。
-async function finalizeAndSave({ eyeStore, orgId, current, expectedRevision, actor, now, audit, context = null }) {
+async function finalizeAndSave({ eyeStore, orgId, current, expectedRevision, actor, now, audit, context = null, amendmentReason = "" }) {
   const history = await eyeStore.listPatientEncounters(orgId, current.patientId);
   const profile = await loadProfile(eyeStore, orgId, current.patientId, history);
   const diagnoses = profile.derived && current.content.diagnoses?.length
@@ -1864,7 +1864,7 @@ async function finalizeAndSave({ eyeStore, orgId, current, expectedRevision, act
     : diagnosesForEncounter(profile, current.encounterDate);
   const finalized = finalizeEncounter(
     { ...current, content: { ...current.content, diagnoses } },
-    { actor, now, profile }
+    { actor, now, profile, amendmentReason }
   );
   const { version, warnings } = finalized;
   // 承認（指導医）: 設定が有効で、確定した人が承認が必要なら、この版を承認待ちにする（approval.js）
@@ -2015,6 +2015,8 @@ function versionSummary(version) {
     version: version.version,
     contentHash: version.contentHash,
     amendmentReason: version.amendmentReason,
+    // 確定したときに出ていた確認事項のコード（修正の確定で、前の版で確認済みの警告を畳むのに使う）
+    warningCodes: version.warningCodes || [],
     finalizedBy: version.finalizedBy,
     finalizedAt: version.finalizedAt
   };
