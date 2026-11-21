@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useEyeApi } from "./eye-api";
-import { formatDate } from "../lib/format";
+import { formatDate, formatDateCompact } from "../lib/format";
 
 export const DOCUMENT_TYPE_LABELS = { referral: "紹介状", reply: "返書", certificate: "診断書", other: "その他の文書" };
 
@@ -102,7 +102,7 @@ export function DocumentsPanel({ patientId, encounterId = "", canWrite, variant 
             {documents.map((item) => (
               <li key={item.documentId}>
                 <Link className="side-row" href={`/documents/${item.documentId}`}>
-                  <span className="side-row-date">{formatDate(item.issueDate).slice(2)}</span>
+                  <span className="side-row-date">{formatDateCompact(item.issueDate)}</span>
                   <span className="side-row-title" title={item.recipient?.institution || ""}>
                     {item.title}{item.recipient?.institution ? <span className="side-row-sub"> {item.recipient.institution}</span> : null}
                   </span>

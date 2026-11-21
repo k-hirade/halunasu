@@ -40,6 +40,7 @@ import { chartGuide, GUIDE_STATE_LABELS } from "../lib/chart-guide";
 import { approvalBriefOf, approvalGuideItem } from "../lib/approval";
 import { displayDrugName } from "../lib/drug-name";
 import { ApprovalBar, ApprovalTag } from "./chart-approval";
+import { DateInput } from "./date-input";
 
 const SIDES = ["od", "os"];
 // 次へ（→）で選ぶ受付の状態。再計待は表示用の派生、取消はカルテのある受付にはできないので出さない。
@@ -1143,7 +1144,7 @@ function VisitMetaDialog({ meta, updateMeta, onClose }) {
       <h2 id="visit-heading">カルテ更新</h2>
       <label className="field">
         <span>診療日</span>
-        <input className="input input-date" onChange={(event) => updateMeta({ encounterDate: event.target.value })} type="date" value={meta.encounterDate} />
+        <DateInput className="input input-date" onChange={(event) => updateMeta({ encounterDate: event.target.value })} value={meta.encounterDate} />
       </label>
       <label className="field">
         <span>区分</span>

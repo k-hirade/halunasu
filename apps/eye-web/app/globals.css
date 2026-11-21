@@ -422,6 +422,55 @@ fieldset:disabled .input {
   width: auto;
 }
 
+/* 日付の欄（components/date-input.js）: 文字の欄 + カレンダーのボタン。表示は 2026/11/21 */
+.date-input {
+  align-items: center;
+  display: inline-flex;
+  max-width: 100%;
+  position: relative;
+}
+
+.date-input .date-input-text {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  padding-right: 32px;
+  width: 100%;
+}
+
+.date-input .input-date.date-input-text,
+.date-input .date-input-text.input-date {
+  width: 12ch;
+}
+
+.date-input-button {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-soft);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  margin-left: -30px;
+  width: 28px;
+  z-index: 1;
+}
+
+.date-input-button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.date-input-picker {
+  bottom: 0;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  width: 1px;
+}
+
 .input::placeholder {
   color: var(--placeholder);
   font-weight: 400;

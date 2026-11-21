@@ -5,6 +5,7 @@ import { useEyeApi } from "./eye-api";
 import { SectionHead } from "./settings-master";
 import { formatDate, formatDateTime, todayIso } from "../lib/format";
 import { csvText, dailyReportRows, monthlyReportRows, monthRange, rangeDays, visitReportRows } from "../lib/admin";
+import { DateInput } from "./date-input";
 
 const MAX_DAYS = 366;
 
@@ -71,9 +72,9 @@ export function ReportSection() {
       <form className="panel report-form" onSubmit={(event) => { event.preventDefault(); if (!rangeError) run(); }}>
         <span className="report-label">集計の期間</span>
         <span className="report-range">
-          <input aria-label="集計の開始日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, from: event.target.value })} type="date" value={range.from} />
+          <DateInput aria-label="集計の開始日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, from: event.target.value })} value={range.from} />
           <span aria-hidden="true">〜</span>
-          <input aria-label="集計の終了日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, to: event.target.value })} type="date" value={range.to} />
+          <DateInput aria-label="集計の終了日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, to: event.target.value })} value={range.to} />
         </span>
         <label className="field-check"><input checked={includeMemo} onChange={(event) => setIncludeMemo(event.target.checked)} type="checkbox" />受付メモを含める</label>
         <button aria-busy={busy} className="btn btn-primary" disabled={busy || Boolean(rangeError)} type="submit">{busy ? "集計中…" : "集計する"}</button>

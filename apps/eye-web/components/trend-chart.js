@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { formatDate, todayIso } from "../lib/format";
+import { formatDate, formatDateCompact, todayIso } from "../lib/format";
 import { edgeMarkPath, iopAxis, thinLabels, vaAxis, vaPoint } from "../lib/trend-scale.mjs";
 
 // 視力（対数軸）と眼圧を同じ時間軸の上下 2 段に描き、間の「点眼」行に開始▲・中止▼・注射◆の印を置く。
@@ -129,7 +129,7 @@ function TrendSvg({ points, marks, show, width, onActivate, active, band: BAND_H
   const iop = iopBand && iopValues.length ? iopAxis(iopValues, iopBand) : null;
 
   const labels = thinLabels(points.map((point) => ({ key: point.encounterId, iso: point.encounterDate, x: xOf(point.encounterDate) })));
-  const shortDate = (iso) => formatDate(iso).slice(2);
+  const shortDate = (iso) => formatDateCompact(iso);
 
   const activate = (event, x, yPos, lines) => {
     event.stopPropagation();

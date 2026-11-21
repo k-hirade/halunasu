@@ -5,7 +5,8 @@ import { resolveReferenceRanges } from "@halunasu/eye-core";
 import { ResultMatrix } from "./chart-left-matrix";
 import { DeleteButton, LeftDialog, saveErrorMessage, SectionHead, useSaveProfileSection } from "./chart-left-shared";
 import { useChangedSince } from "./modal";
-import { formatDate, formatDateTime, formatShortDate } from "../lib/format";
+import { formatDate, formatDateCompact, formatDateTime, formatShortDate } from "../lib/format";
+import { DateInput } from "./date-input";
 
 // 左「問診」「バイタル」「サマリー」（デジカルの同名タブ）。どれも患者ごとの記録で、区画ごとに保存する。
 
@@ -49,7 +50,7 @@ export function VitalsTab({ patientId, profile, context, onSaved, encounterDate,
     const columnList = vitals.map((entry) => ({
       key: entry.vitalId,
       date: entry.date,
-      label: formatDate(entry.date).slice(2),
+      label: formatDateCompact(entry.date),
       axisLabel: `${Number(entry.date.slice(5, 7))}/${Number(entry.date.slice(8, 10))}`,
       today: entry.date === encounterDate,
       title: "この日のバイタルを編集",
@@ -154,7 +155,7 @@ function VitalDialog({ entry, encounterDate, onSave, onDelete, onClose, onInsert
       title={entry ? "バイタルの編集" : "バイタルの追加"}
     >
       <div className="cl-form cl-vital-form">
-        <label className="cl-row"><span>測定日</span><input aria-label="測定日" className="input input-date" onChange={(event) => set({ date: event.target.value })} required type="date" value={draft.date} /></label>
+        <label className="cl-row"><span>測定日</span><DateInput aria-label="測定日" className="input input-date" onChange={(event) => set({ date: event.target.value })} required value={draft.date} /></label>
         {VITAL_ITEMS.map((item) => (
           <label className="cl-row" key={item.key}>
             <span>{item.label}</span>
@@ -247,7 +248,7 @@ function TextEntryDialog({ title, dateValue, textValue, onSave, onDelete, onClos
       wide
     >
       <div className="cl-form">
-        <label className="cl-row"><span>日付</span><input aria-label="問診の日付" className="input input-date" onChange={(event) => setDate(event.target.value)} required type="date" value={date} /></label>
+        <label className="cl-row"><span>日付</span><DateInput aria-label="問診の日付" className="input input-date" onChange={(event) => setDate(event.target.value)} required value={date} /></label>
         <label className="cl-row is-top"><span>内容</span><textarea aria-label="問診の内容" className="input" maxLength={4000} onChange={(event) => setText(event.target.value)} placeholder="来院の理由・いつから・どちらの眼・症状など" rows={6} value={text} /></label>
       </div>
     </LeftDialog>

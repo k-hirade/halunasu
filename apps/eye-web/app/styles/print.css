@@ -762,6 +762,11 @@
   padding: 0 6px;
 }
 
+.ls-blank-note {
+  color: var(--paper-muted);
+  font-size: 9pt;
+}
+
 .ls-grid tr.is-empty th {
   color: var(--red);
 }

@@ -7,6 +7,7 @@ import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { PatientPhoto } from "./patient-photo";
 import { EYE_LABELS, formatDate, patientLine, todayIso } from "../lib/format";
+import { DateInput } from "./date-input";
 
 const ALLERGY_CATEGORY_LABELS = { drug: "薬剤", food: "食物", contrast: "造影剤", latex: "ラテックス", other: "その他" };
 const SEVERITY_LABELS = { unknown: "程度不明", mild: "軽度", moderate: "中等度", severe: "重篤" };
@@ -169,10 +170,10 @@ export function ProfileDialog({ patientId, profile, canEditDiagnoses, onCancel, 
               <button aria-label="この傷病名を削除" className="btn btn-chip danger-text" onClick={() => setDraft({ ...draft, diagnoses: draft.diagnoses.filter((_, i) => i !== index) })} type="button">削除</button>
             </div>
             <div className="row-line">
-              <label className="inline-field"><span>開始日</span><input className="input" onChange={(event) => setDiagnosis(index, { startDate: event.target.value })} type="date" value={item.startDate || ""} /></label>
+              <label className="inline-field"><span>開始日</span><DateInput className="input" onChange={(event) => setDiagnosis(index, { startDate: event.target.value })} value={item.startDate || ""} /></label>
               {item.status === "resolved" ? (
                 <>
-                  <label className="inline-field"><span>終了日</span><input className="input" onChange={(event) => setDiagnosis(index, { endDate: event.target.value })} type="date" value={item.endDate || ""} /></label>
+                  <label className="inline-field"><span>終了日</span><DateInput className="input" onChange={(event) => setDiagnosis(index, { endDate: event.target.value })} value={item.endDate || ""} /></label>
                   <label className="inline-field">
                     <span>転帰</span>
                     <select className="input" onChange={(event) => setDiagnosis(index, { outcome: event.target.value })} value={item.outcome || "cured"}>

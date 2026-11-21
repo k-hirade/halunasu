@@ -139,7 +139,65 @@ test("a referral draft includes the free-text chief complaint and findings", asy
   const patient = await createPatient(stores, doctor);
   const encounter = (await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-11-09", content: { findingsText: "右眼 視野の進行あり" } }, doctor)).body.encounter;
   const document = (await request(stores, "POST", "/v1/eye/documents", { patientId: patient.patientId, encounterId: encounter.encounterId, type: "referral" }, doctor)).body.document;
-  assert.match(document.body, /【検査所見】（2026-11-09）[\s\S]*右眼 視野の進行あり/u);
+  assert.match(document.body, /【症状経過及び検査結果】\n検査（令和8年11月9日）[\s\S]*右眼 視野の進行あり/u);
+});
+
+test("a referral draft follows form 11: item order, Japanese-era dates, patient address and the visit's doctor as sender", async () => {
+  const stores = createStores();
+  const director = await signedHeaders(stores.platformStore, "director");
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const clerk = await signedHeaders(stores.platformStore, "clerk");
+  const orgId = (await request(stores, "GET", "/v1/eye/context", undefined, director)).body.context.orgId;
+  const doctorMember = stores.platformStore.listMembers(orgId).find((member) => member.loginId === "eye-doctor");
+  await request(stores, "PUT", `/v1/eye/staff-profiles/${doctorMember.memberId}`, { printName: "山田 太郎" }, director);
+  const patient = (await request(stores, "POST", "/v1/eye/patients", {
+    displayName: "眼科 花子", displayNameKana: "ガンカ ハナコ", birthDate: "1950-01-02", sex: "female",
+    contact: { postalCode: "1000001", prefecture: "東京都", address1: "千代田区", address2: "1-1", phone1: "03-1111-2222" }
+  }, clerk)).body.patient;
+  const booked = (await request(stores, "POST", "/v1/eye/appointments", { date: "2026-11-09", time: "09:30", patientId: patient.patientId, purpose: "revisit", doctorMemberId: doctorMember.memberId, department: "眼科" }, clerk)).body.appointment;
+  assert.ok(booked, "appointment with the doctor");
+  // カルテは視能訓練士が書き始めた下書き（担当医は受付の医師）
+  const encounter = (await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-11-09", content: { chiefComplaint: "右眼のかすみ" } }, doctor)).body.encounter;
+
+  // 医療事務が作っても、差出人はカルテの担当医
+  const created = await request(stores, "POST", "/v1/eye/documents", { patientId: patient.patientId, encounterId: encounter.encounterId, type: "referral" }, clerk);
+  assert.equal(created.statusCode, 201);
+  const document = created.body.document;
+  assert.equal(document.sender.doctorName, "山田 太郎");
+  assert.equal(document.sender.memberId, doctorMember.memberId);
+  assert.equal(document.sender.department, "眼科");
+  assert.equal(document.schemaVersion, 2);
+  assert.equal(document.patientSnapshot.address, "〒100-0001 東京都 千代田区 1-1");
+  assert.equal(document.patientSnapshot.phone, "03-1111-2222");
+  const headings = [...document.body.matchAll(/^【([^】]+)】/gmu)].map((match) => match[1]);
+  assert.deepEqual(headings, ["傷病名", "紹介目的", "既往歴及び家族歴", "症状経過及び検査結果", "治療経過", "現在の処方", "備考"]);
+  assert.match(document.body, /【症状経過及び検査結果】\n右眼のかすみ\n検査（令和8年11月9日）/u);
+  assert.match(document.body, /【備考】\nアレルギー・副作用歴: 未確認/u);
+  assert.doesNotMatch(document.body, /\d{4}-\d{2}-\d{2}/u, "no ISO dates on the letter");
+
+  // 担当医が決まらない下書き（医療事務がカルテなしで作成）は空欄で、確定した医師が入る
+  const blank = (await request(stores, "POST", "/v1/eye/documents", { patientId: patient.patientId, type: "other" }, clerk)).body.document;
+  assert.equal(blank.sender.doctorName, "");
+  const edited = await request(stores, "PATCH", `/v1/eye/documents/${blank.documentId}`, { expectedRevision: blank.revision, title: "文書", recipient: { institution: "", department: "", doctor: "" }, body: "本文", issueDate: blank.issueDate }, clerk);
+  const finalized = await request(stores, "POST", `/v1/eye/documents/${blank.documentId}/finalize`, { expectedRevision: edited.body.document.revision }, doctor);
+  assert.equal(finalized.statusCode, 200);
+  assert.equal(finalized.body.document.sender.doctorName, "山田 太郎");
+});
+
+test("a clinic document template of the same type is the initial body of a new document", async () => {
+  const stores = createStores();
+  const director = await signedHeaders(stores.platformStore, "director");
+  const patient = await createPatient(stores, director);
+  const template = { templateId: "tpl_ref", name: "院の紹介状", type: "referral", title: "診療情報提供書（院の型）", body: "{{患者氏名}} 様 {{生年月日}}生\n【傷病名】\n{{傷病名}}\n【紹介目的】\n" };
+  await request(stores, "PUT", "/v1/eye/clinic-config/docTemplates", { value: { templates: [{ templateId: "tpl_off", name: "停止中", type: "referral", body: "使わない", active: false }, template] } }, director);
+  const referral = (await request(stores, "POST", "/v1/eye/documents", { patientId: patient.patientId, type: "referral" }, director)).body.document;
+  assert.equal(referral.title, "診療情報提供書（院の型）");
+  assert.equal(referral.templateId, "tpl_ref");
+  assert.match(referral.body, /^眼科 太郎 様 昭和25年4月1日生\n【傷病名】/u);
+  // 雛形のない種類は従来の差し込み
+  const certificate = (await request(stores, "POST", "/v1/eye/documents", { patientId: patient.patientId, type: "certificate" }, director)).body.document;
+  assert.equal(certificate.title, "診断書");
+  assert.match(certificate.body, /^【傷病名】/u);
 });
 
 const ROLE_PROFILES = {

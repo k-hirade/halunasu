@@ -15,6 +15,7 @@ import { usePrintSettings } from "./print-settings";
 import { ageOn, formatDate, formatDateTime, SEX_LABELS } from "../lib/format";
 import { letterChecks, parseLetter, readPurpose, writePurpose } from "../lib/letter";
 import { DEFAULT_HONORIFIC, HONORIFIC_OPTIONS } from "../lib/paper";
+import { DateInput } from "./date-input";
 
 export { DocumentPrint } from "./document-print";
 
@@ -506,7 +507,7 @@ export function DocumentEditor({ documentId }) {
               <summary>文書の設定（表題・発行日）</summary>
               <div className="doc-settings-grid">
                 <label className="field"><span>表題</span><input className="input" onChange={(event) => change({ title: event.target.value })} value={form.title} /></label>
-                <label className="field"><span>発行日</span><input className="input" onChange={(event) => change({ issueDate: event.target.value })} type="date" value={form.issueDate} /></label>
+                <label className="field"><span>発行日</span><DateInput className="input" onChange={(event) => change({ issueDate: event.target.value })} value={form.issueDate} /></label>
               </div>
             </details>
           </div>

@@ -91,6 +91,7 @@ import { billingCsv, buildBillingEncounter, handoffListItem, handoffSnapshotOf, 
 import {
   applyDocumentUpdate,
   buildDocumentDraft,
+  documentDoctor,
   discardDocument,
   documentSummary,
   duplicateDocument,
@@ -949,22 +950,29 @@ async function routeEyeApiRequest(input = {}) {
       ? history.find((item) => item.encounterId === validated.encounterId)
       : history.filter((item) => item.status === "finalized").at(-1) || null;
     if (validated.encounterId && !encounter) throw notFoundError("encounter not found");
-    const [profile, facilities, staffProfile, facilitySettings] = await Promise.all([
+    const [profile, facilities, staff, facilitySettings, appointments, docTemplates] = await Promise.all([
       loadProfile(eyeStore, orgId, patient.patientId, history),
       platformStore.listFacilities(orgId),
-      Promise.resolve().then(() => eyeStore.getStaffProfile(orgId, actor.memberId)).catch(() => null),
-      loadFacilitySettings(eyeStore, orgId)
+      loadEyeStaff(platformStore, eyeStore, orgId).catch(() => []),
+      loadFacilitySettings(eyeStore, orgId),
+      encounter ? Promise.resolve(eyeStore.listPatientAppointments(orgId, patient.patientId)).catch(() => []) : [],
+      loadClinicConfig(eyeStore, orgId, ["docTemplates"]).then((config) => config.docTemplates.value.templates).catch(() => [])
     ]);
+    // 差出人の医師はカルテの担当医（作成した人ではない）。初めの本文は、この種類の文書雛形があればそれを使う。
+    const { doctor, department } = documentDoctor({ encounter, appointments, staff, actor });
     const document = buildDocumentDraft({
       documentId: createId("edoc"),
       orgId,
       patientSnapshot: patientSnapshot(patient, new Date(now)),
+      patient,
       encounter,
       profile,
       facility: effectiveFacility(pickFacility(facilities), facilitySettings),
       type: validated.type,
       actor,
-      senderName: printableStaffName(actor.displayName, staffProfile?.printName),
+      doctor,
+      department,
+      clinicTemplate: docTemplates.find((item) => item.type === validated.type && item.active !== false) || null,
       now
     });
     await eyeStore.createDocument(orgId, document);
@@ -994,7 +1002,10 @@ async function routeEyeApiRequest(input = {}) {
       requireAccess(context, EYE_FINALIZE_ROLES, "Only a doctor can finalize a document");
       requirePlatformCsrf(input.headers || {}, context.session);
       const expectedRevision = requiredRevision(input.body);
-      const document = finalizeDocument(current, { actor, now });
+      // 担当医が決まらなかった下書きは、確定した医師を差出人にする
+      const staffProfile = current.sender?.doctorName ? null : await Promise.resolve().then(() => eyeStore.getStaffProfile(orgId, actor.memberId)).catch(() => null);
+      const signer = { memberId: actor.memberId, displayName: actor.displayName, printName: printableStaffName(actor.displayName, staffProfile?.printName) };
+      const document = finalizeDocument(current, { actor, now, signer });
       await eyeStore.replaceDocument(orgId, document, expectedRevision);
       await audit({ eventType: "eye.document_finalized", targetType: "document", targetId: documentId, patientId: document.patientId, safePayload: { contentHash: document.contentHash } });
       return ok({ document });

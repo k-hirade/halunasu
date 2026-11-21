@@ -7,6 +7,7 @@ import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { formatDate, formatDiopter, todayIso } from "../lib/format";
 import { hasPreopValues, preopSummary } from "../lib/preop";
+import { DateInput } from "./date-input";
 
 // IOL 管理と術前検査ビューワー（トプコン IMAGEnet eカルテの「IOL管理」「術前検査ビューワー」に倣う）。患者ページのタブから使う。
 const SIDES = [["od", "右眼", "R"], ["os", "左眼", "L"]];
@@ -187,7 +188,7 @@ function IolDialog({ record, onSubmit, onCancel }) {
         <label className="field"><span>状態</span>
           <select className="input" onChange={set("status")} value={draft.status}>{Object.entries(IOL_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         </label>
-        <label className="field"><span>手術日</span><input className="input" onChange={set("surgeryDate")} type="date" value={draft.surgeryDate} /></label>
+        <label className="field"><span>手術日</span><DateInput className="input" onChange={set("surgeryDate")} value={draft.surgeryDate} /></label>
         <label className="field is-wide"><span>レンズ（型番）</span><input className="input" maxLength={100} onChange={set("model")} required value={draft.model} /></label>
         <label className="field"><span>メーカー</span><input className="input" maxLength={100} onChange={set("manufacturer")} value={draft.manufacturer} /></label>
         <label className="field"><span>種類</span>

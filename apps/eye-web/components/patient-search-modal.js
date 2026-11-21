@@ -14,6 +14,7 @@ import { birthWithEra } from "../lib/reception-table";
 import { rankPatients } from "./patient-search";
 import { MarkBadges, useReceptionSettings } from "./reception-dialogs";
 import { hasSearchOptions, monthRange, searchOptionsBody } from "../lib/reception-extras";
+import { DateInput } from "./date-input";
 
 const EMPTY_OPTIONS = Object.freeze({ history: "", historyAll: false, diagnosis: "", diagnosisAll: false, visitFrom: "", visitTo: "", phone: "" });
 
@@ -215,9 +216,9 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
             <div className="ps-option-row">
               <span id="ps-opt-visit">受診期間</span>
               <div aria-labelledby="ps-opt-visit" className="ps-option-range" role="group">
-                <input aria-label="受診期間の開始" className="input" max={draftOptions.visitTo || undefined} onChange={(event) => setDraftOptions({ ...draftOptions, visitFrom: event.target.value })} type="date" value={draftOptions.visitFrom} />
+                <DateInput aria-label="受診期間の開始" className="input" max={draftOptions.visitTo || undefined} onChange={(event) => setDraftOptions({ ...draftOptions, visitFrom: event.target.value })} value={draftOptions.visitFrom} />
                 <span aria-hidden="true">〜</span>
-                <input aria-label="受診期間の終了" className="input" min={draftOptions.visitFrom || undefined} onChange={(event) => setDraftOptions({ ...draftOptions, visitTo: event.target.value })} type="date" value={draftOptions.visitTo} />
+                <DateInput aria-label="受診期間の終了" className="input" min={draftOptions.visitFrom || undefined} onChange={(event) => setDraftOptions({ ...draftOptions, visitTo: event.target.value })} value={draftOptions.visitTo} />
               </div>
               <div className="ps-option-quick">
                 <button className="btn btn-ghost btn-sm" onClick={() => setDraftOptions({ ...draftOptions, ...monthRange(todayIso(), 0) })} type="button">今月</button>

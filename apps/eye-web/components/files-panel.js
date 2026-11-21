@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEyeApi, useEyeFileTransfer } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
-import { EYE_LABELS, formatDate, formatDateTime, todayIso } from "../lib/format";
+import { EYE_LABELS, formatDate, formatDateCompact, formatDateTime, todayIso } from "../lib/format";
+import { DateInput } from "./date-input";
 
 export const FILE_KIND_LABELS = {
   oct: "OCT",
@@ -101,14 +102,13 @@ export function latestPerKind(files, limit = 4) {
 
 export const EYE_SHORT_LABELS = { od: "右", os: "左", ou: "両" };
 
-// 今年の日付は月/日だけにする（サムネイルの幅に収める）
+// 今年の日付は月/日だけにする（サムネイルの幅に収める）。前の年は 2025/11/21（年を2桁にしない）
 export function compactDate(iso) {
-  if (!iso) return "";
-  return iso.slice(0, 4) === todayIso().slice(0, 4) ? formatDate(iso).slice(5) : formatDate(iso).slice(2);
+  return formatDateCompact(iso);
 }
 
 export function shortDate(iso) {
-  return iso ? formatDate(iso).slice(2) : "";
+  return formatDateCompact(iso);
 }
 
 // 患者のファイル（検査結果・写真・紙カルテ）。種類ごとの最新をサムネイルで出し、取り込みはダイアログで行う。
@@ -295,7 +295,7 @@ export function UploadDialog({ patientId, encounterId = "", defaultKind = "oct",
         </label>
         <label className="field">
           <span>検査日</span>
-          <input aria-label="検査日" className="input" onChange={(event) => setForm({ ...form, takenOn: event.target.value })} type="date" value={form.takenOn} />
+          <DateInput aria-label="検査日" className="input" onChange={(event) => setForm({ ...form, takenOn: event.target.value })} value={form.takenOn} />
         </label>
       </div>
       <label className="field">
