@@ -2606,7 +2606,7 @@ async function runApprovalFlow(browser) {
   await doctor.reload();
   await doctor.locator("[data-approval-bar='returned'] .approval-comment").getByText(/眼圧の測定方法と時刻/u).waitFor();
   current = await callApi(doctor, "GET", `/v1/eye/encounters/${encounterId}`);
-  current = await callApi(doctor, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: current.encounter.revision, sections: { plan: "NCT 10:30 測定。1か月後に再検" } });
+  current = await callApi(doctor, "PATCH", `/v1/eye/encounters/${encounterId}`, { expectedRevision: current.encounter.revision, amendmentReason: "差し戻しの対応", sections: { plan: "NCT 10:30 測定。1か月後に再検" } });
   const refinalized = await callApi(doctor, "POST", `/v1/eye/encounters/${encounterId}/finalize`, { expectedRevision: current.encounter.revision });
   assert.equal(refinalized.approval.version, 2);
 
