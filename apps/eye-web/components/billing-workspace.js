@@ -503,7 +503,9 @@ export function BillingWorkspace() {
             </div>
             {counts.changed ? <p className="bill-rebill-note" role="note">再計待 {counts.changed}人: 連携のあとでカルテが修正されました。行を開いて差分を確かめ、［再連携］してください。</p> : null}
 
-            {rows.length === 0 ? (
+            {rows.length === 0 && tab ? (
+              <p className="empty">この日の{BILLING_TABS.find((item) => item.key === tab)?.label || ""}は0件です。</p>
+            ) : rows.length === 0 ? (
               <div className="empty-state">
                 <p><strong>この日のカルテはありません。</strong></p>
                 <p className="muted small">医師がカルテを確定すると、ここに 1 人ずつ並び、［連携］でレセコンへ渡せます。</p>

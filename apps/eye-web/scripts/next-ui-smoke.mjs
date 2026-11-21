@@ -210,6 +210,8 @@ async function runDoctorFlow(browser) {
   await page.locator(".order-item").filter({ hasText: /チモロール/u }).first().click();
   assert.equal(await page.locator(".rp-group.is-rx").count(), 1, "the drug joined the selected Rp");
   assert.equal(await firstRp.locator(".rp-row:not(.is-comment)").count(), 2);
+  // 数量が空の処方は会計連携で止まる（2026-11-21 #55）ので、2 本目にも数量を入れる
+  await firstRp.getByLabel("数量").nth(1).fill("1");
   // 区分バッジのメニューからコメント行
   await firstRp.locator('summary[aria-label="点眼の操作"]').first().click();
   await page.getByRole("button", { name: "コメントを追加（処方箋に載せる）" }).click();
@@ -1096,12 +1098,16 @@ async function runReceptionFlow(browser) {
   await pendingRow.waitFor();
   await page.locator('.bill-row-wrap[data-state="draft"]').first().waitFor();
   assert.match(await pendingRow.locator(".bill-summary").innerText(), /処方\d/u);
+  // 行を開けることを示す ▸（2026-11-21 #69）。連携のボタンは行の右端の 1 か所だけ
+  assert.equal(await pendingRow.locator(".bill-caret").innerText(), "▸");
   assert.equal(await page.getByRole("button", { name: /全件 CSV/u }).isVisible(), false, "the all-day CSV is tucked away in the menu");
   assert.equal(await page.locator(".bill-selbar").count(), 0, "nobody is selected for the bulk handoff at first");
   // 行を開くと区分ごとの品目。連絡票は 1 人 1 枚で、その人だけを印刷する
   await pendingRow.locator(".flow-row-open").click();
   const detail = page.locator(".bill-detail").first();
   await detail.locator(".bill-items").waitFor();
+  assert.equal(await pendingRow.locator(".bill-caret").innerText(), "▾");
+  assert.equal(await detail.getByRole("button", { name: /を連携$|この人を連携/u }).count(), 0, "the detail has no second handoff button");
   await page.evaluate(() => {
     window.__printed = [];
     window.print = () => window.__printed.push(document.querySelectorAll(".bill-slips .bill-slip").length);
@@ -1130,7 +1136,8 @@ async function runReceptionFlow(browser) {
   await sendDialog.waitFor({ state: "detached" });
   await pendingRow.getByRole("button", { name: "見本 花子 を連携" }).click();
   let [latestDownload] = await Promise.all([page.waitForEvent("download"), sendDialog.getByRole("button", { name: "連携する" }).click()]);
-  assert.match(latestDownload.suggestedFilename(), /^eye-billing-\d{4}-\d{2}-\d{2}-/u);
+  // CSV の名前に患者番号と版（#71）
+  assert.match(latestDownload.suggestedFilename(), /^eye-billing-\d{4}-\d{2}-\d{2}-(受付\d+-)?患者1001-v\d+\.csv$/u);
   await page.getByText(/見本 花子さんを連携しました。/u).waitFor();
   await billRow("handed_off", "見本 花子").locator(".bill-state").filter({ hasText: "連携済" }).waitFor();
   // 残りの未連携は、選んでまとめて連携もできる（補助）
@@ -1138,7 +1145,11 @@ async function runReceptionFlow(browser) {
     await page.getByLabel("未連携の全員を選ぶ").check();
     const selbar = page.locator(".bill-selbar");
     assert.match(await selbar.innerText(), /人を選択中/u);
-    [latestDownload] = await Promise.all([page.waitForEvent("download"), selbar.getByRole("button", { name: "まとめて連携（CSV）" }).click()]);
+    // まとめても確認の窓を出す（人数・誰か・品目。#54）
+    await selbar.getByRole("button", { name: "まとめて連携（CSV）" }).click();
+    const bulkDialog = page.getByRole("dialog", { name: /人分の会計情報をまとめてレセコンへ渡しますか/u });
+    await bulkDialog.locator(".bill-bulk-list li").first().waitFor();
+    [latestDownload] = await Promise.all([page.waitForEvent("download"), bulkDialog.getByRole("button", { name: /人を連携する$/u }).click()]);
     await page.getByText(/人をまとめて連携しました。/u).waitFor();
     await selbar.waitFor({ state: "detached" });
   }
@@ -1146,11 +1157,15 @@ async function runReceptionFlow(browser) {
   await page.getByRole("button", { name: /連携の記録/u }).click();
   const [again] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "この回の CSV" }).first().click()]);
   assert.equal(readFileSync(await again.path(), "utf8"), readFileSync(await latestDownload.path(), "utf8"));
-  // 日付を変えると通知は消え、今日でないことを示す
+  // 日付を変えると通知は消え、今日でないことを示す。会計の状態の絞り込みは日付を移っても保つ（#110 A03）
+  await page.getByRole("button", { name: /^未連携/u }).click();
   await page.getByRole("button", { name: "前日" }).click();
   await page.getByText(/今日ではありません/u).waitFor();
   assert.equal(await page.getByText(/連携しました。/u).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^未連携/u }).getAttribute("aria-pressed"), "true");
+  await page.getByText("この日の未連携は0件です。").waitFor();
   await page.getByRole("button", { name: "今日", exact: true }).click();
+  await page.getByRole("button", { name: /^すべて/u }).click();
 
   // 再計待: 前回の品目と違う行は差分チップを出し、差分を見てから［再連携］する（前回の品目は応答を差し替えて作る）
   const dayRoute = /\/v1\/eye\/billing\/day\?/u;
@@ -1186,6 +1201,18 @@ async function runReceptionFlow(browser) {
   assert.match(redo.suggestedFilename(), /^eye-billing-/u);
   await page.getByText(/再連携しました。/u).waitFor();
   await page.unrouteAll({ behavior: "wait" });
+  // 連携済みの行のメニュー: CSV をもう一度保存・連携を取り消す（#72）
+  await page.reload();
+  const handedRow = page.locator('.bill-row-wrap[data-state="handed_off"]').first();
+  await handedRow.locator("summary[aria-label$='のその他の操作']").click();
+  const [resaved] = await Promise.all([page.waitForEvent("download"), handedRow.getByRole("button", { name: "CSV をもう一度保存" }).click()]);
+  assert.match(resaved.suggestedFilename(), /^eye-billing-/u);
+  await handedRow.locator("summary[aria-label$='のその他の操作']").click();
+  await handedRow.getByRole("button", { name: "連携を取り消す…" }).click();
+  const cancelDialog = page.getByRole("dialog", { name: /の連携を取り消しますか/u });
+  await cancelDialog.getByText(/レセコン側で取り消してください/u).waitFor();
+  await cancelDialog.getByRole("button", { name: "連携を取り消す" }).click();
+  await page.getByText(/の連携を取り消しました。/u).waitFor();
 
   // ログアウトは利用者メニューの中。病院コードは端末に覚え、次回は入力を省く
   await page.locator(".eh-user-button").click();
