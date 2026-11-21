@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { isSuspectedDiagnosis } from "@halunasu/eye-contracts";
 import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { PatientPhoto } from "./patient-photo";
-import { EYE_LABELS, formatDate, patientLine, todayIso } from "../lib/format";
+import { diagnosisText, EYE_LABELS, formatDate, patientLine } from "../lib/format";
 
 const ALLERGY_CATEGORY_LABELS = { drug: "薬剤", food: "食物", contrast: "造影剤", latex: "ラテックス", other: "その他" };
 const SEVERITY_LABELS = { unknown: "程度不明", mild: "軽度", moderate: "中等度", severe: "重篤" };
@@ -15,7 +16,9 @@ const STATUS_LABELS = { active: "継続", resolved: "治癒・終了" };
 const OUTCOME_LABELS = { "": "—", cured: "治癒", discontinued: "中止", transferred: "転医", deceased: "死亡", other: "その他" };
 
 // 患者の帯。アレルギーはどの画面でも必ず見える位置に出す。compact はカルテ・検査画面用の 1 行表示（病名は主病名 1 つ + 「ほか n件」）。
-export function PatientBanner({ patient, profile, context, onProfileSaved, actions = null, sub = null, compact = false, leading = null }) {
+// nameLink: 氏名を押すと患者ページを開く（カルテ画面）。compact では患者番号を氏名の横に必ず出す（狭い幅で 2 行目を隠しても残す）。
+// onOpenDiagnoses: 「アレルギー・病名・既往」の窓から病名タブを開く（病名の編集は病名タブだけ）。
+export function PatientBanner({ patient, profile, context, onProfileSaved, actions = null, sub = null, compact = false, leading = null, nameLink = false, onOpenDiagnoses = null }) {
   const [editing, setEditing] = useState(false);
   const active = (profile?.diagnoses || []).filter((item) => item.status !== "resolved");
   if (compact) active.sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
@@ -41,8 +44,12 @@ export function PatientBanner({ patient, profile, context, onProfileSaved, actio
         <div className="patient-banner-name">
           {leading}
           <PatientPhoto name={patient.displayName} patientId={patient.patientId} size="sm" />
-          <h1>{patient.displayName} <span className="kana">{patient.displayNameKana}</span></h1>
-          <span className="muted patient-banner-line">{patientLine(patient)}{patient.birthDate ? ` ・ ${formatDate(patient.birthDate)}生` : ""}</span>
+          <h1>
+            {nameLink ? <Link className="patient-banner-link" href={`/patients/${patient.patientId}`} title="患者ページを開く">{patient.displayName}</Link> : patient.displayName}
+            {" "}<span className="kana">{patient.displayNameKana}</span>
+          </h1>
+          {compact && patient.primaryPatientNumber ? <span className="patient-banner-no mono" title="患者番号">No.{patient.primaryPatientNumber}</span> : null}
+          <span className="muted patient-banner-line">{patientLine(compact ? { ...patient, primaryPatientNumber: "" } : patient)}{patient.birthDate ? ` ・ ${formatDate(patient.birthDate)}生` : ""}</span>
           {profile?.contactLensUser ? <span className="tag">CL装用</span> : null}
           {sub}
           {compact ? flags : null}
@@ -55,6 +62,7 @@ export function PatientBanner({ patient, profile, context, onProfileSaved, actio
         <ProfileDialog
           canEditDiagnoses={Boolean(context?.canEditDiagnoses)}
           onCancel={() => setEditing(false)}
+          onOpenDiagnoses={onOpenDiagnoses ? () => { setEditing(false); onOpenDiagnoses(); } : null}
           onSaved={(saved) => { setEditing(false); onProfileSaved?.(saved); }}
           patientId={patient.patientId}
           profile={profile}
@@ -93,7 +101,8 @@ export function AdverseDrugBadge({ profile, max = 2 }) {
 }
 
 // カルテの「既往」の行からも同じダイアログを開く（追加の export。患者帯の表示・props は変えていない）。
-export function ProfileDialog({ patientId, profile, canEditDiagnoses, onCancel, onSaved }) {
+// 傷病名はここでは見るだけ（病名の追加・変更は病名タブに一本化。保存では今の病名をそのまま送る）。
+export function ProfileDialog({ patientId, profile, canEditDiagnoses, onCancel, onSaved, onOpenDiagnoses = null }) {
   const api = useEyeApi();
   const [draft, setDraft] = useState(() => ({
     allergies: profile?.allergies || [],
@@ -109,7 +118,6 @@ export function ProfileDialog({ patientId, profile, canEditDiagnoses, onCancel, 
   const dirty = useChangedSince(draft);
 
   const setAllergy = (index, patch) => setDraft({ ...draft, allergies: draft.allergies.map((item, i) => (i === index ? { ...item, ...patch } : item)) });
-  const setDiagnosis = (index, patch) => setDraft({ ...draft, diagnoses: draft.diagnoses.map((item, i) => (i === index ? { ...item, ...patch } : item)) });
 
   async function submit(event) {
     event.preventDefault();
@@ -152,40 +160,22 @@ export function ProfileDialog({ patientId, profile, canEditDiagnoses, onCancel, 
       ))}
       <button className="btn btn-ghost" onClick={() => setDraft({ ...draft, noKnownAllergies: false, allergies: [...draft.allergies, { category: "drug", substance: "", reaction: "", severity: "unknown" }] })} type="button">アレルギーを追加</button>
 
-      <h3>傷病名{canEditDiagnoses ? "" : "（変更は医師のみ）"}</h3>
-      <fieldset className="plain-fieldset" disabled={!canEditDiagnoses}>
-        {draft.diagnoses.map((item, index) => (
-          <div className="dx-row" key={item.diagnosisId || index}>
-            <div className="row-line">
-              <label className="inline-field" title="主病名"><input checked={Boolean(item.primary)} onChange={(event) => setDiagnosis(index, { primary: event.target.checked })} type="checkbox" /><span>主</span></label>
-              <input aria-label="傷病名" className="input grow" list="common-diagnoses" onChange={(event) => setDiagnosis(index, { name: event.target.value })} placeholder="傷病名" required value={item.name} />
-              <select aria-label="眼" className="input" onChange={(event) => setDiagnosis(index, { eye: event.target.value })} value={item.eye}>
-                {Object.entries(EYE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              <label className="inline-field" title="疑い病名"><input checked={Boolean(item.suspected)} onChange={(event) => setDiagnosis(index, { suspected: event.target.checked })} type="checkbox" /><span>疑い</span></label>
-              <select aria-label="状態" className="input" onChange={(event) => setDiagnosis(index, { status: event.target.value, outcome: event.target.value === "resolved" ? (item.outcome || "cured") : "" })} value={item.status}>
-                {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              <button aria-label="この傷病名を削除" className="btn btn-chip danger-text" onClick={() => setDraft({ ...draft, diagnoses: draft.diagnoses.filter((_, i) => i !== index) })} type="button">削除</button>
-            </div>
-            <div className="row-line">
-              <label className="inline-field"><span>開始日</span><input className="input" onChange={(event) => setDiagnosis(index, { startDate: event.target.value })} type="date" value={item.startDate || ""} /></label>
-              {item.status === "resolved" ? (
-                <>
-                  <label className="inline-field"><span>終了日</span><input className="input" onChange={(event) => setDiagnosis(index, { endDate: event.target.value })} type="date" value={item.endDate || ""} /></label>
-                  <label className="inline-field">
-                    <span>転帰</span>
-                    <select className="input" onChange={(event) => setDiagnosis(index, { outcome: event.target.value })} value={item.outcome || "cured"}>
-                      {Object.entries(OUTCOME_LABELS).filter(([value]) => value).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
-                  </label>
-                </>
-              ) : null}
-            </div>
-          </div>
-        ))}
-        <button className="btn btn-ghost" onClick={() => setDraft({ ...draft, diagnoses: [...draft.diagnoses, { name: "", eye: "ou", status: "active", startDate: todayIso(), endDate: "", outcome: "", primary: false, note: "" }] })} type="button">傷病名を追加</button>
-      </fieldset>
+      <h3>傷病名</h3>
+      {draft.diagnoses.length ? (
+        <ul className="plain profile-dx-list">
+          {draft.diagnoses.map((item, index) => (
+            <li className={item.status === "resolved" ? "muted" : ""} key={item.diagnosisId || index}>
+              {item.primary ? "★" : ""}
+              {item.status === "resolved" ? `${diagnosisText({ ...item, status: "active" })}（${(item.outcome && OUTCOME_LABELS[item.outcome]) || STATUS_LABELS.resolved}）` : diagnosisText(item)}
+              {item.startDate ? <span className="muted small"> {formatDate(item.startDate)}〜{item.endDate ? formatDate(item.endDate) : ""}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted small">登録された傷病名はありません。</p>}
+      <p className="muted small profile-dx-note">
+        傷病名の追加・変更は「病名」タブで行います{canEditDiagnoses ? "" : "（変更は医師のみ）"}。
+        {onOpenDiagnoses ? <> <button className="link-button" onClick={onOpenDiagnoses} type="button">病名タブを開く</button></> : null}
+      </p>
 
       <h3>既往・その他</h3>
       <label className="check-line"><input checked={draft.contactLensUser} onChange={(event) => setDraft({ ...draft, contactLensUser: event.target.checked })} type="checkbox" />コンタクトレンズ装用者</label>

@@ -585,6 +585,22 @@
   padding: 0 3px;
 }
 
+/* 受付メモ（「視野検査あり」など）。本日予定の上に 1 行で */
+.ps-reception-memo {
+  font-size: var(--fs-sm);
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.ps-reception-memo-label {
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  margin-right: 6px;
+  padding: 0 4px;
+}
+
 .ps-memo-body {
   background: var(--surface-muted);
   border: 1px solid var(--line);

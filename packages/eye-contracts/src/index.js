@@ -137,7 +137,7 @@ export const NEXT_VISIT_PLAN_PRESETS = Object.freeze([
   { presetId: "va_iop", label: "視・圧", codes: ["va", "iop"] },
   { presetId: "va_iop_dilation", label: "視・圧・散", codes: ["va", "iop", "dilation", "fundus_dilated"] },
   { presetId: "cataract_preop", label: "白内障術前検査", codes: ["va", "refraction", "iop", "keratometry", "axial_length", "endothelium", "slit_lamp", "fundus_dilated"] },
-  { presetId: "glaucoma", label: "視・圧・視野", codes: ["va", "iop", "vf_static", "oct_disc"] },
+  { presetId: "glaucoma", label: "視・圧・視野・OCT", codes: ["va", "iop", "vf_static", "oct_disc"] },
   { presetId: "consult_only", label: "診察のみ", codes: [] }
 ]);
 // 検査入力（トプコンの大タブ）の追加の検査。記録の values.tests に入れる。どれも入力のある部分だけを持つ。

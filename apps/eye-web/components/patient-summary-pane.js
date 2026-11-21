@@ -18,7 +18,8 @@ import { diagnosisText, formatDate, IOP_METHOD_LABELS, prescriptionText, SEX_LAB
 // 患者の概要（トプコンの「カルテ概要」に倣う 2 列 × 4 段）。
 // 左: カルテ情報 / 視力 / 眼圧 / 患者特記、右: 本日予定 / 処方 / 病名。
 // 何も選んでいないときも枠と見出しは出し、値だけを空にする。
-export function PatientSummaryPane({ summary = null, loading = false, error = "", title = "カルテ概要", actions = null, className = "" }) {
+// receptionMemo は選んだ受付のメモ（「視野検査あり」など）。本日予定の上に出す。
+export function PatientSummaryPane({ summary = null, loading = false, error = "", title = "カルテ概要", actions = null, className = "", receptionMemo = "" }) {
   const date = todayIso();
   const patient = summary?.patient || null;
   const profile = summary?.profile || null;
@@ -56,6 +57,7 @@ export function PatientSummaryPane({ summary = null, loading = false, error = ""
         </section>
         <section aria-label="本日予定" className="ps-cell ps-plan">
           <h3>本日予定</h3>
+          {receptionMemo ? <p className="ps-reception-memo"><span className="ps-reception-memo-label">受付メモ</span>{receptionMemo}</p> : null}
           {plan.length ? (
             <ul className="ps-list">
               {plan.map((item) => (
@@ -64,7 +66,7 @@ export function PatientSummaryPane({ summary = null, loading = false, error = ""
                 </li>
               ))}
             </ul>
-          ) : empty}
+          ) : receptionMemo ? null : empty}
         </section>
         <section aria-label="視力" className="ps-cell ps-va">
           <h3>視力{vision ? <span className="ps-when">{whenText(vision)}</span> : null}</h3>
@@ -129,9 +131,10 @@ function Breakable({ text = "", parts = null }) {
   ));
 }
 
+// 「直近の確定」（確定済みのカルテ）と「直近の記録（未確定）」（今日の書きかけのカルテ）を分けて書く
 function whenText(item) {
   const day = item.isToday ? "本日" : formatDate(item.date);
-  return [day, item.time, item.examiner].filter(Boolean).join(" ");
+  return [item.confirmed ? "直近の確定" : "直近の記録（未確定）", day, item.time, item.examiner].filter(Boolean).join(" ");
 }
 
 // 一覧で選んだ患者の概要を読む。前回の確定カルテ（GET /patients/:id/chart）と、今日のカルテ（あれば）を合わせる。

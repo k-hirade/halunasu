@@ -551,6 +551,19 @@ const STATES = {
       await page.waitForTimeout(300);
     }
   },
+  // ux2 #87: 眼鏡処方の 7 列の表は幅の広い窓で開く
+  "editor-optical-dialog": {
+    path: editorPath,
+    run: async (page, view) => {
+      await openRightPane(page, view);
+      await page.locator(".chart-right").getByRole("tab", { name: "眼鏡・CL", exact: true }).click();
+      await page.locator(".chart-right").getByRole("button", { name: /眼鏡処方箋/u }).click();
+      await page.getByRole("dialog", { name: /処方$/u }).waitFor();
+      await page.waitForTimeout(300);
+    }
+  },
+  // ux2 M09: 検索で 0 件（まずそう言い、自由記載は別の操作）
+  "editor-order-nohit": rightCategory("検査", "zzzz"),
   // 49: カルテの［¥ 送信］から送る中身を確認
   "editor-send": {
     path: finalizedPath,
@@ -1055,6 +1068,8 @@ async function prepare(browser) {
   await page.getByLabel("カラー", { exact: true }).fill("グレー 15%");
   await page.getByLabel("装用方法", { exact: true }).selectOption("as_needed");
   await page.getByText("今回眼鏡処方箋を発行する").click();
+  // 眼鏡処方は幅の広い窓（ux2 #87）。閉じてから続ける
+  await page.getByRole("dialog", { name: "眼鏡処方" }).getByRole("button", { name: "閉じる" }).click();
   await page.getByText("保存済み").waitFor({ timeout: 15_000 });
   const patientHref = await page.locator('a[href^="/patients/"]').first().getAttribute("href");
   // 文書は左の「ファイル」タブから作る

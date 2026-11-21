@@ -66,6 +66,8 @@ export function EncounterEditor({ encounterId }) {
   const notice = toast?.text || "";
   // オーダー欄から足した束（rpId）。処置・行為の列でしばらく目立たせる
   const [justAdded, setJustAdded] = useState("");
+  // オーダー欄から眼鏡・CL を選んだ回数（処置・行為の列で眼鏡処方の窓を開く合図）
+  const [opticalRequest, setOpticalRequest] = useState(0);
   const [leftTab, setLeftTab] = useState("history");
   // 表示の設定（左のタブの出す・隠す・並び、カルテガイド）。利用者メニューの「表示の設定」で変える
   const display = useDisplayPrefs(context);
@@ -104,6 +106,8 @@ export function EncounterEditor({ encounterId }) {
   const actionbarRef = useMeasuredHeight("--actionbar-h");
   const findingsRef = useRef(null);
   const searchRef = useRef(null);
+  // 引き出しを閉じたらフォーカスを戻す上部の「オーダー」ボタン
+  const orderButtonRef = useRef(null);
   const learning = useLearningList(Boolean(context?.canWrite));
   const saveDiagnoses = useSaveDiagnoses(encounter?.patientId, detail?.profile, (profile) => setDetail((current) => ({ ...current, profile })));
 
@@ -173,11 +177,26 @@ export function EncounterEditor({ encounterId }) {
     setLeftTab(tab);
     if (!medium) setDrawer("left");
   }, [medium]);
+  // 引き出しは開く動き（visibility）の間はフォーカスを受けないので、入るまで数フレーム試す。検索欄の無い区分は選んだ区分のタブへ
   const openCategory = useCallback((id) => {
     setCategory(id);
     if (!wide) setDrawer("right");
-    requestAnimationFrame(() => searchRef.current?.focus());
+    let tries = 0;
+    const attempt = () => {
+      const target = searchRef.current || document.querySelector(".chart-right .order-cat[aria-selected='true']");
+      target?.focus();
+      if (target && document.activeElement === target) return;
+      tries += 1;
+      if (tries < 30) requestAnimationFrame(attempt);
+    };
+    requestAnimationFrame(attempt);
   }, [wide]);
+  // 引き出しを閉じる。右（オーダー）の中にフォーカスがあったときは、上部の「オーダー」へ戻す
+  const closeDrawer = useCallback(() => {
+    const inRight = Boolean(document.activeElement?.closest?.(".chart-right"));
+    setDrawer(null);
+    if (inRight) requestAnimationFrame(() => orderButtonRef.current?.focus());
+  }, []);
 
   // ---- 次へ（→）: 警告一覧（警告があるときだけ） → 受付の状態 → 診察終了 → 次の診察待ちの患者 ----
   // 警告が無いときはデジカルと同じく一覧を出さずに受付の状態へ進む（検査値・引き継ぎ処方の確認は proceedWarnings が済ませる）
@@ -234,7 +253,7 @@ export function EncounterEditor({ encounterId }) {
       // ダイアログが開いているときは、Esc はダイアログが受ける（引き出しは閉じない）
       if (isModalOpen() || document.querySelector(".dialog-backdrop")) return;
       if (event.key === "Escape") {
-        if (!event.defaultPrevented) setDrawer(null);
+        if (!event.defaultPrevented) closeDrawer();
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -279,7 +298,7 @@ export function EncounterEditor({ encounterId }) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openCategory, openLeft, router]);
+  }, [closeDrawer, openCategory, openLeft, router]);
   // ヘッダーの［ヘルプ］はこの画面のショートカット一覧を出す
   useEffect(() => {
     function onHelp(event) {
@@ -295,7 +314,8 @@ export function EncounterEditor({ encounterId }) {
   if (error && !detail) return <LoadErrorPage message={error} />;
   if (!detail || !content) return <main className="eye-page"><p className="loading">読み込み中…</p></main>;
 
-  const patient = encounter.patientSnapshot;
+  // 患者番号は受付の写し（patientSnapshot）に無いので、カルテの読み込みで添えた値を使う
+  const patient = detail.patientNumber ? { ...encounter.patientSnapshot, primaryPatientNumber: detail.patientNumber } : encounter.patientSnapshot;
   const profile = detail.profile;
   const nextDays = daysUntilNextVisit(meta.encounterDate, content.nextVisit);
   const orderSets = sets?.orderSets || bootstrap.orderSets;
@@ -366,7 +386,8 @@ export function EncounterEditor({ encounterId }) {
   async function submitExamRequest({ items, eye }) {
     const planned = new Set((content.orders || []).filter((row) => row.kind !== "comment" && row.status === "planned").map((row) => row.code).filter(Boolean));
     const rpId = newRpId();
-    const rows = items.filter((item) => !planned.has(item.code)).map((item) => ({ ...orderFromItem(item, rpId), orderId: newOrderId(), eye: item.requiresEye === false ? "" : eye }));
+    // 眼は項目ごと（検査依頼の窓で選んだ眼）
+    const rows = items.filter((item) => !planned.has(item.code)).map((item) => ({ ...orderFromItem(item, rpId), orderId: newOrderId(), eye: item.requiresEye === false ? "" : item.eye || eye }));
     if (!rows.length) {
       setExamRequest(null);
       return;
@@ -454,8 +475,13 @@ export function EncounterEditor({ encounterId }) {
 
   function copyFrom(kind, source, payload = {}) {
     const result = applyCopy(copyBaseContent(content, source.content, kind, bootstrap.chartTemplates), source.content, kind, payload);
+    // 何も増えなかったときは今のカルテに触らない（未保存にしない）で「追加なし」と知らせる
+    if (!result.added) {
+      setNotice(`${formatDate(source.encounterDate)} のカルテの${result.label}: 追加なし。${result.note}`);
+      return;
+    }
     replaceContent(result.content);
-    setNotice(`${formatDate(source.encounterDate)} のカルテから${result.label}を複写しました。${result.note}`);
+    setNotice(`${formatDate(source.encounterDate)} のカルテから${result.label}を写しました。${result.note}`);
     if (!wide && drawer === "left") setDrawer(null);
   }
 
@@ -580,6 +606,8 @@ export function EncounterEditor({ encounterId }) {
 
   function addOptical(type) {
     update(["optical"], { ...(content.optical || { purpose: "far", od: {}, os: {}, issue: false }), type });
+    // 7 列の表は幅の広い窓で開く（処置・行為の列には要約だけ）
+    setOpticalRequest((value) => value + 1);
     requestAnimationFrame(() => document.getElementById("sec-optical")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
   }
 
@@ -679,6 +707,8 @@ export function EncounterEditor({ encounterId }) {
     )
   };
   const primaryDx = (profile?.diagnoses || []).filter((item) => item.status !== "resolved" && item.primary);
+  const visitMemo = detail.visitAppointment?.receptionMemo || "";
+  const plannedExams = (content.orders || []).filter((row) => row.kind === "exam" && row.status === "planned" && row.name).map((row) => `${row.name}${row.eye ? `（${{ od: "右", os: "左", ou: "両" }[row.eye] || ""}）` : ""}`);
   // 左のタブ: 表示の設定の並びで出す。隠したタブをキー（Shift+数字など）や他のボタンから開いたときは、開いている間だけ最後に出す
   const visibleTabs = arrangeItems(LEFT_TABS, display.prefs.leftTabs);
   const shownTabs = visibleTabs.some((tab) => tab.id === leftTab) ? visibleTabs : [...visibleTabs, LEFT_TABS.find((tab) => tab.id === leftTab)].filter(Boolean);
@@ -691,13 +721,15 @@ export function EncounterEditor({ encounterId }) {
           actions={(
             <div className="encounter-actions">
               {!medium ? <button aria-expanded={drawer === "left"} className="btn btn-chip" onClick={() => setDrawer(drawer === "left" ? null : "left")} type="button">患者の情報</button> : null}
-              {!wide ? <button aria-expanded={drawer === "right"} className="btn btn-chip" onClick={() => setDrawer(drawer === "right" ? null : "right")} type="button">オーダー</button> : null}
+              {!wide ? <button aria-expanded={drawer === "right"} className="btn btn-chip" onClick={() => setDrawer(drawer === "right" ? null : "right")} ref={orderButtonRef} type="button">オーダー</button> : null}
               <button aria-label="ショートカット一覧" className="btn btn-chip" onClick={() => setDialog("shortcuts")} title="ショートカット（?）" type="button">?</button>
             </div>
           )}
           compact
           context={context}
           leading={<Link aria-label="患者のカルテ一覧へ" className="back-link" href={`/patients/${encounter.patientId}`}>←</Link>}
+          nameLink
+          onOpenDiagnoses={() => openLeft("diagnoses")}
           onProfileSaved={(saved) => setDetail((current) => ({ ...current, profile: saved }))}
           patient={patient}
           profile={profile}
@@ -768,6 +800,13 @@ export function EncounterEditor({ encounterId }) {
               {finalizedView || encounter.amendment ? <StatusTag encounter={{ ...encounter, amending: Boolean(encounter.amendment) }} /> : <span className="tag tag-draft">未確定</span>}
               <ApprovalTag approval={approval} />
               {primaryDx.length ? <span className="chart-head-dx">主病 {primaryDx.map((item) => item.name).join("、")}</span> : null}
+              {/* 受付メモ（「視野検査あり」など）と予定の検査を並べて出す */}
+              {visitMemo || plannedExams.length ? (
+                <span className="chart-head-visit">
+                  {visitMemo ? <span className="chart-head-memo" title={visitMemo}><span className="chart-head-memo-label">受付メモ</span>{visitMemo}</span> : null}
+                  {plannedExams.length ? <span className="chart-head-planned" title={plannedExams.join("・")}><span className="chart-head-memo-label">予定の検査</span>{plannedExams.join("・")}</span> : null}
+                </span>
+              ) : null}
               <span className="muted small chart-head-editors">記載 {encounter.updatedBy?.displayName || encounter.createdBy?.displayName || ""}{encounter.updatedAt ? ` ${formatDateTime(encounter.updatedAt).slice(11)}` : ""}</span>
               {editable && !finalizedView ? <button aria-label={`診療日・区分を変える（${formatDate(meta.encounterDate)} ${VISIT_TYPE_LABELS[meta.visitType]}）`} className="btn btn-chip" onClick={() => setDialog("visit")} type="button">✎</button> : null}
             </div>
@@ -844,6 +883,7 @@ export function EncounterEditor({ encounterId }) {
               onClearAll={() => setDialog("clear-acts")}
               onDropCopy={dropCopy}
               onSelectRp={setSelectedRp}
+              opticalRequest={opticalRequest}
               selectedRp={selectedRp}
               suggestion={detail.nextVisitSuggestion}
               update={update}
@@ -851,10 +891,10 @@ export function EncounterEditor({ encounterId }) {
           </div>
         </div>
 
-        <aside aria-label="オーダー" className="chart-right">
+        <aside aria-label="オーダー" className="chart-right" onKeyDown={(event) => { if (!wide && drawer === "right") trapTab(event); }}>
           <div className="pane-head drawer-only">
             <h2 className="pane-title">オーダー</h2>
-            <button className="btn btn-chip" onClick={() => setDrawer(null)} type="button">閉じる</button>
+            <button className="btn btn-chip" onClick={closeDrawer} type="button">閉じる</button>
           </div>
           <OrderPanel
             canManageSets={Boolean(context?.canManageSets)}
@@ -960,6 +1000,7 @@ export function EncounterEditor({ encounterId }) {
         <ProfileDialog
           canEditDiagnoses={Boolean(context?.canEditDiagnoses)}
           onCancel={() => setDialog(null)}
+          onOpenDiagnoses={() => { setDialog(null); openLeft("diagnoses"); }}
           onSaved={(saved) => { setDialog(null); setDetail((current) => ({ ...current, profile: saved })); }}
           patientId={encounter.patientId}
           profile={profile}
@@ -1112,6 +1153,7 @@ export function EncounterEditor({ encounterId }) {
           onCancel={() => setExamRequest(null)}
           onSubmit={submitExamRequest}
           plannedCodes={new Set((content.orders || []).filter((row) => row.kind !== "comment" && row.status === "planned").map((row) => row.code).filter(Boolean))}
+          previous={previous ? { date: previous.encounterDate, orders: previous.content?.orders || [] } : null}
           statusLabel={APPOINTMENT_STATUS_LABELS[EXAM_REQUEST_STATUS]}
         />
       ) : null}
@@ -1139,6 +1181,23 @@ export function EncounterEditor({ encounterId }) {
       ) : null}
     </main>
   );
+}
+
+// 引き出し（オーダー）を開いている間は、Tab で背後へ移らないよう、引き出しの中で回す。
+const FOCUSABLE = "button, [href], input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";
+function trapTab(event) {
+  if (event.key !== "Tab") return;
+  const items = [...event.currentTarget.querySelectorAll(FOCUSABLE)].filter((element) => !element.disabled && element.getClientRects().length > 0);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 // 診療日・区分（見出しの［✎］から）。

@@ -433,6 +433,7 @@ export function HomeWorkspace() {
       className={wide ? "" : "is-sheet"}
       error={summaryState.error}
       loading={summaryState.loading}
+      receptionMemo={selected ? selected.receptionMemo ?? selected.note ?? "" : ""}
       summary={selected?.patientId ? summaryState.summary : null}
       title={selected ? `カルテ概要　${selected.patientName}` : "カルテ概要"}
     />

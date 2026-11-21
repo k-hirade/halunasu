@@ -51,7 +51,7 @@ function hasVision(exam = {}) {
   return ["od", "os"].some((side) => exam[side]?.vaUncorrected || exam[side]?.vaCorrected);
 }
 
-// 最新の視力。{ date, isToday, time, examiner, type, far: {od, os}, near: {od, os} } か null
+// 最新の視力。confirmed は確定済みのカルテの値か（未確定の今日のカルテなら false）。{ date, isToday, confirmed, time, examiner, type, far: {od, os}, near: {od, os} } か null
 export function latestVision({ today = null, finalized = null, todayDate = "" } = {}) {
   for (const encounter of [today, finalized]) {
     const content = encounter?.content;
@@ -67,6 +67,7 @@ export function latestVision({ today = null, finalized = null, todayDate = "" } 
     return {
       date: encounter.encounterDate,
       isToday: encounter.encounterDate === todayDate,
+      confirmed: encounter === finalized || encounter.status === "finalized",
       time: record ? clockOf(record.at) : "",
       examiner: examinerOf(record),
       type: VA_CORRECTION_TYPE_LABELS[type] || "矯正",
@@ -95,6 +96,7 @@ export function latestIop({ today = null, finalized = null, todayDate = "" } = {
     return {
       date: encounter.encounterDate,
       isToday: encounter.encounterDate === todayDate,
+      confirmed: encounter === finalized || encounter.status === "finalized",
       time: measuredAt,
       examiner: examinerOf(record),
       method,

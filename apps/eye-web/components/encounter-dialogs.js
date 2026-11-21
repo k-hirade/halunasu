@@ -10,6 +10,7 @@ import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { formatDate, prescriptionText } from "../lib/format";
 import { examDayLabel } from "../lib/exam-record";
+import { EXAM_REQUEST_EYES, examRequestItems, examRequestRows, examRequestSummary, initialExamPicks } from "../lib/exam-request";
 
 // 保存状態。自動保存なので「いま保存されているか」だけをはっきり見せる。
 export function SaveIndicator({ state, onRetry }) {
@@ -449,28 +450,42 @@ export function AmendDialog({ onConfirm, onCancel }) {
   );
 }
 
-const EXAM_EYES = [["od", "右眼"], ["os", "左眼"], ["ou", "両眼"]];
-
 // 検査依頼（デジカルの［検査依頼］）: 診察の途中で、検査をしてほしい項目を選んで検査室へ回す。
 // 選んだ項目は今日のカルテの検査・処置に「予定」として入り（受付一覧・検査室の予定に出る）、受付は「検査中」になる。
-export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, encounterDate = "", error = "", onSubmit, onCancel }) {
+// 開いたときは前回の確定カルテの検査を前回の眼のまま選んでおく（previous: { date, orders }）。眼は項目ごとに変えられる（lib/exam-request.js）。
+export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointmentLoading, statusLabel, encounterDate = "", error = "", previous = null, onSubmit, onCancel }) {
   // 過去の日のカルテでは「今日の」「本日の」と出さず「11/20 の」と出す
   const day = examDayLabel(encounterDate);
-  const exams = catalog.filter((item) => item.kind === "exam" || item.code === "dilation");
-  const [picked, setPicked] = useState(() => new Set());
+  const exams = examRequestItems(catalog);
+  // 選んだ項目（code → 眼）
+  const [picked, setPicked] = useState(() => initialExamPicks(exams, previous?.orders, plannedCodes));
+  const [fromPrevious] = useState(() => picked.size > 0);
+  // 新しく選ぶ項目の眼（まとめて変えると、選んである項目の眼もそろえる）
   const [eye, setEye] = useState("ou");
   const [busy, setBusy] = useState(false);
+  const dirty = useChangedSince([...picked]);
   const toggle = (code) => setPicked((current) => {
-    const next = new Set(current);
-    if (next.has(code)) next.delete(code); else next.add(code);
+    const next = new Map(current);
+    if (next.has(code)) next.delete(code); else next.set(code, eye);
     return next;
   });
-  const addPreset = (codes) => setPicked((current) => new Set([...current, ...codes.filter((code) => exams.some((item) => item.code === code))]));
+  const setItemEye = (code, value) => setPicked((current) => new Map(current).set(code, value));
+  const setAllEyes = (value) => {
+    setEye(value);
+    setPicked((current) => new Map([...current].map(([code]) => [code, value])));
+  };
+  const addPreset = (codes) => setPicked((current) => {
+    const next = new Map(current);
+    for (const code of codes) if (exams.some((item) => item.code === code) && !plannedCodes.has(code) && !next.has(code)) next.set(code, eye);
+    return next;
+  });
+  const rows = examRequestRows(exams, picked);
   return (
-    <Modal busy={busy} className="dialog dialog-wide exam-request-dialog" dirty={picked.size > 0} labelledBy="exam-request-heading" onClose={onCancel}>
+    <Modal busy={busy} className="dialog dialog-wide exam-request-dialog" dirty={dirty} labelledBy="exam-request-heading" onClose={onCancel}>
       <h2 id="exam-request-heading">検査依頼</h2>
       <p className="small">検査してほしい項目を選びます。{day === "本日" ? "今日" : `${day} `}のカルテに「予定」として入り、受付を「{statusLabel}」にします。</p>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
+      {fromPrevious ? <p className="muted small">前回（{formatDate(previous.date)}）の検査を選んであります。要らない項目は外してください。</p> : null}
       <div aria-label="よく使う組み合わせ" className="exam-request-presets" role="group">
         {NEXT_VISIT_PLAN_PRESETS.filter((preset) => preset.codes.length).map((preset) => (
           <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.codes)} type="button">＋{preset.label}</button>
@@ -480,21 +495,30 @@ export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointm
         <legend className="field-legend">検査項目</legend>
         {exams.map((item) => {
           const already = plannedCodes.has(item.code);
+          const on = picked.has(item.code);
           return (
-            <label className={`exam-request-item${picked.has(item.code) ? " is-picked" : ""}`} key={item.code}>
-              <input checked={picked.has(item.code)} disabled={already} onChange={() => toggle(item.code)} type="checkbox" />
-              <span>{item.name}</span>
-              {already ? <span className="tag">予定済</span> : null}
-            </label>
+            <div className={`exam-request-item${on ? " is-picked" : ""}`} key={item.code}>
+              <label className="exam-request-check">
+                <input checked={on} disabled={already} onChange={() => toggle(item.code)} type="checkbox" />
+                <span>{item.name}</span>
+                {already ? <span className="tag">予定済</span> : null}
+              </label>
+              {on && item.requiresEye !== false ? (
+                <span aria-label={`${item.name}の眼`} className="segmented exam-request-item-eye" role="group">
+                  {EXAM_REQUEST_EYES.map(([value, label]) => <button aria-pressed={picked.get(item.code) === value} key={value} onClick={() => setItemEye(item.code, value)} type="button">{label.slice(0, 1)}</button>)}
+                </span>
+              ) : null}
+            </div>
           );
         })}
       </fieldset>
       <div className="exam-request-eye">
-        <span className="field-legend">眼</span>
-        <span className="segmented" role="group" aria-label="検査する眼">
-          {EXAM_EYES.map(([value, label]) => <button aria-pressed={eye === value} key={value} onClick={() => setEye(value)} type="button">{label}</button>)}
+        <span className="field-legend">眼をまとめて</span>
+        <span className="segmented" role="group" aria-label="検査する眼（まとめて）">
+          {EXAM_REQUEST_EYES.map(([value, label]) => <button aria-pressed={eye === value && rows.every((row) => !row.eye || row.eye === value)} key={value} onClick={() => setAllEyes(value)} type="button">{label}</button>)}
         </span>
       </div>
+      {rows.length ? <p className="exam-request-confirm"><span className="field-legend">依頼する検査</span>{examRequestSummary(rows)}</p> : null}
       <p className="muted small">
         {appointmentLoading ? "受付を確認しています…" : appointment ? `受付: 現在「${appointment.label}」→「${statusLabel}」` : `${day === "本日" ? "本日" : `${day} `}の受付が見つからないため、受付の状態は変えずに予定だけ入れます。`}
       </p>
@@ -505,7 +529,7 @@ export function ExamRequestDialog({ catalog, plannedCodes, appointment, appointm
           disabled={busy || !picked.size || appointmentLoading}
           onClick={async () => {
             setBusy(true);
-            await onSubmit({ items: exams.filter((item) => picked.has(item.code)), eye });
+            await onSubmit({ items: rows, eye });
             setBusy(false);
           }}
           type="button"

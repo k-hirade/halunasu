@@ -1294,6 +1294,24 @@ fieldset:disabled .input::placeholder {
   gap: 10px;
 }
 
+/* 氏名を押すと患者ページ（カルテ画面）。患者番号は compact の帯で氏名の横に残す */
+.patient-banner-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.patient-banner-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.patient-banner-no {
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
 .patient-banner-flags {
   align-items: center;
   display: flex;

@@ -471,3 +471,13 @@ test("visual acuity text accepts the standard decimal steps and the usual writte
   assert.doesNotThrow(() => assertNewExamVisualAcuity({ od: { vaCorrected: "よく見える" } }, { od: { vaCorrected: "よく見える" } }));
   assert.throws(() => assertNewExamVisualAcuity({ od: { vaCorrected: "abc" } }, {}), (error) => error.statusCode === 400 && error.field === "content.exam.od.vaCorrected");
 });
+
+test("short-hand plan presets (視・圧 …) name every exam they contain", async () => {
+  const { NEXT_VISIT_PLAN_PRESETS } = await import("../src/index.js");
+  const short = { va: "視", iop: "圧", vf_static: "視野", vf_kinetic: "視野", oct_disc: "OCT", oct_retina: "OCT", dilation: "散", fundus_dilated: "散" };
+  for (const preset of NEXT_VISIT_PLAN_PRESETS.filter((item) => item.label.includes("・"))) {
+    const named = new Set(preset.label.split("・"));
+    const contained = new Set(preset.codes.map((code) => short[code] || code));
+    assert.deepEqual([...contained].sort(), [...named].sort(), `${preset.label} matches ${preset.codes.join(",")}`);
+  }
+});

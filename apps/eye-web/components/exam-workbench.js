@@ -453,7 +453,7 @@ export function ExamWorkbench({ encounterId }) {
           compact
           context={context}
           onProfileSaved={(saved) => setDetail((current) => ({ ...current, profile: saved }))}
-          patient={encounter.patientSnapshot}
+          patient={detail.patientNumber ? { ...encounter.patientSnapshot, primaryPatientNumber: detail.patientNumber } : encounter.patientSnapshot}
           profile={detail.profile}
         />
       </div>
