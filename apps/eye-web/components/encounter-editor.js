@@ -40,6 +40,7 @@ import { chartGuide, GUIDE_STATE_LABELS } from "../lib/chart-guide";
 import { approvalBriefOf, approvalGuideItem } from "../lib/approval";
 import { displayDrugName } from "../lib/drug-name";
 import { ApprovalBar, ApprovalTag } from "./chart-approval";
+import { useBillingHandoff } from "./use-billing-handoff";
 
 const SIDES = ["od", "os"];
 // 次へ（→）で選ぶ受付の状態。再計待は表示用の派生、取消はカルテのある受付にはできないので出さない。
@@ -289,6 +290,8 @@ export function EncounterEditor({ encounterId }) {
     return () => window.removeEventListener(SHORTCUT_HELP_EVENT, onHelp);
   }, []);
 
+  // 送信済みなら「送信済み 14:17」と出し、押すと再連携の確認になる（会計連携の一覧と同じ状態）
+  const [sent, reloadSent] = useBillingHandoff(encounterId, meta?.encounterDate, Boolean(context?.canReceive) && encounter?.status === "finalized" && !encounter?.amendment);
   if (error && !detail) return <LoadErrorPage message={error} />;
   if (!detail || !content) return <main className="eye-page"><p className="loading">読み込み中…</p></main>;
 
@@ -885,13 +888,13 @@ export function EncounterEditor({ encounterId }) {
             {context?.canReceive ? (
               <button
                 aria-label="送信"
-                className={`action-tile is-send${sendable ? " is-ready" : ""}`}
+                className={`action-tile is-send${sendable && sent?.state !== "handed_off" ? " is-ready" : ""}`}
                 disabled={!sendable}
                 onClick={openSend}
-                title={sendable ? "会計へ送信（K）" : futureDraft ? "受診日より前の下書きは送れません" : "確定後に送信できます"}
+                title={sendable ? `${sent && sent.state !== "pending" ? `${sent.label}。もう一度送る` : "会計へ送信"}（K）` : futureDraft ? "受診日より前の下書きは送れません" : "確定後に送信できます"}
                 type="button"
               >
-                <YenIcon /><span className="action-tile-label">送信</span>
+                <YenIcon />{sendable && sent && sent.state !== "pending" ? <span className="action-tile-label">{sent.lines[0]}<br />{sent.lines[1]}</span> : <span className="action-tile-label">送信</span>}
               </button>
             ) : null}
             {context?.canWrite ? (
@@ -1003,8 +1006,9 @@ export function EncounterEditor({ encounterId }) {
             try {
               const payload = await api("/v1/eye/billing/send", { method: "POST", body: { date: meta.encounterDate, encounterId } });
               // 会計連携の画面と同じく、レセコンが取り込む CSV をその場で保存する
-              if (payload.csv) downloadCsv(payload.csv, `eye-billing-${meta.encounterDate}-${String(payload.handoff?.handoffId || "").slice(-6)}.csv`);
+              if (payload.csv) downloadCsv(payload.csv, payload.fileName || `eye-billing-${meta.encounterDate}-${String(payload.handoff?.handoffId || "").slice(-6)}.csv`);
               setDialog(null);
+              reloadSent();
               setNotice(`会計へ送信しました（CSV を保存）。${payload.appointmentMoved ? "受付を「会計済」にしました。" : ""}${payload.appointmentError ? payload.appointmentError.message : ""}`);
             } catch (nextError) {
               setError(nextError.message);

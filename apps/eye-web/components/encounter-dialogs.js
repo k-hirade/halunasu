@@ -244,7 +244,7 @@ export function SendDialog({ patient, encounterId, encounterDate, error = "", on
   const groups = item ? Object.entries(item.items.reduce((acc, row) => ({ ...acc, [row.category]: [...(acc[row.category] || []), row] }), {})) : [];
   return (
     <Modal busy={busy} className="dialog send-dialog" closeOnBackdrop={false} labelledBy="send-heading" onClose={onCancel}>
-      <h2 id="send-heading">会計情報をレセコンへ送りますか？</h2>
+      <h2 id="send-heading">{item && item.handoff?.state !== "pending" ? "会計情報をもう一度レセコンへ送りますか？" : "会計情報をレセコンへ送りますか？"}</h2>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       <p className="send-who">
         <strong>{patient.displayName}</strong>
@@ -276,10 +276,12 @@ export function SendDialog({ patient, encounterId, encounterDate, error = "", on
         </div>
       ) : null}
       {item && SEND_STATE_NOTES[item.handoff?.state] ? <p className="alert alert-warn small">{SEND_STATE_NOTES[item.handoff.state]}</p> : null}
+      {/* 患者番号・数量が空なら送れない（API も止める）。直す場所を出す */}
+      {item?.blockers?.length ? <p className="alert alert-danger" role="alert">送れません。{item.blockers.map((entry) => entry.message).join(" ")}</p> : null}
       <p className="muted small">レセコンが取り込む CSV を保存します。受付が「会計待」なら「会計済」にします。</p>
       <div className="dialog-actions">
         <button className="btn btn-ghost" disabled={busy} onClick={onCancel} type="button">キャンセル</button>
-        <button autoFocus className="btn btn-primary" disabled={busy || state.loading || (!item && !state.error)} onClick={async () => { setBusy(true); await onSend(); setBusy(false); }} type="button">{busy ? "送信中…" : "送信"}</button>
+        <button autoFocus className="btn btn-primary" disabled={busy || state.loading || (!item && !state.error) || Boolean(item?.blockers?.length)} onClick={async () => { setBusy(true); await onSend(); setBusy(false); }} type="button">{busy ? "送信中…" : "送信"}</button>
       </div>
     </Modal>
   );

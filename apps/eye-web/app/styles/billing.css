@@ -913,3 +913,75 @@
     padding: 0 6px;
   }
 }
+
+/* 行を開けることを示す印（行頭の ▸。開いているときは ▾）。押す場所は行全体のまま */
+.bill-caret {
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+  left: 1px;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* 同じ日の 2 枚目以降のカルテ（「2枚目 14:05」） */
+.bill-sheet {
+  border: 1px solid var(--amber-line);
+  border-radius: 4px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* 連携できない理由（患者番号・数量が空） */
+.bill-blocker {
+  color: var(--red);
+  display: -webkit-box;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* 差分の表で、前回と違う値だけを強調する */
+.bill-diff-mark {
+  background: var(--amber-soft);
+  border-radius: 3px;
+  color: var(--amber);
+  font-weight: 700;
+  padding: 0 2px;
+}
+
+/* まとめて連携の確認: 誰を渡すか */
+.bill-bulk-list {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  list-style: none;
+  margin: 8px 0;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 0;
+}
+
+.bill-bulk-list li {
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 2.5em minmax(0, 1fr) auto minmax(0, 1fr);
+  padding: 6px 10px;
+}
+
+.bill-bulk-list li:first-child {
+  border-top: 0;
+}
+
+.more-menu-list .bill-menu-danger {
+  color: var(--red);
+}

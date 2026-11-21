@@ -87,7 +87,7 @@ import {
   isActiveAppointment
 } from "./appointments.js";
 import { advancedPatientSearch, loadPatientMarks, loadReceptionSettings, parseAdvancedSearch, routeReception } from "./reception.js";
-import { billingCsv, buildBillingEncounter, handoffListItem, handoffSnapshotOf, handoffStatus } from "./billing.js";
+import { billingCsv, billingFileName, buildBillingEncounter, csvDisposition, handoffBlockedMessage, handoffBlockers, handoffListItem, handoffSnapshotOf, handoffStatus, isHandoffCancelled, latestHandoffOf, sameDaySheets } from "./billing.js";
 import {
   applyDocumentUpdate,
   buildDocumentDraft,
@@ -1207,8 +1207,17 @@ async function routeEyeApiRequest(input = {}) {
     const day = await billingDay(eyeStore, platformStore, orgId, date);
     const selected = day.encounters.filter((item) => requested.has(item.encounterId));
     if (selected.length !== requested.size) throw badRequest("確定済みでないカルテ、または別の日のカルテが含まれています。", "encounterIds");
-    const { handoff, csv } = await createHandoff({ eyeStore, orgId, date, selected, actor, now, audit });
-    return created({ handoff, csv });
+    const blocked = handoffBlockedMessage(selected);
+    if (blocked) throw badRequest(blocked, "encounterIds");
+    const dayAppointments = await eyeStore.listAppointmentsByDate(orgId, date);
+    const { handoff, csv } = await createHandoff({ eyeStore, orgId, date, selected, dayAppointments, actor, now, audit });
+    // 受付の状態は 1 人分の連携と同じ扱い（会計待なら会計済）。受付の更新に失敗しても連携は取り消さない。
+    const appointments = [];
+    for (const target of selected) {
+      const settled = await settleAppointment({ eyeStore, orgId, dayAppointments, patientId: target.patientId, appointmentId: "", actor, now, audit });
+      appointments.push({ encounterId: target.encounterId, appointmentMoved: settled.appointmentMoved, appointmentError: settled.appointmentError });
+    }
+    return created({ handoff, csv, fileName: handoff.fileName, appointments });
   }
 
   // 1 人分の会計連携（デジカルの受付一覧の［会計］）。その人のカルテだけの CSV を作り、
@@ -1220,32 +1229,15 @@ async function routeEyeApiRequest(input = {}) {
     const day = await billingDay(eyeStore, platformStore, orgId, validated.date);
     const target = day.encounters.find((item) => item.encounterId === validated.encounterId);
     if (!target) throw badRequest("確定済みでないカルテ、または別の日のカルテです。", "encounterId");
-    const { handoff, csv } = await createHandoff({ eyeStore, orgId, date: validated.date, selected: [target], actor, now, audit });
-    const encounter = await requireEncounter(eyeStore, orgId, validated.encounterId);
+    const blocked = handoffBlockedMessage([target]);
+    if (blocked) throw badRequest(blocked, "encounterId");
     const dayAppointments = await eyeStore.listAppointmentsByDate(orgId, validated.date);
-    let appointment = null;
-    let appointmentMoved = false;
-    let appointmentError = null;
-    if (validated.appointmentId) {
-      appointment = dayAppointments.find((item) => item.appointmentId === validated.appointmentId && item.patientId === encounter.patientId) || null;
-      if (!appointment) appointmentError = { code: "appointment_not_found", message: "この患者のこの日の受付が見つかりません。" };
-    } else {
-      const candidates = dayAppointments.filter((item) => item.patientId === encounter.patientId && item.status === "checkout");
-      appointment = candidates.length === 1 ? candidates[0] : null;
-      if (candidates.length > 1) appointmentError = { code: "multiple_appointments", message: "会計待の受付が複数あるため、受付の状態は変えていません。" };
-    }
-    if (appointment && appointment.status === "checkout") {
-      try {
-        const saved = await moveAppointmentStatus({ eyeStore, orgId, current: appointment, status: "done", expectedRevision: appointment.revision, actor, now, audit });
-        appointment = saved.appointment;
-        appointmentMoved = saved.changed;
-      } catch (error) {
-        appointmentError = { code: toErrorCode(error.name || "Error"), message: error.message || "受付の状態を変えられませんでした。" };
-      }
-    }
+    const { handoff, csv } = await createHandoff({ eyeStore, orgId, date: validated.date, selected: [target], dayAppointments, appointmentId: validated.appointmentId, actor, now, audit });
+    const { appointment, appointmentMoved, appointmentError } = await settleAppointment({ eyeStore, orgId, dayAppointments, patientId: target.patientId, appointmentId: validated.appointmentId, actor, now, audit });
     return created({
       handoff,
       csv,
+      fileName: handoff.fileName,
       appointment: appointment ? appointmentView(appointment, { billingState: "handed_off", displayStatus: appointmentDisplayStatus(appointment, "handed_off") }) : null,
       appointmentMoved,
       appointmentError
@@ -1262,7 +1254,31 @@ async function routeEyeApiRequest(input = {}) {
     const csv = billingCsv(handoff.encounters);
     if (createHashHex(csv) !== handoff.csvSha256) throw conflictError("記録から作り直した CSV が、連携したときのものと一致しません。");
     await audit({ eventType: "eye.billing_handoff_redownloaded", targetType: "billing_handoff", targetId: handoffId, safePayload: { date: handoff.date, encounterCount: handoff.encounters.length } });
-    return { statusCode: 200, raw: Buffer.from(csv, "utf8"), headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="eye-billing-${handoff.date}-${handoffId.slice(-6)}.csv"` } };
+    const fallback = `eye-billing-${handoff.date}-${handoffId.slice(-6)}.csv`;
+    return { statusCode: 200, raw: Buffer.from(csv, "utf8"), headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": csvDisposition(handoff.fileName || fallback, fallback) } };
+  }
+
+  // 連携を取り消す（会計連携の行のメニュー）。そのカルテの最後の連携だけを取り消し、記録は消さずに取り消しの印を残す。
+  // カルテは未連携に戻り、受付が会計済なら会計待に戻す。レセコン側の取り消しは利用者が行う。
+  if (method === "POST" && parts.length === 6 && matches(parts.slice(0, 4), ["v1", "eye", "billing", "handoffs"]) && parts[5] === "cancel") {
+    requireAccess(context, EYE_RECEPTION_ROLES, "Billing access is required");
+    requirePlatformCsrf(input.headers || {}, context.session);
+    const validated = validateBillingSendInput(input.body || {});
+    const handoff = await eyeStore.getBillingHandoff(orgId, parts[4]);
+    if (!handoff || handoff.date !== validated.date) throw notFoundError("連携の記録が見つかりません。");
+    const entry = handoff.encounters.find((item) => item.encounterId === validated.encounterId);
+    if (!entry || isHandoffCancelled(handoff, validated.encounterId)) throw badRequest("この連携にはこのカルテが含まれていないか、もう取り消しています。", "encounterId");
+    const latest = latestHandoffOf(validated.encounterId, await eyeStore.listBillingHandoffsByDate(orgId, handoff.date));
+    if (latest?.handoffId !== handoff.handoffId) throw conflictError("このカルテはこのあとにも連携しています。最後の連携だけを取り消せます。");
+    const saved = await eyeStore.replaceBillingHandoff(orgId, {
+      ...handoff,
+      cancellations: [...(handoff.cancellations || []), { encounterId: validated.encounterId, at: now, by: actor }]
+    });
+    await audit({ eventType: "eye.billing_handoff_cancelled", targetType: "billing_handoff", targetId: handoff.handoffId, safePayload: { date: handoff.date, encounterId: validated.encounterId } });
+    const encounter = await requireEncounter(eyeStore, orgId, validated.encounterId);
+    const dayAppointments = await eyeStore.listAppointmentsByDate(orgId, handoff.date);
+    const reverted = await settleAppointment({ eyeStore, orgId, dayAppointments, patientId: encounter.patientId, appointmentId: validated.appointmentId, from: "done", to: "checkout", actor, now, audit });
+    return ok({ handoff: handoffListItem(saved), appointmentMoved: reverted.appointmentMoved, appointmentError: reverted.appointmentError });
   }
 
   if (method === "GET" && matches(parts, ["v1", "eye", "drug-presets"])) {
@@ -1602,8 +1618,15 @@ async function buildWorklist(eyeStore, platformStore, orgId) {
     if (patient) names.set(patientId, { displayName: patient.displayName, displayNameKana: patient.displayNameKana || "", status: patient.status });
   }
   const activePaperFiles = paperFiles.filter((item) => names.get(item.patientId)?.status !== "merged");
+  // 同じ日に同じ患者のカルテが 2 枚以上あるときは「2枚目」と作った時刻を出す（確定済みの 1 枚目と見分ける）
+  const sheets = new Map();
+  for (const date of new Set(draftEncounters.slice(0, WORKLIST_ITEM_LIMIT).map((item) => item.encounterDate))) {
+    const sameDay = (await eyeStore.listEncountersByDate(orgId, date)).filter((item) => item.status === "finalized" || item.status === "draft");
+    for (const [encounterId, sheet] of sameDaySheets(sameDay)) sheets.set(encounterId, sheet);
+  }
   return {
     draftEncounters: draftEncounters.slice(0, WORKLIST_ITEM_LIMIT).map((item) => ({
+      ...(sheets.get(item.encounterId) ? { sheet: sheets.get(item.encounterId), createdAt: item.createdAt || null } : {}),
       encounterId: item.encounterId,
       patientId: item.patientId,
       patientName: item.patientSnapshot?.displayName || "",
@@ -1804,6 +1827,8 @@ async function billingDay(eyeStore, platformStore, orgId, date) {
     if (!patients.has(patientId)) patients.set(patientId, await Promise.resolve().then(() => platformStore.getPatient(orgId, patientId)).catch(() => null));
   }
   const usedDocuments = new Set();
+  // 同じ日の同じ患者の 2 枚目以降（「2枚目」と作った時刻を出す）
+  const sheets = sameDaySheets(encounters.filter((item) => item.status === "finalized" || item.status === "draft"));
   const billing = finalized.map((encounter) => {
     const documents = (documentsByPatient.get(encounter.patientId) || []).filter((item) => !usedDocuments.has(item.documentId));
     for (const document of documents) usedDocuments.add(document.documentId);
@@ -1812,8 +1837,8 @@ async function billingDay(eyeStore, platformStore, orgId, date) {
       ...encounter,
       patientSnapshot: { ...encounter.patientSnapshot, primaryPatientNumber: current?.primaryPatientNumber || "" }
     }, documents);
-    // 承認待ち・差し戻しでも会計は止めない（一覧に「未承認」と出す）
-    return { ...built, handoff: handoffStatus(built, handoffs), approval: approvalBrief(encounter) };
+    // 承認待ち・差し戻しでも会計は止めない（一覧に「未承認」と出す）。患者番号・数量が空なら blockers で知らせ、連携は止める。
+    return { ...built, patientId: encounter.patientId, createdAt: encounter.createdAt || null, sheet: sheets.get(encounter.encounterId) || null, blockers: handoffBlockers(built), handoff: handoffStatus(built, handoffs), approval: approvalBrief(encounter) };
   });
   // 再連携が必要なものには、修正の理由（その版を確定したときの理由）を添える。
   for (const item of billing) {
@@ -1830,6 +1855,8 @@ async function billingDay(eyeStore, platformStore, orgId, date) {
       patientSnapshot: { ...item.patientSnapshot, primaryPatientNumber: patients.get(item.patientId)?.primaryPatientNumber || item.patientSnapshot?.primaryPatientNumber || "" },
       amendmentReason: item.amendment?.reason || "",
       amendmentRequestedAt: item.amendment?.requestedAt || null,
+      createdAt: item.createdAt || null,
+      sheet: sheets.get(item.encounterId) || null,
       handoff: lastHandoffOf(item.encounterId, handoffs)
     })),
     handoffs: handoffs.sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt))).map(handoffListItem)
@@ -1837,9 +1864,7 @@ async function billingDay(eyeStore, platformStore, orgId, date) {
 }
 
 function lastHandoffOf(encounterId, handoffs) {
-  const latest = handoffs
-    .filter((handoff) => handoff.encounters.some((item) => item.encounterId === encounterId))
-    .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))[0];
+  const latest = latestHandoffOf(encounterId, handoffs);
   if (!latest) return { state: "pending" };
   const entry = latest.encounters.find((item) => item.encounterId === encounterId);
   return { state: "handed_off", handoffId: latest.handoffId, version: entry.version, at: latest.createdAt, by: latest.createdBy };
@@ -1948,12 +1973,24 @@ async function billingStatesByPatient(eyeStore, platformStore, orgId, date, enco
 }
 
 // 会計連携の記録を作る（まとめての連携と 1 人分の連携で共通）。
-async function createHandoff({ eyeStore, orgId, date, selected, actor, now, audit }) {
+async function createHandoff({ eyeStore, orgId, date, selected, dayAppointments = [], appointmentId = "", actor, now, audit }) {
   const csv = billingCsv(selected);
+  const handoffId = createId("ebh");
+  const fileName = billingFileName({
+    date,
+    handoffId,
+    again: selected.some((item) => item.handoff && item.handoff.state !== "pending"),
+    entries: selected.map((item) => ({
+      queueNumber: queueNumberOf(dayAppointments, item.patientId, appointmentId),
+      patientNumber: item.patient?.primaryPatientNumber || "",
+      version: item.version
+    }))
+  });
   const handoff = {
-    handoffId: createId("ebh"),
+    handoffId,
     orgId,
     date,
+    fileName,
     encounters: selected.map(handoffSnapshotOf),
     csvSha256: createHashHex(csv),
     createdBy: actor,
@@ -1962,6 +1999,41 @@ async function createHandoff({ eyeStore, orgId, date, selected, actor, now, audi
   await eyeStore.createBillingHandoff(orgId, handoff);
   await audit({ eventType: "eye.billing_handed_off", targetType: "billing_handoff", targetId: handoff.handoffId, safePayload: { date, encounterCount: selected.length } });
   return { handoff, csv };
+}
+
+// ファイル名に使う受付番号。指定の受付、なければその患者のこの日の受付（取消・不在を除く）で番号のあるもの。
+function queueNumberOf(dayAppointments, patientId, appointmentId = "") {
+  const mine = dayAppointments.filter((item) => item.patientId === patientId);
+  const chosen = (appointmentId && mine.find((item) => item.appointmentId === appointmentId))
+    || mine.find((item) => item.status === "checkout" && item.queueNumber)
+    || mine.find((item) => item.queueNumber && !["cancelled", "absent", "no_show"].includes(item.status));
+  return chosen?.queueNumber || "";
+}
+
+// 連携に合わせて受付の状態を動かす（既定は 会計待 → 会計済、取り消しは 会計済 → 会計待）。
+// 受付の指定があればそれ、なければその患者の from の受付がちょうど 1 件のとき。失敗しても連携は取り消さず appointmentError で知らせる。
+async function settleAppointment({ eyeStore, orgId, dayAppointments, patientId, appointmentId = "", from = "checkout", to = "done", actor, now, audit }) {
+  let appointment = null;
+  let appointmentMoved = false;
+  let appointmentError = null;
+  if (appointmentId) {
+    appointment = dayAppointments.find((item) => item.appointmentId === appointmentId && item.patientId === patientId) || null;
+    if (!appointment) appointmentError = { code: "appointment_not_found", message: "この患者のこの日の受付が見つかりません。" };
+  } else {
+    const candidates = dayAppointments.filter((item) => item.patientId === patientId && item.status === from);
+    appointment = candidates.length === 1 ? candidates[0] : null;
+    if (candidates.length > 1) appointmentError = { code: "multiple_appointments", message: `${from === "checkout" ? "会計待" : "会計済"}の受付が複数あるため、受付の状態は変えていません。` };
+  }
+  if (appointment && appointment.status === from) {
+    try {
+      const saved = await moveAppointmentStatus({ eyeStore, orgId, current: appointment, status: to, expectedRevision: appointment.revision, actor, now, audit });
+      appointment = saved.appointment;
+      appointmentMoved = saved.changed;
+    } catch (error) {
+      appointmentError = { code: toErrorCode(error.name || "Error"), message: error.message || "受付の状態を変えられませんでした。" };
+    }
+  }
+  return { appointment, appointmentMoved, appointmentError };
 }
 
 async function requireAppointment(eyeStore, orgId, appointmentId) {

@@ -98,14 +98,17 @@ export function UsersSection({ onDirtyChange, context }) {
             <table className="data-table admin-table users-table">
               <thead>
                 <tr>
+                  {/* 「編集」は左端に固定する（列が多くて横にはみ出しても押せるように） */}
+                  <th aria-label="操作" className="users-edit" scope="col" />
                   <th scope="col">ログイン ID</th><th scope="col">利用者名</th><th scope="col">役割</th><th scope="col">施設管理権限</th><th scope="col">状態</th>
                   {manageable ? <><th scope="col">最終更新</th><th scope="col">最終ログイン</th><th scope="col">パスワード更新</th></> : null}
-                  <th scope="col">印刷用の氏名</th><th scope="col">承認</th><th aria-label="操作" scope="col" />
+                  <th scope="col">印刷用の氏名</th><th scope="col">承認</th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((item) => (
                   <tr className={isActive(item) ? "" : "is-off"} key={item.memberId}>
+                    <td className="admin-edit users-edit"><button aria-label={`${item.displayName}を編集`} className="btn btn-ghost btn-sm" onClick={() => setDialog({ mode: "edit", memberId: item.memberId })} type="button">✎ 編集</button></td>
                     <td className="mono">{item.loginId}</td>
                     <td><strong>{item.displayName}</strong>{item.memberId === context?.memberId ? <span className="muted small user-self">（自分）</span> : null}</td>
                     <td>{memberRoleText(item.eyeRoles)}</td>
@@ -120,7 +123,6 @@ export function UsersSection({ onDirtyChange, context }) {
                     ) : null}
                     <td>{item.printName ? item.printName : <span className="muted">{printableStaffName(item.displayName)}（自動）</span>}</td>
                     <td className="users-approval">{[item.approver ? "承認者" : "", item.requiresApproval ? "承認が必要" : ""].filter(Boolean).join("・") || <span className="muted">—</span>}</td>
-                    <td className="admin-edit"><button aria-label={`${item.displayName}を編集`} className="btn btn-ghost btn-sm" onClick={() => setDialog({ mode: "edit", memberId: item.memberId })} type="button">✎ 編集</button></td>
                   </tr>
                 ))}
               </tbody>

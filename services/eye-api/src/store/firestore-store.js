@@ -168,6 +168,16 @@ export class FirestoreEyeStore {
     return docs(await this.orgCollection(orgId, collections.eyeBillingHandoffs).where("date", "==", date).get());
   }
 
+  // 連携の記録の書き換え（取り消しの印を足すだけ）。記録がなければ NotFound。
+  async replaceBillingHandoff(orgId, handoff) {
+    return this.db.runTransaction(async (transaction) => {
+      const ref = this.doc(eyeBillingHandoffPath(orgId, handoff.handoffId));
+      if (!dataOrNull(await transaction.get(ref))) throw storeError("NotFoundError", 404, "billing handoff not found");
+      transaction.set(ref, handoff);
+      return handoff;
+    });
+  }
+
   async createFile(orgId, file) {
     await this.doc(eyeFilePath(orgId, file.fileId)).create(file);
     return file;

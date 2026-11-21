@@ -375,7 +375,8 @@ export function HomeWorkspace() {
         date: item.encounterDate,
         name: item.patientName,
         kana: item.patientNameKana,
-        state: item.amending ? "修正中" : "下書き",
+        // 同じ日の同じ患者の 2 枚目以降は、何枚目かと作った時刻で見分ける（確定済みの 1 枚目と取り違えない）
+        state: `${item.amending ? "修正中" : "下書き"}${item.sheet ? ` ${item.sheet.index}枚目${item.createdAt ? ` ${formatClock(item.createdAt)}` : ""}` : ""}`,
         detail: [item.updatedAt ? `最終保存 ${savedAt(item.updatedAt, date)}` : "", item.updatedBy].filter(Boolean).join(" "),
         action: "カルテを開く"
       }));
