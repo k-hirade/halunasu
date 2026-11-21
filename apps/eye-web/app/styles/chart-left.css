@@ -535,11 +535,14 @@
   width: max-content;
 }
 
-.btn.cl-menu-item {
+/* 共通の .btn（中央寄せ・1 行）より強く指定し、書式名と説明を左寄せで折り返す */
+.more-menu-list .btn.cl-menu-item {
   align-items: flex-start;
   display: grid;
   gap: 2px;
+  justify-content: stretch;
   justify-items: start;
+  line-height: 1.4;
   text-align: left;
   white-space: normal;
   width: 100%;

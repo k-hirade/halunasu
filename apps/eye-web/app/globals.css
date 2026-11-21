@@ -526,6 +526,10 @@ fieldset:disabled .input::placeholder {
   white-space: nowrap;
 }
 
+.field-mark::after {
+  content: attr(data-mark);
+}
+
 .field-mark.is-optional {
   background: none;
   border-color: var(--line-strong);

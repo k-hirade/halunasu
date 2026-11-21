@@ -140,7 +140,7 @@ export function HistoryTab({ history, editable, onCopy, changes, previous, highl
   const pickedId = showIndex ? (filtered.some((item) => item.encounterId === picked) ? picked : filtered[0]?.encounterId || "") : "";
   const shown = pickedId ? filtered.filter((item) => item.encounterId === pickedId) : filtered;
   // その日の画像を各カードに小さく出す（患者の画像を 1 回だけ読む）
-  const images = usePatientImages(history[0]?.patientId || "", null);
+  const images = usePatientImages(history[0]?.patientId || "", null, shown);
 
   return (
     <div className="history-tab">

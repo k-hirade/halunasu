@@ -211,7 +211,8 @@ export function HistoryImages({ files = [], urls = {}, failed = {}, onOpen }) {
 }
 
 // 患者の画像（診療履歴のカード用）。一覧とサムネイルの URL、開いた画像の表示窓を持つ。
-export function usePatientImages(patientId, context) {
+// サムネイルを読むのは、encounters（表示する履歴）のどれかの日の画像だけ。
+export function usePatientImages(patientId, context, encounters = []) {
   const api = useEyeApi();
   const objectUrl = useFileObjectUrl();
   const [files, setFiles] = useState([]);
@@ -222,7 +223,8 @@ export function usePatientImages(patientId, context) {
     api(`/v1/eye/patients/${patientId}/files`).then((payload) => { if (alive) setFiles((payload.files || []).filter(isImageFile)); }).catch(() => {});
     return () => { alive = false; };
   }, [api, patientId]);
-  const thumbs = useFileUrls(files.slice(0, THUMB_LIMIT).map((file) => file.fileId));
+  const shown = files.filter((file) => encounters.some((encounter) => encounterImages([file], encounter).length));
+  const thumbs = useFileUrls(shown.slice(0, THUMB_LIMIT).map((file) => file.fileId));
   async function open(file) {
     try {
       setViewing({ file, url: await objectUrl(file.fileId) });

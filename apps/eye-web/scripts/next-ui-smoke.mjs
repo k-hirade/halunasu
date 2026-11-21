@@ -863,7 +863,7 @@ async function runDoctorFlow(browser) {
   await page.locator(".doc-preview-pane .ls-to-inst").filter({ hasText: "県立中央病院 御中" }).waitFor();
   assert.equal(await page.locator(".doc-preview-pane .ls-to-doctor").count(), 0, "no doctor line when addressed to the institution");
   await page.getByRole("button", { name: "印刷プレビュー" }).click();
-  await page.waitForURL(/\/documents\/[^/]+\/print$/u);
+  await page.waitForURL(/\/documents\/[^/]+\/print(\?|$)/u);
   await page.locator(".sheet").getByText("県立中央病院").waitFor();
   await page.locator(".sheet .ls-to-inst").filter({ hasText: "県立中央病院 御中" }).waitFor();
   assert.equal(await page.locator(".sheet .print-watermark").count(), 1);
