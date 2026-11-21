@@ -37,11 +37,11 @@
 /* ツールチップ（マウスを載せたとき・キーボードで選んだとき） */
 .eh-tool[data-tip]::after {
   background: var(--text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--surface);
   content: attr(data-tip);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
   left: 50%;
   opacity: 0;
   padding: 4px 8px;
@@ -188,7 +188,7 @@
   border-radius: 999px;
   display: inline-block;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   line-height: 20px;
   min-width: 24px;
   padding: 0 8px;
@@ -239,7 +239,7 @@
 .admin-radio legend {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-bottom: 6px;
   padding: 0;
   width: 100%;
@@ -256,7 +256,7 @@
 .admin-row-label {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .admin-static {
@@ -279,7 +279,7 @@
 .admin-password {
   background: var(--amber-soft);
   border: 1px solid var(--amber-line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 10px 12px;
 }
 
@@ -289,7 +289,7 @@
 
 .admin-password code {
   font-size: var(--fs-lg);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
   letter-spacing: 0.06em;
   user-select: all;
 }
@@ -317,7 +317,7 @@
 
 .users-table .user-off {
   color: var(--red);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 /* 診療時間（曜日ごとの行） */
@@ -340,7 +340,7 @@
 }
 
 .admin-hours-day {
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   text-align: center;
 }
 
@@ -371,7 +371,7 @@
 }
 
 .report-label {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .report-range {
@@ -388,7 +388,7 @@
 
 .report-hint.is-error {
   color: var(--red);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .report-result,
@@ -412,7 +412,7 @@
 }
 
 .report-result-head h3 .muted {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   margin-left: 6px;
 }
 
@@ -432,20 +432,20 @@
 .report-totals div {
   background: var(--surface-muted);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
 }
 
 .report-totals dt {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .report-totals dd {
   font-size: var(--fs-xl);
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: var(--fw-bold);
   margin: 0;
 }
 
@@ -480,7 +480,7 @@
   color: var(--text-soft);
   display: grid;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding-top: 8px;
 }
 

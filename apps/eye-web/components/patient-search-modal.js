@@ -17,6 +17,7 @@ import { hasSearchOptions, monthRange, searchOptionsBody } from "../lib/receptio
 import { DateInput } from "./date-input";
 import { savedMessage } from "../lib/reception-flow";
 import { ToastSlot, useToast } from "./reception-toast";
+import { ChevronIcon, CloseIcon } from "./chart-icons";
 
 const EMPTY_OPTIONS = Object.freeze({ history: "", historyAll: false, diagnosis: "", diagnosisAll: false, visitFrom: "", visitTo: "", phone: "" });
 
@@ -187,7 +188,7 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
               type="search"
               value={query}
             />
-            {query ? <button aria-label="入力を消す" className="btn btn-ghost btn-sm" onClick={() => { setQuery(""); inputRef.current?.focus(); }} type="button">×</button> : null}
+            {query ? <button aria-label="入力を消す" className="btn btn-ghost btn-sm" onClick={() => { setQuery(""); inputRef.current?.focus(); }} type="button"><CloseIcon /></button> : null}
             <button
               aria-controls="ps-options"
               aria-expanded={optionsOpen}
@@ -196,7 +197,7 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
               onClick={() => { setDraftOptions(applied); setOptionsOpen(!optionsOpen); }}
               title="診療履歴・傷病名・受診期間・電話番号で絞る"
               type="button"
-            >▼</button>
+            ><ChevronIcon /></button>
           </div>
           {canRegister ? (
             <button className="btn btn-primary ps-register" onClick={() => setSub({ kind: "register", initial: registerInitial(trimmed) })} type="button">新規患者登録</button>

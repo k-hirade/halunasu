@@ -8,6 +8,7 @@ import { pointsLabel, useMasterLookup } from "./chart-points";
 import { PHRASE_TARGET_LABELS } from "../lib/format";
 import { groupPhrasesBySoap, soapFilterOptions } from "../lib/chart-soap";
 import { displayDrugName } from "../lib/drug-name";
+import { EditIcon, PlusIcon } from "./chart-icons";
 
 // 右のオーダー欄の区分タブ（デジカルの 2 段の区分 + すべて）。key はショートカットの数字キー。
 export const ORDER_CATEGORIES = [
@@ -319,7 +320,7 @@ function RegularSection({ regular, editable, onApply, onEdit }) {
               <span className="order-item-name">{item.name}</span>
               <span className="muted small">処方{item.prescriptions.filter((row) => row.kind !== "comment").length}・検査{item.orders.filter((row) => row.kind !== "comment").length}</span>
             </button>
-            {onEdit ? <button aria-label={`定期「${item.name}」を編集`} className="col-tool" onClick={() => onEdit(item)} type="button">✎</button> : null}
+            {onEdit ? <button aria-label={`定期「${item.name}」を編集`} className="col-tool" onClick={() => onEdit(item)} type="button"><EditIcon /></button> : null}
           </div>
         ))}
       </div>
@@ -362,7 +363,7 @@ function SetTree({ orderSets, setFolders, editable, canManageSets, onApplySet, o
   return (
     <div className="set-tree">
       {canManageSets && editable ? (
-        <button className="btn btn-chip set-create" onClick={onCreateSet} type="button">＋ 現在のカルテからセット</button>
+        <button className="btn btn-chip set-create" onClick={onCreateSet} type="button"><PlusIcon />現在のカルテからセット</button>
       ) : null}
       {sets.length === 0 && folders.length === 0 ? <p className="muted small">セットはまだありません。{canManageSets ? "今のカルテの内容からセットを作れます。" : ""}</p> : null}
       {childrenOf("").map((folder) => folderNode(folder))}

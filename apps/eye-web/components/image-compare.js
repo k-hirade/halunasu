@@ -7,6 +7,7 @@ import { byNewest, FILE_KIND_LABELS, FilePreview, isImageFile, shortDate, ThumbI
 import { PatientBanner } from "./patient-banner";
 import { EYE_LABELS, formatDate } from "../lib/format";
 import { filesOnDate, followupColumns, followupDates, prefersFollowup, resolveFollowupDates } from "../lib/image-followup";
+import { BackIcon, PlusIcon } from "./chart-icons";
 
 const COMPARE_KINDS = Object.keys(FILE_KIND_LABELS).filter((kind) => kind !== "paper_chart" && kind !== "face_photo");
 const EYE_FILTERS = [["", "すべて"], ["od", "右眼"], ["os", "左眼"]];
@@ -207,7 +208,7 @@ export function ImageCompare({ patientId }) {
 
   const byId = new Map(candidates.map((item) => [item.fileId, item]));
   const canUpload = Boolean(context?.canWriteDocuments);
-  const uploadButton = canUpload ? <button className="btn btn-ghost" onClick={() => setUploading(true)} type="button">＋取り込む</button> : null;
+  const uploadButton = canUpload ? <button className="btn btn-ghost" onClick={() => setUploading(true)} type="button"><PlusIcon />取り込む</button> : null;
 
   return (
     <main className="eye-page cmp-page" ref={pageRef}>
@@ -217,14 +218,14 @@ export function ImageCompare({ patientId }) {
             actions={uploadButton}
             compact
             context={context}
-            leading={<Link className="back-link" href={`/patients/${patientId}`}>← 患者ページ</Link>}
+            leading={<Link className="back-link" href={`/patients/${patientId}`}><BackIcon />患者ページ</Link>}
             onProfileSaved={setProfile}
             patient={patient}
             profile={profile}
           />
         </div>
       ) : (
-        <Link className="back-link" href={`/patients/${patientId}`}>← 患者ページ</Link>
+        <Link className="back-link" href={`/patients/${patientId}`}><BackIcon />患者ページ</Link>
       )}
       <div className="cmp-head">
         <h2>画像の比較</h2>

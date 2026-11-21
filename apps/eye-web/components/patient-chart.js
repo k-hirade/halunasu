@@ -15,6 +15,7 @@ import { PatientSummaryPane } from "./patient-summary-pane";
 import { TrendPanel } from "./trend-chart";
 import { VaIopView } from "./va-iop-view";
 import { useMediaQuery } from "./use-media-query";
+import { BackIcon } from "./chart-icons";
 import {
   downloadJson,
   APPOINTMENT_PURPOSE_LABELS,
@@ -151,7 +152,7 @@ export function PatientChart({ patientId }) {
           )}
           compact
           context={context}
-          leading={<Link aria-label="ホームへ戻る" className="back-link" href="/">←</Link>}
+          leading={<Link aria-label="ホームへ戻る" className="back-link" href="/"><BackIcon /></Link>}
           onProfileSaved={(saved) => setChart((current) => ({ ...current, profile: saved }))}
           patient={patient}
           profile={chart.profile}

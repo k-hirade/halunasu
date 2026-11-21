@@ -5,6 +5,7 @@ import { useEyeApi } from "./eye-api";
 import { SectionHead, SettingsDialog } from "./settings-master";
 import { formatDateTime } from "../lib/format";
 import { BUILTIN_CHART_TEMPLATES } from "../lib/chart-soap";
+import { EditIcon } from "./chart-icons";
 
 const MAX_TEXT = 2000;
 
@@ -87,7 +88,7 @@ export function ChartTemplatesSection({ context }) {
                     <td className="admin-desc"><span className="chart-template-preview">{template.text || <span className="muted">未設定</span>}</span></td>
                     <td className="admin-state">{template.text ? (template.active ? "使う" : <span className="muted">使わない</span>) : <span className="muted">—</span>}</td>
                     <td className="admin-edit">
-                      {canEdit(template) ? <button aria-label={`${template.resolvedName || template.displayName}の記載の型を編集`} className="btn btn-ghost btn-sm" onClick={() => open(template)} type="button">✎ 編集</button> : null}
+                      {canEdit(template) ? <button aria-label={`${template.resolvedName || template.displayName}の記載の型を編集`} className="btn btn-ghost btn-sm" onClick={() => open(template)} type="button"><EditIcon />編集</button> : null}
                     </td>
                   </tr>
                 ))}

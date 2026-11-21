@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useEyeApi } from "./eye-api";
 import { Modal } from "./modal";
 import { isImeKey } from "../lib/modal";
+import { ChevronIcon, PlusIcon } from "./chart-icons";
 
 // 薬剤・セット・定型文・利用者に共通の「一覧 + 編集ダイアログ」（デジカルの施設管理と同じく、行の［編集］でモーダルを開く）。
 // 保存はダイアログの[保存]の1か所だけ。表の中で直接は直さない（途中の値が保存される不具合を避ける）。
@@ -106,7 +107,7 @@ export function MasterToolbar({ query, onQuery, searchLabel, placeholder, addLab
   return (
     <div className="master-toolbar">
       <input aria-label={searchLabel} className="input master-search" onChange={(event) => onQuery(event.target.value)} placeholder={placeholder} type="search" value={query} />
-      {onAdd ? <button className="btn btn-primary" onClick={onAdd} type="button">＋ {addLabel}</button> : null}
+      {onAdd ? <button className="btn btn-primary" onClick={onAdd} type="button"><PlusIcon />{addLabel}</button> : null}
     </div>
   );
 }
@@ -143,7 +144,7 @@ export function MasterRows({ items, idKey, selectedId, onOpen, renderRow, render
 }
 
 export function EmptyList({ total, canEdit, addLabel, noun }) {
-  if (total === 0) return <p className="empty master-empty">まだ登録されていません。{canEdit ? `「＋ ${addLabel}」から登録します。` : ""}</p>;
+  if (total === 0) return <p className="empty master-empty">まだ登録されていません。{canEdit ? `「${addLabel}」から登録します。` : ""}</p>;
   return <p className="empty master-empty">該当する{noun}はありません。</p>;
 }
 
@@ -156,7 +157,7 @@ export function InactiveGroup({ items, forceOpen, children }) {
     <div className="master-group master-inactive">
       <h3 className="master-group-head">
         <button aria-expanded={expanded} className="flow-group-toggle" onClick={() => setOpen(!open)} type="button">
-          {expanded ? "▼" : "▶"} 停止中 <span className="master-count">{items.length}</span>
+          <ChevronIcon dir={expanded ? "down" : "right"} />停止中 <span className="master-count">{items.length}</span>
         </button>
         <span className="muted small">カルテの候補には出ません</span>
       </h3>
@@ -196,7 +197,6 @@ export function MasterEditorPanel({ editor, title, canEdit, children, extraActio
           <button aria-label="一覧に戻る" className="btn btn-ghost master-panel-back" onClick={editor.close} type="button">‹ 戻る</button>
           <h2 className="master-panel-title" tabIndex={-1}>{title}</h2>
           {inactive ? <span className="tag">停止中</span> : null}
-          <button aria-label="編集を閉じる" className="master-panel-close" onClick={editor.close} type="button">×</button>
         </header>
         {editor.pending ? (
           <div className="master-guard" role="alert">
@@ -274,7 +274,6 @@ export function SettingsDialog({ title, busy = false, error = "", onClose, onSub
         <header className="master-panel-head">
           <button aria-label="閉じて一覧に戻る" className="btn btn-ghost master-panel-back" disabled={busy} onClick={onClose} type="button">‹ 戻る</button>
           <h2 className="master-panel-title" id={titleId}>{title}</h2>
-          <button aria-label="閉じる" className="master-panel-close" disabled={busy} onClick={onClose} type="button">×</button>
         </header>
         {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
         <fieldset className="master-panel-body" disabled={busy}>{children}</fieldset>

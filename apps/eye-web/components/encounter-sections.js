@@ -12,6 +12,7 @@ import { examExtrasHaveValues, ExamExtras } from "./encounter-extras";
 import { AxisField, ClockField, DiopterField, moveToNextOnEnter, NumberField, VaDatalist, VaField } from "./exam-inputs";
 import { useMediaQuery } from "./use-media-query";
 import { hasExamValues } from "../lib/exam-record";
+import { ChevronIcon, CloseIcon, PlusIcon } from "./chart-icons";
 import {
   EYE_LABELS,
   EYE_SHORT,
@@ -370,7 +371,7 @@ function ChartExam({ content, prevExam, previousDate, confirmations, onConfirm, 
       return (
         <span className="xt-confirmed">
           <span className="exam-confirmed" title="確認済み">✓ {confirmation.by?.displayName} {formatTime(confirmation.at)}</span>
-          {canConfirm ? <button aria-label={`${EYE_LABELS[side]}の確認を取り消す`} className="xt-unconfirm" onClick={() => onConfirm(side, false)} type="button">×</button> : null}
+          {canConfirm ? <button aria-label={`${EYE_LABELS[side]}の確認を取り消す`} className="xt-unconfirm" onClick={() => onConfirm(side, false)} type="button"><CloseIcon size={14} /></button> : null}
         </span>
       );
     }
@@ -429,7 +430,7 @@ function ChartExam({ content, prevExam, previousDate, confirmations, onConfirm, 
       ) : null}
       <div className="xt-cell xt-detail-toggle" style={place(9, "1 / -1", 11, "1 / -1")}>
         <button aria-expanded={detailOpen} className="link-button" onClick={() => setDetailOpen(!detailOpen)} title="他覚屈折・矯正の種類・眼圧の時刻・近見視力・瞳孔・角膜曲率・RAPD・眼位・眼球運動" type="button">
-          {detailOpen ? "▾ 他覚屈折・矯正の種類・眼圧の時刻 ／ 瞳孔・眼位など" : "▸ 他覚屈折・矯正の種類・眼圧の時刻 ／ 瞳孔・眼位など"}
+          <ChevronIcon dir={detailOpen ? "down" : "right"} />他覚屈折・矯正の種類・眼圧の時刻 ／ 瞳孔・眼位など
         </button>
         {detailOpen ? (
           <label className="check-line xt-myopia">
@@ -661,7 +662,7 @@ function OrderChecklist({ content, catalog, rows, editable, setStatus, remove, a
             <button className="link-button" onClick={() => setAdding(false)} type="button">閉じる</button>
           </div>
         ) : (
-          <button className="link-button checklist-add-open" onClick={() => setAdding(true)} type="button">＋ 検査を追加</button>
+          <button className="link-button checklist-add-open" onClick={() => setAdding(true)} type="button"><PlusIcon />検査を追加</button>
         )
       ) : null}
     </div>
@@ -703,7 +704,7 @@ export function DilationFlags({ content, update, editable, now = Date.now(), var
     if (!editable) return active ? <span className={`dilation-chip is-static${ready ? " is-ready" : " is-active"}`}>{label}</span> : null;
     return (
       <details className="more-menu dilation-menu">
-        <summary className={`btn btn-chip dilation-chip${active ? (ready ? " is-ready" : " is-active") : ""}`} title={ready ? "20分を過ぎました（診察可能の目安）" : undefined}>{label} ▾</summary>
+        <summary className={`btn btn-chip dilation-chip${active ? (ready ? " is-ready" : " is-active") : ""}`} title={ready ? "20分を過ぎました（診察可能の目安）" : undefined}>{label}<ChevronIcon /></summary>
         <div className="more-menu-list">
           {active ? (
             <button className="btn btn-ghost" onClick={(event) => { closeMenu(event); cancel(); }} type="button">散瞳を取り消す</button>
@@ -849,7 +850,7 @@ export function OpticalSection({ content, update, editable, encounterId }) {
           </div>
           <div className="optical-details">
             <button aria-controls={`optical-details-${encounterId}`} aria-expanded={detailsOpen} className="link-button" onClick={() => setDetailsOpen(!detailsOpen)} type="button">
-              {detailsOpen ? "▾" : "▸"} 詳細{contact ? "（装用方法・交換周期）" : "（素材・コート・カラー・装用方法）"}
+              <ChevronIcon dir={detailsOpen ? "down" : "right"} />詳細{contact ? "（装用方法・交換周期）" : "（素材・コート・カラー・装用方法）"}
             </button>
             {!detailsOpen && detailSummary ? <span className="optical-details-summary">{detailSummary}</span> : null}
             {detailsOpen ? (

@@ -129,7 +129,7 @@ const STATES = {
   // 受付・予約・検索・登録
   reception: { path: "reception" },
   "reception-dark": { path: "reception" },
-  "reception-filter": { path: "reception", run: async (page) => page.getByRole("button", { name: "▼ 絞り込み" }).click() },
+  "reception-filter": { path: "reception", run: async (page) => page.getByRole("button", { name: "絞り込み", exact: true }).click() },
   "reception-booking": { path: "reception", run: async (page) => openRowBooking(page) },
   "reception-booking-calendar": { path: "reception", run: async (page) => { const dialog = await openRowBooking(page); await dialog.getByRole("button", { name: "予約状況" }).click(); } },
   "reception-booking-calendar-dark": { path: "reception", run: async (page) => { const dialog = await openRowBooking(page); await dialog.getByRole("button", { name: "予約状況" }).click(); } },
@@ -422,7 +422,7 @@ const STATES = {
   // ==== replicate-2 eye: データ表示（レポート）の前回・機器データ取込 ====
   "exam-data-previous": { path: "exam", run: async (page) => { await page.getByRole("button", { name: "データ表示" }).click(); const dialog = page.getByRole("dialog").first(); await dialog.waitFor(); const previous = dialog.getByRole("button", { name: "前回" }); if (await previous.count()) await previous.click(); await page.waitForTimeout(300); } },
   "exam-import": { path: "exam", run: async (page) => { await page.getByRole("button", { name: "機器データ取込" }).click(); await page.getByLabel("機器データ（貼り付け）").fill("<R>\nS-1.25 C-0.50 A180\nS-1.50 C-0.50 A178\n<L>\nS-2.00 C-0.75 A90\nPD 63"); await page.locator(".rd-import-lines").waitFor(); } },
-  "exam-checklist": { path: "exam", run: async (page) => { await page.getByRole("button", { name: "＋ 検査を追加" }).click(); await page.waitForTimeout(400); } },
+  "exam-checklist": { path: "exam", run: async (page) => { await page.getByRole("button", { name: "検査を追加", exact: true }).click(); await page.waitForTimeout(400); } },
   "exam-bottom": { path: "exam", run: async (page) => { await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(300); } },
   // ==== ux2 exam: 赤い欄（行の下に 1 行）・視力「03」の読み替え・眼圧の ↑・離れるときの画面内の確認 ====
   "exam-errors": {
@@ -441,7 +441,7 @@ const STATES = {
   patient: { path: "patient" },
   "patient-dark": { path: "patient" },
   "patient-vaiop": { path: "patient", run: async (page) => { await page.getByRole("tab", { name: "視力眼圧" }).click(); await page.waitForTimeout(500); } },
-  "patient-upload": { path: "patient", run: async (page) => { await page.getByRole("button", { name: "＋取込" }).first().click(); await page.getByRole("dialog").first().waitFor(); } },
+  "patient-upload": { path: "patient", run: async (page) => { await page.getByRole("button", { name: "取込", exact: true }).first().click(); await page.getByRole("dialog").first().waitFor(); } },
   "patient-more": { path: "patient", run: async (page) => { await page.locator('summary[aria-label="その他の操作"]').first().click(); } },
   "patient-file": { path: "patient", run: async (page) => { await page.locator("button.thumb, button:has(> .side-row-title)").first().click(); await page.waitForTimeout(600); } },
   images: { path: "images" },
@@ -525,7 +525,7 @@ const STATES = {
   // 文書・印刷
   document: { path: "document" },
   "document-dark": { path: "document" },
-  "document-insert": { path: "document", run: async (page) => { await page.getByRole("button", { name: "＋カルテから挿入" }).click(); await page.waitForTimeout(600); } },
+  "document-insert": { path: "document", run: async (page) => { await page.getByRole("button", { name: "カルテから挿入", exact: true }).first().click(); await page.waitForTimeout(600); } },
   "document-more": { path: "document", run: async (page) => { await page.locator('summary[aria-label="文書のその他の操作"]').click(); } },
   "document-confirm": { path: "document", run: async (page) => { await page.getByRole("button", { name: "確定する" }).first().click(); await page.getByRole("dialog").first().waitFor(); } },
   "document-print": { path: "documentPrint" },
@@ -540,7 +540,7 @@ const STATES = {
   // 設定（各項目と編集ダイアログ）
   settings: { path: "settings" },
   "settings-dark": { path: "settings" },
-  "settings-facility-edit": { path: "settings", run: async (page) => { await page.getByRole("button", { name: "✎ 編集" }).click(); await page.waitForTimeout(400); } },
+  "settings-facility-edit": { path: "settings", run: async (page) => { await page.getByRole("button", { name: "編集", exact: true }).click(); await page.waitForTimeout(400); } },
   // 表示の設定（利用者メニュー）と、文字の大きさ「大」での主な画面（はみ出さないか）
   "display-settings": { path: "reception", run: async (page, view) => { await openDisplaySettings(page, view); } },
   "reception-large": { path: "reception", run: async (page, view) => setLargeText(page, view) },
@@ -551,16 +551,16 @@ const STATES = {
   "settings-users-edit": { path: "settingsUsers", run: async (page) => { await page.locator(".users-table").getByRole("button", { name: /を編集$/u }).first().click(); await page.waitForTimeout(400); } },
   "settings-sets": { path: "settingsSets", run: async (page) => { await page.locator(".set-tree-item", { hasText: "点眼" }).first().click(); await page.waitForTimeout(300); } },
   "settings-sets-edit": settingsRow("settingsSets"),
-  "settings-sets-new": settingsButton("settingsSets", "＋ セットを追加"),
-  "settings-sets-folder": settingsButton("settingsSets", "＋ フォルダ"),
+  "settings-sets-new": settingsButton("settingsSets", "セットを追加"),
+  "settings-sets-folder": settingsButton("settingsSets", "フォルダ"),
   "settings-phrases": { path: "settingsPhrases" },
-  "settings-phrases-edit": settingsButton("settingsPhrases", "＋ 定型文を追加"),
+  "settings-phrases-edit": settingsButton("settingsPhrases", "定型文を追加"),
   "settings-chart-templates": { path: "settingsChartTemplates" },
   "settings-chart-templates-edit": { path: "settingsChartTemplates", run: async (page) => { await page.getByRole("button", { name: /の記載の型を編集$/u }).first().click(); await page.getByRole("button", { name: "眼科の経過観察", exact: true }).click(); await page.waitForTimeout(400); } },
   "settings-drugs": { path: "settingsDrugs" },
   "settings-panel": settingsRow("settingsDrugs", 1),
   "settings-panel-dark": settingsRow("settingsDrugs", 1),
-  "settings-drugs-new": settingsButton("settingsDrugs", "＋ 薬剤を追加"),
+  "settings-drugs-new": settingsButton("settingsDrugs", "薬剤を追加"),
   "settings-export": { path: "settingsExport" },
   "settings-audit": { path: "settingsAudit" },
 
@@ -576,7 +576,7 @@ const STATES = {
       await page.getByRole("toolbar", { name: "カルテの操作" }).getByRole("button", { name: "検査依頼" }).click();
       const dialog = page.getByRole("dialog", { name: "検査依頼" });
       await dialog.waitFor();
-      await dialog.getByRole("button", { name: "＋視・圧", exact: true }).click();
+      await dialog.getByRole("button", { name: "視・圧", exact: true }).click();
       await page.waitForTimeout(300);
     }
   },
@@ -698,11 +698,11 @@ Object.assign(STATES, {
     }
   },
   "editor-tab-interview": leftTab("問診"),
-  "editor-tab-allergy": leftTab("副作用薬等"),
+  "editor-tab-allergy": leftTab("副作用等"),
   "editor-tab-vitals": leftTab("バイタル"),
   "editor-tab-summary": leftTab("サマリー"),
-  "editor-allergy-edit": leftDialog("副作用薬等", (page) => page.locator(".cl-section").first().getByRole("button", { name: /を編集$/u }).first().click()),
-  "editor-regular-add": leftDialog("副作用薬等", async (page) => {
+  "editor-allergy-edit": leftDialog("副作用等", (page) => page.locator(".cl-section").first().getByRole("button", { name: /を編集$/u }).first().click()),
+  "editor-regular-add": leftDialog("副作用等", async (page) => {
     await page.getByRole("button", { name: "常用薬を追加" }).click();
     await page.getByRole("dialog").getByLabel("医薬品を検索").fill("チモロール");
     await page.waitForTimeout(900);
@@ -774,13 +774,13 @@ async function ensureTemplate(page) {
   await adminApi(page, "PUT", "/v1/eye/clinic-config/docTemplates", { expectedRevision: current.body.revision || 0, value: { templates: [AUDIT_TEMPLATE] } });
 }
 Object.assign(STATES, {
-  "settings-users-new": settingsButton("settingsUsers", "＋ 新規登録"),
+  "settings-users-new": settingsButton("settingsUsers", "新規登録"),
   "settings-hours": { path: "settingsHours" },
-  "settings-hours-edit": settingsButton("settingsHours", "✎ 編集"),
+  "settings-hours-edit": settingsButton("settingsHours", "編集"),
   "settings-labels": { path: "settingsLabels" },
-  "settings-labels-edit": settingsButton("settingsLabels", "＋ ラベルを追加"),
+  "settings-labels-edit": settingsButton("settingsLabels", "ラベルを追加"),
   // ---- replicate-2 の統合（rep2-reconcile）: 施設管理の受付ラベル・患者マークは受付の設定を読み書きする。診療時間を予約状況・予約登録に使う ----
-  "settings-labels-mark-edit": settingsButton("settingsLabels", "＋ マークを追加"),
+  "settings-labels-mark-edit": settingsButton("settingsLabels", "マークを追加"),
   "reception-schedule-hours": { path: "schedule", run: async (page) => { await withAuditClinicHours(page); } },
   // ---- 受付の改善（2026-11-21）: 予約のある枠の一覧・当日受付で今日の予約・効いている絞り込み ----
   "reception-schedule-slot-list": {
@@ -805,7 +805,7 @@ Object.assign(STATES, {
   "reception-filter-chips": {
     path: "reception",
     run: async (page) => {
-      await page.getByRole("button", { name: "▼ 絞り込み" }).click();
+      await page.getByRole("button", { name: "絞り込み", exact: true }).click();
       await page.getByRole("dialog", { name: "絞り込み" }).getByRole("checkbox", { name: /予約済/u }).uncheck();
       await page.keyboard.press("Escape");
       await page.locator(".rc-filter-chips").waitFor();
@@ -823,11 +823,11 @@ Object.assign(STATES, {
     }
   },
   "settings-lab": { path: "settingsLab" },
-  "settings-lab-edit": settingsButton("settingsLab", "＋ 院内検査項目を追加"),
+  "settings-lab-edit": settingsButton("settingsLab", "院内検査項目を追加"),
   "settings-templates": { path: "settingsTemplates" },
-  "settings-templates-edit": settingsButton("settingsTemplates", "＋ 雛形を追加"),
+  "settings-templates-edit": settingsButton("settingsTemplates", "雛形を追加"),
   "settings-print": { path: "settingsPrint" },
-  "settings-print-edit": settingsButton("settingsPrint", "✎ 編集"),
+  "settings-print-edit": settingsButton("settingsPrint", "編集"),
   "settings-other": { path: "settingsOther" },
   "settings-report": { path: "settingsReport" },
   "settings-report-result": { path: "settingsReport", run: async (page) => { await page.getByRole("button", { name: "集計する" }).click(); await page.getByRole("region", { name: "集計の結果" }).waitFor(); } },
@@ -871,7 +871,7 @@ Object.assign(STATES, {
   // 設定: カルテの承認・基準値（バイタル・検査）
   "settings-approval": { path: "settingsApproval" },
   "settings-ranges": { path: "settingsRanges" },
-  "settings-ranges-edit": settingsButton("settingsRanges", "✎ 編集"),
+  "settings-ranges-edit": settingsButton("settingsRanges", "編集"),
   "settings-users-approval": { path: "settingsUsers", run: async (page) => { await page.getByRole("button", { name: /^医師を編集$/u }).click(); await page.waitForTimeout(400); } }
 });
 
@@ -1112,14 +1112,14 @@ async function prepare(browser) {
   await page.getByRole("tab", { name: /^診療履歴/u }).click();
   // 眼別の所見（従来の欄）・説明・同意。撮影で見えるように入れておく
   // 前回から写った所見があれば眼別の所見は畳んだまま出ている（空なら＋チップ）
-  if (await page.getByRole("button", { name: "＋ 眼別の所見" }).count()) await page.getByRole("button", { name: "＋ 眼別の所見" }).click();
+  if (await page.getByRole("button", { name: "眼別の所見", exact: true }).count()) await page.getByRole("button", { name: "眼別の所見", exact: true }).click();
   else await page.locator("#field-eyes > summary").click();
-  if (await page.getByRole("button", { name: "＋ C/D 比" }).count()) await page.getByRole("button", { name: "＋ C/D 比" }).click();
+  if (await page.getByRole("button", { name: "C/D 比", exact: true }).count()) await page.getByRole("button", { name: "C/D 比", exact: true }).click();
   await page.getByLabel("右眼 C/D 比").fill("0.6");
   await page.getByLabel("左眼 C/D 比").fill("0.7");
-  if (await page.getByRole("button", { name: "＋ その他" }).count()) await page.getByRole("button", { name: "＋ その他" }).click();
+  if (await page.getByRole("button", { name: "その他", exact: true }).count()) await page.getByRole("button", { name: "その他", exact: true }).click();
   await page.getByLabel("右眼 その他", { exact: true }).fill("眼瞼・涙器 異常なし");
-  await page.getByRole("button", { name: "＋ 説明・同意" }).click();
+  await page.getByRole("button", { name: "説明・同意", exact: true }).click();
   await page.getByRole("button", { name: "散瞳後の注意" }).click();
   await page.getByLabel("説明した相手").selectOption("patient");
   await page.getByLabel("同意", { exact: true }).selectOption("not_required");
@@ -1443,7 +1443,7 @@ async function uploadSampleImages(page, patientHref) {
   for (const sample of samples) {
     const path = join(dir, sample.name);
     writeFileSync(path, samplePng(320, 240, sample.hue));
-    await page.getByRole("button", { name: "＋取込" }).click();
+    await page.getByRole("button", { name: "取込", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("ファイル", { exact: true }).setInputFiles(path);
     await dialog.getByLabel("ファイルの種類").selectOption(sample.kind);

@@ -6,8 +6,9 @@ import { EYE_LABELS } from "../lib/format";
 
 const SIZE = 1000;
 // 描いた線の色はデータ（カルテに保存される #RRGGBB）。眼底図の慣例色: 黒=一般、赤=網膜・出血、青=剥離、緑=硝子体混濁。
+// 暗室表示では紙を反転して見せるので黒の線は白く見える。そのときの色名は darkLabel（保存・印刷は黒のまま）。
 const COLORS = [
-  { value: "#1f2937", label: "黒" },
+  { value: "#1f2937", label: "黒", darkLabel: "白" },
   { value: "#dc2626", label: "赤" },
   { value: "#2563eb", label: "青" },
   { value: "#16a34a", label: "緑" },
@@ -443,6 +444,8 @@ export function SketchEditDialog({ sketch, onSave, onCancel, onDelete = null, re
   const [future, setFuture] = useState([]);
   const [tool, setTool] = useState("pen");
   const [color, setColor] = useState(COLORS[0].value);
+  // 暗室表示か（色名の読み上げ用。見た目の色名は CSS で切り替える）
+  const darkTheme = typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
   const [width, setWidth] = useState(WIDTHS[0].value);
   const [fill, setFill] = useState("");
   const [text, setText] = useState("");
@@ -535,12 +538,20 @@ export function SketchEditDialog({ sketch, onSave, onCancel, onDelete = null, re
           <div className="sketch-props" aria-label="線の設定" role="group">
             <span className="sketch-props-label">色</span>
             <div className="sketch-colors" role="group" aria-label="色">
-              {COLORS.map((option) => (
-                <button aria-label={`${option.label}ペン`} aria-pressed={color === option.value} className="sketch-color" key={option.value} onClick={() => setColor(option.value)} style={{ "--swatch": option.value }} title={option.label} type="button">
-                  <span aria-hidden="true" className="sketch-color-chip" />
-                  <span className="sketch-color-name">{option.label}</span>
-                </button>
-              ))}
+              {COLORS.map((option) => {
+                const shown = darkTheme && option.darkLabel ? option.darkLabel : option.label;
+                return (
+                  <button aria-label={`${shown}ペン`} aria-pressed={color === option.value} className="sketch-color" key={option.value} onClick={() => setColor(option.value)} style={{ "--swatch": option.value }} title={shown === option.label ? option.label : `${shown}（暗室の表示。印刷は${option.label}）`} type="button">
+                    <span aria-hidden="true" className="sketch-color-chip" />
+                    {option.darkLabel ? (
+                      <>
+                        <span className="sketch-color-name is-light">{option.label}</span>
+                        <span className="sketch-color-name is-dark">{option.darkLabel}</span>
+                      </>
+                    ) : <span className="sketch-color-name">{option.label}</span>}
+                  </button>
+                );
+              })}
             </div>
             <span className="sketch-props-label">太さ</span>
             <div className="sketch-widths" role="group" aria-label="太さ">

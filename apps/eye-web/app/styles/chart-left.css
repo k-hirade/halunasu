@@ -56,7 +56,7 @@
 .cl-card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   min-width: 0;
   overflow: hidden;
 }
@@ -94,7 +94,7 @@
 .cl-count {
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-left: 6px;
 }
 
@@ -125,7 +125,7 @@
 
 .cl-table tr.is-severe td:first-child {
   color: var(--red);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .cl-table tr.is-past td {
@@ -180,7 +180,7 @@
 
 .cl-kv dt {
   color: var(--muted);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .cl-kv dd {
@@ -210,7 +210,7 @@
 .cl-info-table th {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
   width: 7.5em;
 }
@@ -223,7 +223,7 @@
 
 .cl-name {
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .cl-memo {
@@ -280,7 +280,7 @@
   align-items: center;
   cursor: pointer;
   display: inline-flex;
-  font-weight: 600;
+  font-weight: var(--fw-medium);
   gap: 4px;
 }
 
@@ -298,7 +298,7 @@
 .cl-unit {
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .cl-matrix-ref {
@@ -339,19 +339,19 @@
 .cl-matrix-cell.is-high {
   background: var(--abnormal-soft);
   color: var(--abnormal);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
 }
 
 .cl-matrix-cell.is-low {
   background: var(--abnormal-low-soft);
   color: var(--abnormal-low);
-  font-weight: 800;
+  font-weight: var(--fw-bold);
 }
 
 /* 基準値外の印（↑高い・↓低い）。右眼の赤と見分けられるよう、色だけでなく形でも示す */
 .abn-mark {
   font-size: 0.85em;
-  font-weight: 800;
+  font-weight: var(--fw-bold);
   margin-left: 2px;
 }
 
@@ -379,7 +379,7 @@
 
 .cl-graph-title {
   font-size: var(--fs-sm);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
 }
 
 .cl-graphs {
@@ -391,7 +391,7 @@
 .cl-graph {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin: 0;
   overflow: hidden;
   padding: 4px 0 0;
@@ -549,7 +549,7 @@
 }
 
 .cl-menu-name {
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 /* 文書とファイルの一覧: 1 件 2 行（左にサムネイル、1 行目に日付・種類・状態、2 行目に名前）。欄が狭くても縦に折れない */
@@ -665,7 +665,7 @@
 /* ---- 診療履歴: 一覧（日付 × 区分の表） ---- */
 .history-matrix-wrap {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin-bottom: 8px;
   max-height: 38vh;
   overflow: auto;
@@ -733,7 +733,7 @@
 
 .history-matrix tbody tr.is-picked .hm-pick {
   color: var(--teal-dark);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
 }
 
 /* ---- 診療履歴のカード: 日付の行の下に「科・医師・確定時刻・版」、処方の数量は右寄せ ---- */
@@ -752,7 +752,7 @@
 
 .chart-page .history-cols {
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .chart-page .history-col-head {
@@ -816,7 +816,7 @@
 /* 修飾語の候補一覧（前・後のバッジつき） */
 .dx-modifier-candidates {
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   list-style: none;
   margin: 0;
   max-height: 320px;
@@ -855,7 +855,7 @@
   display: inline-grid;
   flex: 0 0 auto;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: var(--fw-medium);
   height: 22px;
   place-items: center;
   width: 22px;
@@ -909,7 +909,7 @@
 .cl-row > span:first-child {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .cl-row > input[type="checkbox"] {
@@ -945,7 +945,7 @@
 
 .cl-pick-list {
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   list-style: none;
   margin: 0;
   max-height: 50vh;
@@ -988,7 +988,7 @@
 
 .cl-pick.is-free {
   color: var(--teal-dark);
-  font-weight: 700;
+  font-weight: var(--fw-regular);
 }
 
 @media (max-width: 767px) {

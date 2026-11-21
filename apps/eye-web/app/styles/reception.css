@@ -34,7 +34,7 @@
 .rc-count {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -69,7 +69,7 @@
 .rc-popover {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
   left: 0;
   padding: 12px;
@@ -109,7 +109,7 @@
 
 .rc-filter-group legend {
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin-bottom: 4px;
   padding: 0;
 }
@@ -167,7 +167,7 @@
   display: grid;
   flex: 1 1 200px;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 4px;
 }
 
@@ -188,9 +188,10 @@
   color: var(--text-soft);
   cursor: pointer;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   min-height: 30px;
-  padding: 2px 24px 2px 12px;
+  /* 左の余白に状態の印（::before）を置く */
+  padding: 2px 24px 2px 16px;
   position: relative;
 }
 
@@ -246,7 +247,6 @@ th.rc-col-status::after {
   color: var(--teal-dark);
 }
 
-/* 処置中は色だけでなく点の形（ひし形）でも検査中と分ける */
 .rc-status.is-in_treatment,
 .rc-dot.is-in_treatment {
   background-color: var(--treat-soft);
@@ -254,17 +254,6 @@ th.rc-col-status::after {
   color: var(--treat);
 }
 
-.rc-dot.is-in_treatment {
-  border-radius: 1px;
-  transform: rotate(45deg) scale(0.85);
-}
-
-.rc-status.is-in_treatment::before {
-  content: "◆";
-  font-size: 0.7em;
-  margin-right: 3px;
-  vertical-align: 0.1em;
-}
 
 .rc-status.is-checkout,
 .rc-dot.is-checkout {
@@ -296,6 +285,122 @@ th.rc-col-status::after {
   color: var(--muted);
 }
 
+/* 状態の印（見10）: 薄い色の輪だけでは見分けにくいので、印の形と塗りでも分ける。
+ * ○予約済 ◐受付中 ●診察待 □検査中 ■診察中 ◆処置中 ▲会計待 ✓会計済 ▼再計待 ―不在・取消。
+ * プルダウン（.rc-status の頭）と絞り込み・メニューの点（.rc-dot）は同じ形。色は文字色（currentColor） */
+.rc-status::before,
+.rc-dot {
+  background: transparent;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+  content: "";
+  display: inline-block;
+  flex: 0 0 auto;
+  height: 10px;
+  transform: none;
+  vertical-align: -0.05em;
+  width: 10px;
+}
+
+.rc-status::before {
+  height: 8px;
+  left: 5px;
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  width: 8px;
+}
+
+.rc-dot {
+  margin: 0 2px;
+}
+
+.rc-dot.is-booked { color: var(--muted); }
+.rc-dot.is-checked_in { color: var(--blue-ink); }
+.rc-dot.is-waiting_doctor { color: var(--amber); }
+.rc-dot.is-in_consult,
+.rc-dot.is-in_exam { color: var(--teal-dark); }
+.rc-dot.is-in_treatment { color: var(--treat); }
+.rc-dot.is-checkout { color: var(--blue-ink); }
+.rc-dot.is-done { color: var(--green); }
+.rc-dot.is-rebill_waiting { color: var(--red); }
+.rc-dot.is-absent,
+.rc-dot.is-cancelled { color: var(--muted); }
+
+/* 点の枠も文字色（上の状態ごとの薄い枠の色を打ち消す） */
+.rc-dot[class*="is-"] {
+  border-color: currentColor;
+}
+
+.rc-status.is-checked_in::before,
+.rc-dot.is-checked_in {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+.rc-status.is-waiting_doctor::before,
+.rc-dot.is-waiting_doctor {
+  background: currentColor;
+}
+
+.rc-status.is-in_exam::before,
+.rc-dot.is-in_exam {
+  border-radius: 1px;
+}
+
+.rc-status.is-in_consult::before,
+.rc-dot.is-in_consult {
+  background: currentColor;
+  border-radius: 1px;
+}
+
+.rc-status.is-in_treatment::before,
+.rc-dot.is-in_treatment {
+  background: currentColor;
+  border-radius: 1px;
+  transform: rotate(45deg) scale(0.8);
+}
+
+.rc-status.is-checkout::before,
+.rc-dot.is-checkout,
+.rc-status.is-rebill_waiting::before,
+.rc-dot.is-rebill_waiting {
+  background: currentColor;
+  border: 0;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.rc-status.is-rebill_waiting::before,
+.rc-dot.is-rebill_waiting {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* 会計済はレ点（太い 2 辺を 45° 回す） */
+.rc-status.is-done::before,
+.rc-dot.is-done {
+  border-width: 0 2px 2px 0;
+  border-radius: 0;
+  height: 10px;
+  transform: rotate(45deg);
+  width: 6px;
+}
+
+.rc-status.is-absent::before,
+.rc-status.is-cancelled::before,
+.rc-dot.is-absent,
+.rc-dot.is-cancelled {
+  background: currentColor;
+  border: 0;
+  border-radius: 1px;
+  height: 2px;
+}
+
+/* 薄い地の輪は、枠を文字と同じ色にして輪郭をはっきりさせる */
+.rc-status:is(.is-checked_in, .is-waiting_doctor, .is-in_exam, .is-in_treatment, .is-done, .is-rebill_waiting) {
+  border-color: currentColor;
+}
+
 .rc-status option {
   background: var(--surface);
   color: var(--text);
@@ -305,7 +410,7 @@ th.rc-col-status::after {
 .rc-table-wrap {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   overflow: auto;
 }
 
@@ -341,7 +446,7 @@ th.rc-col-status::after {
   cursor: pointer;
   display: inline-flex;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 4px;
   min-height: 36px;
   padding: 4px 6px;
@@ -423,7 +528,7 @@ th[aria-sort] .rc-sort-mark {
   align-items: center;
   background: none;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
   display: inline-flex;
@@ -522,14 +627,14 @@ td.rc-col-actions .more-menu {
 
 /* 行の「…」の受付取消: ステータスの ▾ と同じく区切り線の下に赤で出す */
 .more-menu-list .btn.rc-menu-danger {
-  border-radius: 0 0 6px 6px;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   border-top: 1px solid var(--line);
   color: var(--red);
   margin-top: 4px;
 }
 
 .flow-wait.is-unfinished {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .rc-empty {
@@ -585,7 +690,7 @@ td.rc-col-actions .more-menu {
 
 .ap-list-row {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: grid;
   gap: 4px;
   padding: 6px 8px;
@@ -626,7 +731,7 @@ td.rc-col-actions .more-menu {
 .ap-label {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding-top: 9px;
 }
 
@@ -682,7 +787,7 @@ span.ap-value {
 .ap-confirm {
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2);
   left: 50%;
   padding: 16px;
@@ -754,7 +859,7 @@ span.ap-value {
   align-items: center;
   background: none;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   display: grid;
@@ -778,7 +883,7 @@ span.ap-value {
 
 .mcal-day.is-today {
   border-color: var(--teal);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .mcal-day.is-selected {
@@ -819,7 +924,7 @@ span.ap-value {
 .bk-doctors-label {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   width: 100%;
 }
 
@@ -842,7 +947,7 @@ span.ap-value {
 
 .bk-grid-scroll {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   overflow: auto;
 }
 
@@ -865,7 +970,7 @@ span.ap-value {
 .bk-day-head {
   border-left: 1px solid var(--line);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 6px 4px;
   text-align: center;
 }
@@ -888,7 +993,7 @@ span.ap-value {
 
 .bk-allday {
   align-self: stretch;
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .bk-slot {
@@ -929,7 +1034,7 @@ span.ap-value {
   color: var(--blue-ink);
   display: block;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   overflow: hidden;
   padding: 0 4px;
   text-overflow: ellipsis;
@@ -994,7 +1099,7 @@ span.ap-value {
 
 .ps-table-wrap {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   min-height: 120px;
   overflow: auto;
 }
@@ -1076,7 +1181,7 @@ span.ap-value {
 .register-row > legend {
   color: var(--text-soft);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding-top: 9px;
 }
 
@@ -1564,7 +1669,7 @@ fieldset.register-row > legend {
     align-items: center;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--radius);
     display: flex;
     flex-wrap: wrap;
     gap: 6px 12px;
@@ -1663,7 +1768,7 @@ fieldset.register-row > legend {
   .rc-mobile-sort-label {
     color: var(--text-soft);
     font-size: var(--fs-sm);
-    font-weight: 700;
+    font-weight: var(--fw-medium);
     white-space: nowrap;
   }
 

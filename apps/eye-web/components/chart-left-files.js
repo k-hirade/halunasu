@@ -10,6 +10,7 @@ import { DOCUMENT_TEMPLATES, DOCUMENT_TYPE_LABELS } from "./document-types";
 import { useEyeApi } from "./eye-api";
 import { EYE_SHORT_LABELS, FILE_KIND_LABELS, FileViewerDialog, isImageFile, revokeObjectUrl, ThumbImage, useFileObjectUrl, useFileUrls } from "./files-panel";
 import { formatDate } from "../lib/format";
+import { ChevronIcon, PlusIcon, ReloadIcon } from "./chart-icons";
 
 // サムネイルを読み込む画像の数の上限（古いものは「開く」で見る）
 const THUMB_LIMIT = 40;
@@ -101,7 +102,7 @@ export function FilesTab({ patientId, encounterId = "", context, onUpload = null
       <div className="cl-files-tools">
         {canWrite ? (
           <details className="more-menu cl-menu">
-            <summary aria-disabled={working} className="btn btn-chip">{documentStart.busy ? "作成中…" : "文書作成 ▾"}</summary>
+            <summary aria-disabled={working} className="btn btn-chip">{documentStart.busy ? "作成中…" : <>文書作成<ChevronIcon /></>}</summary>
             <div className="more-menu-list cl-menu-list">
               {DOCUMENT_TEMPLATES.map((template) => (
                 <button aria-label={`${template.label}を作成`} className="btn btn-ghost cl-menu-item" disabled={working} key={template.type} onClick={(event) => { closeMenu(event); documentStart.start(template.type); }} type="button">
@@ -115,7 +116,7 @@ export function FilesTab({ patientId, encounterId = "", context, onUpload = null
         ) : null}
         {canWrite ? (
           <details className="more-menu cl-menu">
-            <summary aria-disabled={working} className="btn btn-chip">文書雛形 ▾</summary>
+            <summary aria-disabled={working} className="btn btn-chip">文書雛形<ChevronIcon /></summary>
             <div className="more-menu-list cl-menu-list">
               {pastDocuments.length ? pastDocuments.map((item) => (
                 <button aria-label={`${formatDate(item.issueDate)} の${item.title}を雛形にして作成`} className="btn btn-ghost cl-menu-item" disabled={working} key={item.documentId} onClick={(event) => { closeMenu(event); fromTemplate(item.documentId); }} type="button">
@@ -128,8 +129,8 @@ export function FilesTab({ patientId, encounterId = "", context, onUpload = null
           </details>
         ) : null}
         <span className="pane-tools-spacer" />
-        <button aria-label="ファイルの一覧を読み込み直す" className="btn btn-chip" disabled={working} onClick={reload} title="読み込み直す" type="button">⟳</button>
-        {canWrite && onUpload ? <button aria-label="ファイルを取り込む" className="btn btn-chip cl-plus" onClick={onUpload} title="画像・PDF を取り込む" type="button">＋</button> : null}
+        <button aria-label="ファイルの一覧を読み込み直す" className="btn btn-chip" disabled={working} onClick={reload} title="読み込み直す" type="button"><ReloadIcon /></button>
+        {canWrite && onUpload ? <button aria-label="ファイルを取り込む" className="btn btn-chip cl-plus" onClick={onUpload} title="画像・PDF を取り込む" type="button"><PlusIcon /></button> : null}
       </div>
       {error || documentStart.error ? <p className="alert alert-danger small" role="alert">{error || documentStart.error}</p> : null}
       {rows === null ? <p className="loading">読み込み中…</p> : rows.length === 0 ? (

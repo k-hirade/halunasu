@@ -5,6 +5,7 @@ import { useEyeApi } from "./eye-api";
 import { EmptyList, InactiveGroup, MasterEditorPanel, MasterRows, MasterSearchInput, MasterToolbar, SectionHead, SettingsDialog, useMasterEditor } from "./settings-master";
 import { COMMON_USAGES, PRESCRIPTION_KIND_LABELS } from "../lib/format";
 import { RequiredMark } from "./field-label";
+import { ChevronIcon, EditIcon, PlusIcon } from "./chart-icons";
 import {
   buildFolderTree,
   descendantFolderIds,
@@ -131,7 +132,7 @@ export function OrderSetsSection({ orderSets, setFolders, presets, catalog, canE
   return (
     <section aria-label="セット" className="settings-section">
       <SectionHead
-        action={canEdit ? <button className="btn btn-primary" onClick={editor.openNew} type="button">＋ セットを追加</button> : null}
+        action={canEdit ? <button className="btn btn-primary" onClick={editor.openNew} type="button"><PlusIcon />セットを追加</button> : null}
         count={orderSets.filter((item) => item.active !== false).length}
         title="セット"
       >
@@ -141,7 +142,7 @@ export function OrderSetsSection({ orderSets, setFolders, presets, catalog, canE
         <nav aria-label="セットのフォルダ" className="panel set-tree">
           <div className="set-tree-head">
             <span>フォルダ</span>
-            {canEdit ? <button className="btn btn-chip" onClick={() => { setFolderError(""); setFolderEdit({ folderId: "", name: "", parentId: current !== ALL && current !== UNFILED ? current : "", active: true }); }} type="button">＋ フォルダ</button> : null}
+            {canEdit ? <button className="btn btn-chip" onClick={() => { setFolderError(""); setFolderEdit({ folderId: "", name: "", parentId: current !== ALL && current !== UNFILED ? current : "", active: true }); }} type="button"><PlusIcon />フォルダ</button> : null}
           </div>
           <ul className="set-tree-list">
             <li><FolderButton count={orderSets.filter((item) => item.active !== false).length} current={current === ALL} label="すべて" onClick={() => setFolderId(ALL)} /></li>
@@ -161,12 +162,12 @@ export function OrderSetsSection({ orderSets, setFolders, presets, catalog, canE
                       })}
                       type="button"
                     >
-                      {collapsed.has(node.folder.folderId) ? "▸" : "▾"}
+                      <ChevronIcon dir={collapsed.has(node.folder.folderId) ? "right" : "down"} />
                     </button>
                   ) : <span className="set-tree-toggle" />}
                   <FolderButton count={node.totalCount} current={current === node.folder.folderId} label={node.folder.name} onClick={() => setFolderId(node.folder.folderId)} />
                   {canEdit ? (
-                    <button aria-label={`フォルダ「${node.folder.name}」を編集`} className="set-tree-edit" onClick={() => { setFolderError(""); setFolderEdit({ ...node.folder, parentId: node.folder.parentId || "", active: node.folder.active !== false }); }} type="button">✎</button>
+                    <button aria-label={`フォルダ「${node.folder.name}」を編集`} className="set-tree-edit" onClick={() => { setFolderError(""); setFolderEdit({ ...node.folder, parentId: node.folder.parentId || "", active: node.folder.active !== false }); }} type="button"><EditIcon /></button>
                   ) : null}
                 </span>
               </li>
@@ -331,7 +332,7 @@ function OrderSetForm({ draft, setDraft, presets, catalog, flat }) {
       <div className="master-subsection">
         <div className="master-subhead">
           <h3>傷病名 <span className="master-count">{draft.diagnoses.length}</span></h3>
-          <button className="btn btn-chip" onClick={() => setDraft((current) => ({ ...current, diagnoses: [...current.diagnoses, { name: "", eye: "ou", suspected: false }] }))} type="button">＋ 傷病名</button>
+          <button className="btn btn-chip" onClick={() => setDraft((current) => ({ ...current, diagnoses: [...current.diagnoses, { name: "", eye: "ou", suspected: false }] }))} type="button"><PlusIcon />傷病名</button>
         </div>
         {draft.diagnoses.map((row, index) => (
           <div className="set-line set-line-dx" key={index}>
@@ -361,7 +362,7 @@ function OrderSetForm({ draft, setDraft, presets, catalog, flat }) {
       <div className="master-subsection">
         <div className="master-subhead">
           <h3>処方 <span className="master-count">{draft.prescriptions.length}</span></h3>
-          <button className="btn btn-chip" onClick={() => setDraft((current) => ({ ...current, prescriptions: [...current.prescriptions, { kind: "eye_drop", name: "", eye: "ou", timesPerDay: null, usage: "", route: "outside" }] }))} type="button">＋ 処方</button>
+          <button className="btn btn-chip" onClick={() => setDraft((current) => ({ ...current, prescriptions: [...current.prescriptions, { kind: "eye_drop", name: "", eye: "ou", timesPerDay: null, usage: "", route: "outside" }] }))} type="button"><PlusIcon />処方</button>
         </div>
         {draft.prescriptions.map((row, index) => (
           <div className="set-line" key={index}>
@@ -401,7 +402,7 @@ function OrderSetForm({ draft, setDraft, presets, catalog, flat }) {
       <div className="master-subsection">
         <div className="master-subhead">
           <h3>検査・処置 <span className="master-count">{draft.orders.length}</span></h3>
-          <button className="btn btn-chip" onClick={() => setDraft((current) => ({ ...current, orders: [...current.orders, { code: "", name: "", kind: "exam", eye: "ou" }] }))} type="button">＋ 検査</button>
+          <button className="btn btn-chip" onClick={() => setDraft((current) => ({ ...current, orders: [...current.orders, { code: "", name: "", kind: "exam", eye: "ou" }] }))} type="button"><PlusIcon />検査</button>
         </div>
         {draft.orders.map((row, index) => (
           <div className="set-line set-line-order" key={index}>

@@ -8,6 +8,7 @@ import { formatDateTime } from "../lib/format";
 import { facilityBaseValue } from "../lib/settings";
 import { facilityDisplayValue, FACILITY_EDIT_FIELDS as FACILITY_FIELDS } from "../lib/admin";
 import { RequiredMark } from "./field-label";
+import { EditIcon } from "./chart-icons";
 
 // 古い API（追加の欄を返さない）では、追加の欄を出さない
 const ADDED_FIELDS = new Set(["nameKana", "representative", "representativeKana", "prescriptionRoute", "invoiceRegistrationNumber"]);
@@ -61,7 +62,7 @@ export function FacilitySection({ canEdit }) {
 
   const head = (
     <SectionHead
-      action={canEdit && data ? <button className="btn btn-ghost" onClick={() => { setError(""); setEditing(Object.fromEntries(fieldsFor(data).map((field) => [field.key, data.facilitySettings[field.key] || ""]))); }} type="button">✎ 編集</button> : null}
+      action={canEdit && data ? <button className="btn btn-ghost" onClick={() => { setError(""); setEditing(Object.fromEntries(fieldsFor(data).map((field) => [field.key, data.facilitySettings[field.key] || ""]))); }} type="button"><EditIcon />編集</button> : null}
       title="医療機関情報"
     >
       紹介状・カルテの印刷・眼鏡処方箋・会計連絡票に載ります。空欄の項目は基本の施設情報を使います。{canEdit ? "" : "変更は管理者が行います。"}

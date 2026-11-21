@@ -22,7 +22,7 @@
   display: inline-flex;
   font: inherit;
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 6px;
   min-height: 36px;
   padding: 4px 12px;
@@ -44,7 +44,7 @@
   color: var(--text-soft);
   font-size: var(--fs-xs);
   min-width: 22px;
-  padding: 0 6px;
+  margin: 0 6px;
   text-align: center;
 }
 
@@ -72,7 +72,7 @@ th.rc-col-marks {
 .rc-marks-edit {
   background: none;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   justify-content: flex-start;
   padding: 2px;
@@ -88,7 +88,7 @@ th.rc-col-marks {
   color: var(--placeholder);
   font-size: var(--fs-sm);
   opacity: 0.55;
-  padding: 0 6px;
+  margin: 0 6px;
 }
 
 .rc-row:hover .rc-mark-empty,
@@ -108,7 +108,7 @@ th.rc-col-marks {
   border-radius: 4px;
   display: inline-flex;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   height: 20px;
   justify-content: center;
   line-height: 1;
@@ -133,7 +133,7 @@ th.rc-col-marks {
 .rc-mark-option {
   align-items: center;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   display: flex;
   font-size: var(--fs-md);
@@ -155,7 +155,7 @@ th.rc-col-marks {
 .rc-location {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font: inherit;
   font-size: var(--fs-sm);
@@ -176,8 +176,8 @@ th.rc-col-marks {
 button.rc-status {
   align-items: center;
   display: inline-flex;
-  gap: 6px;
-  padding: 2px 10px 2px 12px;
+  gap: 3px;
+  padding: 2px 8px 2px 16px;
   white-space: nowrap;
 }
 
@@ -193,7 +193,7 @@ button.rc-status:disabled .rc-status-caret {
 .rc-status-menu {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
   display: grid;
   left: 0;
@@ -208,13 +208,13 @@ button.rc-status:disabled .rc-status-caret {
   align-items: center;
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   display: flex;
   font: inherit;
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 10px;
   min-height: 36px;
   padding: 4px 10px;
@@ -237,7 +237,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .rc-status-item.is-cancel {
   border-top: 1px solid var(--line);
-  border-radius: 0 0 6px 6px;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   color: var(--red);
   margin-top: 4px;
 }
@@ -253,7 +253,7 @@ button.rc-status:disabled .rc-status-caret {
   border-radius: 999px;
   display: inline-block;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 1px 8px;
   white-space: nowrap;
 }
@@ -280,7 +280,7 @@ button.rc-status:disabled .rc-status-caret {
   color: var(--blue-ink);
   display: inline-flex;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   gap: 4px;
   padding: 2px 4px 2px 8px;
   white-space: nowrap;
@@ -288,7 +288,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .rc-label-chip.is-small {
   font-size: var(--fs-xs);
-  padding: 0 6px;
+  margin: 0 6px;
 }
 
 .rc-label-remove {
@@ -314,7 +314,7 @@ button.rc-status:disabled .rc-status-caret {
 .rc-label-bar {
   align-items: center;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: flex;
   gap: 8px;
   margin: 10px 0 8px;
@@ -337,7 +337,7 @@ button.rc-status:disabled .rc-status-caret {
 .rc-label-picker {
   background: var(--surface-muted);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: grid;
   gap: 8px;
   margin-bottom: 8px;
@@ -377,7 +377,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .rc-history-wrap {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin-top: 8px;
   max-height: calc(100dvh - 200px);
   overflow: auto;
@@ -606,7 +606,7 @@ button.rc-status:disabled .rc-status-caret {
 .ps-options {
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   display: grid;
   gap: 0;
   padding: 12px 16px;
@@ -630,7 +630,7 @@ button.rc-status:disabled .rc-status-caret {
 .ps-option-row > span:first-child {
   color: var(--text-soft);
   font-size: var(--fs-md);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .ps-option-row .input {
@@ -673,7 +673,7 @@ button.rc-status:disabled .rc-status-caret {
 .ps-options-applied {
   align-items: center;
   background: var(--teal-soft);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: flex;
   flex-wrap: wrap;
   font-size: var(--fs-sm);
@@ -684,7 +684,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .ps-options-applied-label {
   color: var(--teal-dark);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .ps-options-applied .btn {
@@ -735,7 +735,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .bk-hour {
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .bk-slot {
@@ -784,7 +784,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .rcp-cancelled {
   border: 1px solid var(--paper-mark);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   padding: 2mm;
   text-align: center;
 }
@@ -802,7 +802,7 @@ button.rc-status:disabled .rc-status-caret {
 }
 
 .rcp-patient dt {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .rcp-patient dd {
@@ -811,7 +811,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .rcp-name {
   font-size: 14pt;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .rcp-table,
@@ -871,7 +871,7 @@ button.rc-status:disabled .rc-status-caret {
 }
 
 .rcp-number-label {
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .rcp-number-value {
@@ -936,7 +936,7 @@ button.rc-status:disabled .rc-status-caret {
 
 .rcd-title {
   background: var(--text);
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   color: var(--surface);
   font-size: clamp(20px, 3vw, 40px);
   margin: 0;
@@ -994,10 +994,10 @@ button.rc-status:disabled .rc-status-caret {
 .rcd-number {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: clamp(32px, 4.6vw, 80px);
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: var(--fw-bold);
   line-height: 1.2;
   text-align: center;
 }
@@ -1046,13 +1046,6 @@ button.rc-status:disabled .rc-status-caret {
   }
 }
 
-/* ステータスのメニューの点は、選ぶ前でも状態が分かる濃さに */
-.rc-status-menu .rc-dot {
-  border-width: 3px;
-  height: 12px;
-  width: 12px;
-}
-
 /* 場所の選択は「暗室 ▾」が読める幅にする（表が横に広がらないよう余白は小さく） */
 .rc-location {
   min-width: 4.8em;
@@ -1078,12 +1071,12 @@ button.rc-status:disabled .rc-status-caret {
   animation: chart-toast-in 0.18s ease-out;
   background: var(--green-soft);
   border: 1px solid var(--green-line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
   color: var(--green);
   display: flex;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-medium);
   gap: 8px;
   margin: 0;
   max-width: min(560px, 100%);
@@ -1094,7 +1087,7 @@ button.rc-status:disabled .rc-status-caret {
 .rc-toast-close {
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
   flex: 0 0 auto;
@@ -1153,7 +1146,7 @@ button.rc-status:disabled .rc-status-caret {
   color: var(--red);
   display: block;
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   line-height: 1.3;
   margin-top: 1px;
   padding: 0 4px;
@@ -1318,7 +1311,7 @@ div.bk-slot.is-closed.is-break {
   align-items: center;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   display: inline-flex;
@@ -1350,7 +1343,7 @@ div.bk-slot.is-closed.is-break {
   border-color: var(--teal);
   box-shadow: inset 0 0 0 1px var(--teal);
   color: var(--text);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .ap-slot-count {
@@ -1358,7 +1351,7 @@ div.bk-slot.is-closed.is-break {
   border-radius: 999px;
   color: var(--blue-ink);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   line-height: 1.5;
   min-width: 1.5em;
   padding: 0 4px;
@@ -1380,12 +1373,12 @@ div.bk-slot.is-closed.is-break {
   align-items: center;
   background: var(--amber-soft);
   border: 1px solid var(--amber-line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--amber);
   display: flex;
   flex-wrap: wrap;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-medium);
   gap: 8px;
   margin-top: 6px;
   padding: 8px 10px;
@@ -1436,5 +1429,5 @@ div.bk-slot.is-closed.is-break {
 .rp-plan-closed {
   color: var(--amber);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-medium);
 }

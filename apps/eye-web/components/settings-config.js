@@ -11,6 +11,7 @@ import { DOC_TYPE_LABELS, hoursText, MARK_TONE_OPTIONS, newRowKey, SLOT_MINUTE_O
 import { HONORIFIC_OPTIONS } from "../lib/paper";
 import { RequiredMark } from "./field-label";
 import { defaultPresets } from "../lib/presets";
+import { CloseIcon, EditIcon, PlusIcon } from "./chart-icons";
 
 // 施設管理の追加の項目（デジカルの施設管理のメニューに合わせて増やしたもの）。
 // どれも /v1/eye/clinic-config/<項目> を読み書きする。古い API（項目が無い）では「この環境ではまだ使えません」と出す。
@@ -99,7 +100,7 @@ function ConfigList({ label, items, idKey, columns, fields, emptyText, addLabel,
         {inactiveCount ? (
           <label className="field-check"><input checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} type="checkbox" />使わないものも表示（{inactiveCount}）</label>
         ) : null}
-        {canEdit ? <button className="btn btn-primary btn-sm" onClick={() => { setError(""); setEditing({ isNew: true, draft: { ...newItem(), [idKey]: newRowKey(), active: true } }); }} type="button">＋ {addLabel}</button> : null}
+        {canEdit ? <button className="btn btn-primary btn-sm" onClick={() => { setError(""); setEditing({ isNew: true, draft: { ...newItem(), [idKey]: newRowKey(), active: true } }); }} type="button"><PlusIcon />{addLabel}</button> : null}
       </div>
       {shown.length ? (
         <div className="admin-table-wrap">
@@ -110,7 +111,7 @@ function ConfigList({ label, items, idKey, columns, fields, emptyText, addLabel,
                 <tr className={item.active === false ? "is-off" : ""} key={item[idKey]}>
                   {columns.map((column) => <td className={column.className || ""} key={column.label}>{column.render(item)}</td>)}
                   <td className="admin-state">{item.active === false ? <span className="muted">使わない</span> : "使う"}</td>
-                  {canEdit ? <td className="admin-edit"><button aria-label={`${columns[0].text?.(item) || ""}を編集`} className="btn btn-ghost btn-sm" onClick={() => { setError(""); setEditing({ isNew: false, draft: { ...item } }); }} type="button">✎ 編集</button></td> : null}
+                  {canEdit ? <td className="admin-edit"><button aria-label={`${columns[0].text?.(item) || ""}を編集`} className="btn btn-ghost btn-sm" onClick={() => { setError(""); setEditing({ isNew: false, draft: { ...item } }); }} type="button"><EditIcon />編集</button></td> : null}
                 </tr>
               ))}
             </tbody>
@@ -383,7 +384,7 @@ function ReceptionLabelList({ labels, canEdit, onSave }) {
     <div className="admin-list">
       <div className="admin-list-head">
         <h3>受付ラベル<span className="settings-head-count">{labels.length}</span></h3>
-        {canEdit ? <button className="btn btn-primary btn-sm" onClick={() => { setError(""); setEditing({ index: -1, name: "" }); }} type="button">＋ ラベルを追加</button> : null}
+        {canEdit ? <button className="btn btn-primary btn-sm" onClick={() => { setError(""); setEditing({ index: -1, name: "" }); }} type="button"><PlusIcon />ラベルを追加</button> : null}
       </div>
       {labels.length ? (
         <div className="admin-table-wrap">
@@ -395,7 +396,7 @@ function ReceptionLabelList({ labels, canEdit, onSave }) {
                   <td><span className="admin-chip tone-gray">{label}</span></td>
                   {canEdit ? (
                     <td className="admin-edit">
-                      <button aria-label={`${label}を編集`} className="btn btn-ghost btn-sm" onClick={() => { setError(""); setEditing({ index, name: label }); }} type="button">✎ 編集</button>
+                      <button aria-label={`${label}を編集`} className="btn btn-ghost btn-sm" onClick={() => { setError(""); setEditing({ index, name: label }); }} type="button"><EditIcon />編集</button>
                       <button aria-label={`${label}を候補から外す`} className="btn btn-ghost btn-sm" onClick={() => onSave(labels.filter((_, at) => at !== index), `「${label}」を候補から外しました。`).catch((nextError) => setError(nextError.message))} type="button">外す</button>
                     </td>
                   ) : null}
@@ -489,7 +490,7 @@ export function ClinicHoursSection({ canEdit }) {
   const setRange = (day, index, patch) => setEditing((current) => ({ ...current, days: { ...current.days, [day]: current.days[day].map((range, at) => (at === index ? { ...range, ...patch } : range)) } }));
   return (
     <ConfigFrame
-      action={canEdit ? <button className="btn btn-ghost" onClick={() => { setError(""); setEditing(JSON.parse(JSON.stringify(value))); }} type="button">✎ 編集</button> : null}
+      action={canEdit ? <button className="btn btn-ghost" onClick={() => { setError(""); setEditing(JSON.parse(JSON.stringify(value))); }} type="button"><EditIcon />編集</button> : null}
       config={config}
       description="曜日ごとの診療時間と、予約の1枠の長さです。予約状況の表の休診日・昼休みと、予約登録で選べる時刻がこの設定で決まります。祝日は「祝日」の行の時間になります。設定するまでは、8〜18 時を 30 分ごとに予約できます。"
       title="診療時間・予約枠"
@@ -527,11 +528,11 @@ export function ClinicHoursSection({ canEdit }) {
                       <input aria-label={`${dayName(day, label)} ${index + 1}つ目 開始`} className="input input-time" onChange={(event) => setRange(day, index, { from: event.target.value })} type="time" value={range.from} />
                       <span aria-hidden="true">〜</span>
                       <input aria-label={`${dayName(day, label)} ${index + 1}つ目 終了`} className="input input-time" onChange={(event) => setRange(day, index, { to: event.target.value })} type="time" value={range.to} />
-                      <button aria-label={`${dayName(day, label)} ${index + 1}つ目を消す`} className="btn btn-chip" onClick={() => setEditing((current) => ({ ...current, days: { ...current.days, [day]: current.days[day].filter((_, at) => at !== index) } }))} type="button">×</button>
+                      <button aria-label={`${dayName(day, label)} ${index + 1}つ目を消す`} className="btn btn-chip" onClick={() => setEditing((current) => ({ ...current, days: { ...current.days, [day]: current.days[day].filter((_, at) => at !== index) } }))} type="button"><CloseIcon size={14} /></button>
                     </span>
                   ))}
                   {editing.days[day].length < 3 ? (
-                    <button className="btn btn-chip" onClick={() => setEditing((current) => ({ ...current, days: { ...current.days, [day]: [...current.days[day], current.days[day].length ? { from: "14:00", to: "18:00" } : { from: "09:00", to: "12:30" }] } }))} type="button">＋ 時間</button>
+                    <button className="btn btn-chip" onClick={() => setEditing((current) => ({ ...current, days: { ...current.days, [day]: [...current.days[day], current.days[day].length ? { from: "14:00", to: "18:00" } : { from: "09:00", to: "12:30" }] } }))} type="button"><PlusIcon />時間</button>
                   ) : null}
                 </div>
               </div>
@@ -574,7 +575,7 @@ function KeyValueSettings({ section, title, description, rows, canEdit, flashTex
 
   return (
     <ConfigFrame
-      action={canEdit ? <button className="btn btn-ghost" onClick={() => { setError(""); setEditing({ ...value }); }} type="button">✎ 編集</button> : null}
+      action={canEdit ? <button className="btn btn-ghost" onClick={() => { setError(""); setEditing({ ...value }); }} type="button"><EditIcon />編集</button> : null}
       config={config}
       description={description}
       title={title}

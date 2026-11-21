@@ -24,7 +24,7 @@
   align-items: center;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   display: grid;
@@ -74,7 +74,7 @@
 .sketch-props-label {
   color: var(--text-soft);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 /* 色は縦に並べる（デジカルの描画画面） */
@@ -91,7 +91,7 @@
   align-items: center;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   display: flex;
@@ -171,7 +171,7 @@
 .sketch-side-head {
   color: var(--text-soft);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
   margin: 0;
 }
 
@@ -188,7 +188,7 @@
   align-items: center;
   background: var(--surface);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   display: flex;
@@ -207,7 +207,7 @@
 .sketch-template-row[aria-pressed="true"] {
   background: var(--teal-soft);
   border-color: var(--teal);
-  font-weight: 700;
+  font-weight: var(--fw-medium);
 }
 
 .sketch-template-row svg {
@@ -330,5 +330,24 @@
 @media screen {
   :root[data-theme="dark"] .sketch-surface:not(.print-shell .sketch-surface) {
     filter: invert(0.92) hue-rotate(180deg);
+  }
+
+  /* 色の見本も描いた線と同じ見え方にする（黒のペンは白く見えるので、色名も「白」に替える。見14） */
+  :root[data-theme="dark"] .sketch-color-chip {
+    filter: invert(0.92) hue-rotate(180deg);
+  }
+
+  :root[data-theme="dark"] .sketch-color .sketch-color-name.is-light {
+    display: none;
+  }
+}
+
+:root:not([data-theme="dark"]) .sketch-color .sketch-color-name.is-dark {
+  display: none;
+}
+
+@media print {
+  .sketch-color .sketch-color-name.is-dark {
+    display: none;
   }
 }

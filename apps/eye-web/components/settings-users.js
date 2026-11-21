@@ -10,6 +10,7 @@ import { formatDateTime } from "../lib/format";
 import { eyeRolesOf, LOGIN_ID_PATTERN, nextProductRoles, temporaryPassword, USER_ROLE_OPTIONS } from "../lib/admin";
 import { matchesSearch, MEMBER_STATUS_LABELS, memberRoleText, sortMembers, staffSearchValues } from "../lib/settings";
 import { RequiredMark } from "./field-label";
+import { EditIcon, PlusIcon } from "./chart-icons";
 
 const PRINT_NAME_MAX = 40;
 
@@ -57,7 +58,7 @@ export function UsersSection({ onDirtyChange, context }) {
   const manageable = Array.isArray(members);
   const head = (
     <SectionHead
-      action={manageable ? <button className="btn btn-primary" onClick={() => setDialog({ mode: "new" })} type="button">＋ 新規登録</button> : null}
+      action={manageable ? <button className="btn btn-primary" onClick={() => setDialog({ mode: "new" })} type="button"><PlusIcon />新規登録</button> : null}
       count={staff ? rowsOf(staff, members).filter(isActive).length : undefined}
       title="利用者管理"
     >
@@ -109,7 +110,7 @@ export function UsersSection({ onDirtyChange, context }) {
               <tbody>
                 {shown.map((item) => (
                   <tr className={isActive(item) ? "" : "is-off"} key={item.memberId}>
-                    <td className="admin-edit users-edit"><button aria-label={`${item.displayName}を編集`} className="btn btn-ghost btn-sm" onClick={() => setDialog({ mode: "edit", memberId: item.memberId })} type="button">✎ 編集</button></td>
+                    <td className="admin-edit users-edit"><button aria-label={`${item.displayName}を編集`} className="btn btn-ghost btn-sm" onClick={() => setDialog({ mode: "edit", memberId: item.memberId })} type="button"><EditIcon />編集</button></td>
                     <td className="mono">{item.loginId}</td>
                     <td><strong>{item.displayName}</strong>{item.memberId === context?.memberId ? <span className="muted small user-self">（自分）</span> : null}</td>
                     <td>{memberRoleText(item.eyeRoles)}</td>

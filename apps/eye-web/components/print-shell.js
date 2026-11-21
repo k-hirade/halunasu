@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BackIcon } from "./chart-icons";
 
 // 印刷画面の共通の枠。画面では灰色の机の上に実寸の用紙を置き、操作はすべて上のツールバーに集める。
 // 紙面（.sheet の中）は印刷と同じ見た目。下書きは紙にも「下書き・未確定」の透かしを入れる。
@@ -40,7 +41,7 @@ export function PrintShell({
     <div className="print-shell">
       <style>{pageRule}</style>
       <header className="print-bar no-print">
-        <Link className="btn btn-ghost print-back" href={backHref}>← {backLabel}</Link>
+        <Link className="btn btn-ghost print-back" href={backHref}><BackIcon />{backLabel}</Link>
         <div className="print-bar-title">
           <strong>{title}</strong>
           {subject ? <span className="print-bar-subject">{subject}</span> : null}
@@ -80,7 +81,7 @@ export function PrintMessage({ backHref, backLabel, children }) {
   return (
     <div className="print-shell">
       <header className="print-bar no-print">
-        <Link className="btn btn-ghost print-back" href={backHref}>← {backLabel}</Link>
+        <Link className="btn btn-ghost print-back" href={backHref}><BackIcon />{backLabel}</Link>
       </header>
       <div className="print-desk">{children}</div>
     </div>

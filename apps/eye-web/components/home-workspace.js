@@ -22,6 +22,7 @@ import {
 } from "../lib/consult-flow";
 import { recordClock as formatClock } from "../lib/exam-record";
 import { ageWithMonths } from "../lib/patient-summary";
+import { ArrowIcon, EditIcon, ExamIcon, ImageIcon, LensIcon, ListIcon, PlayIcon, PlusIcon, TrendIcon } from "./chart-icons";
 import {
   APPOINTMENT_PURPOSE_LABELS,
   APPOINTMENT_STATUS_LABELS,
@@ -330,7 +331,7 @@ export function HomeWorkspace() {
           </span>
           {snapshot.displayNameKana ? <span className="cl-kana">{snapshot.displayNameKana}</span> : null}
         </td>
-        <td className={`cl-sex sex-${snapshot.sex || "unknown"}`}>{snapshot.sex && snapshot.sex !== "unknown" ? SEX_LABELS[snapshot.sex] : ""}</td>
+        <td className="cl-sex">{snapshot.sex && snapshot.sex !== "unknown" ? SEX_LABELS[snapshot.sex] : ""}</td>
         <td className="cl-age">{ageWithMonths(snapshot.birthDate, item.date)}</td>
         <td className="cl-stage">
           <span className={`cl-stage-tag stage-${stage}${treating ? " is-treatment" : ""}`}>{treating ? "処置" : STAGE_LABELS[stage]}</span>
@@ -598,18 +599,18 @@ export function StatusTag({ encounter }) {
 }
 
 // 概要の右の縦の操作列（トプコンのカルテ概要の右端のランチャー）。選んだ患者に対する操作を縦に並べる。
-// アイコンは自前の文字。押せない操作は出さずに、並びの位置だけそろえる。
+// アイコンは自前の線画（chart-icons.js）。押せない操作は出さずに、並びの位置だけそろえる。
 function ConsultLauncher({ item, stage, encounter, canWrite, canStart, busy, firstWaiting, onNext, onOpenChart, onStartConsult, onRegister }) {
   const patientId = item?.patientId || "";
   const entries = [
-    canStart && stage === "waiting" ? { key: "start", icon: "▶", label: "診察開始", action: onStartConsult, primary: true } : null,
-    patientId && (encounter || (canWrite && item.status !== "booked")) ? { key: "chart", icon: "✎", label: "カルテ", action: () => onOpenChart("") } : null,
-    patientId && canWrite && ["exam", "dark", "waiting"].includes(stage) ? { key: "exam", icon: "◎", label: "検査入力", action: () => onOpenChart("exam") } : null,
-    patientId ? { key: "patient", icon: "☰", label: "患者", href: `/patients/${patientId}` } : null,
-    patientId ? { key: "vaiop", icon: "↗", label: "視力眼圧", href: `/patients/${patientId}?tab=va-iop` } : null,
-    patientId ? { key: "images", icon: "▣", label: "画像", href: `/patients/${patientId}/images` } : null,
-    patientId ? { key: "iol", icon: "◍", label: "IOL", href: `/patients/${patientId}?tab=iol` } : null,
-    !patientId && item && onRegister ? { key: "register", icon: "＋", label: "患者登録", action: onRegister, primary: true } : null
+    canStart && stage === "waiting" ? { key: "start", icon: <PlayIcon size={18} />, label: "診察開始", action: onStartConsult, primary: true } : null,
+    patientId && (encounter || (canWrite && item.status !== "booked")) ? { key: "chart", icon: <EditIcon size={18} />, label: "カルテ", action: () => onOpenChart("") } : null,
+    patientId && canWrite && ["exam", "dark", "waiting"].includes(stage) ? { key: "exam", icon: <ExamIcon size={18} />, label: "検査入力", action: () => onOpenChart("exam") } : null,
+    patientId ? { key: "patient", icon: <ListIcon size={18} />, label: "患者", href: `/patients/${patientId}` } : null,
+    patientId ? { key: "vaiop", icon: <TrendIcon size={18} />, label: "視力眼圧", href: `/patients/${patientId}?tab=va-iop` } : null,
+    patientId ? { key: "images", icon: <ImageIcon size={18} />, label: "画像", href: `/patients/${patientId}/images` } : null,
+    patientId ? { key: "iol", icon: <LensIcon size={18} />, label: "IOL", href: `/patients/${patientId}?tab=iol` } : null,
+    !patientId && item && onRegister ? { key: "register", icon: <PlusIcon size={18} />, label: "患者登録", action: onRegister, primary: true } : null
   ].filter(Boolean);
   return (
     <nav aria-label="選んだ患者の操作" className="cl-launcher">
@@ -625,7 +626,7 @@ function ConsultLauncher({ item, stage, encounter, canWrite, canStart, busy, fir
       )))}
       {canStart ? (
         <button className="cl-launch is-next" disabled={!firstWaiting || busy !== ""} onClick={onNext} title={firstWaiting ? `${firstWaiting.patientName} の診察を始めます` : "診察待ちの患者はいません"} type="button">
-          <span aria-hidden="true" className="cl-launch-icon">→</span>次の患者
+          <span aria-hidden="true" className="cl-launch-icon"><ArrowIcon size={18} /></span>次の患者
         </button>
       ) : null}
     </nav>

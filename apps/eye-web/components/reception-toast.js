@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CloseIcon } from "./chart-icons";
 
 // 数秒で消える通知（受付・予約状況・患者検索）。緑の帯を画面に残さない（カルテの通知と同じく下に重ねて出し、レイアウトは動かさない）。
 // 成功は緑。失敗は今までどおり画面の上の赤い帯（消えない）で出す。
@@ -23,7 +24,7 @@ export function ToastSlot({ toast, onClose }) {
       {toast ? (
         <p className="rc-toast" key={toast.id}>
           <span>{toast.text}</span>
-          <button aria-label="このお知らせを消す" className="rc-toast-close" onClick={onClose} type="button">×</button>
+          <button aria-label="このお知らせを消す" className="rc-toast-close" onClick={onClose} type="button"><CloseIcon /></button>
         </p>
       ) : null}
     </div>

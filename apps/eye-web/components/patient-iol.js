@@ -9,6 +9,7 @@ import { formatDate, formatDiopter, todayIso } from "../lib/format";
 import { hasPreopValues, preopSummary } from "../lib/preop";
 import { DateInput } from "./date-input";
 import { FieldLabel } from "./field-label";
+import { PlusIcon } from "./chart-icons";
 
 // IOL 管理と術前検査ビューワー（トプコン IMAGEnet eカルテの「IOL管理」「術前検査ビューワー」に倣う）。患者ページのタブから使う。
 const SIDES = [["od", "右眼", "R"], ["os", "左眼", "L"]];
@@ -107,7 +108,7 @@ export function IolPanel({ state, canWrite }) {
             <section aria-label={`${label}の IOL`} className="iol-eye" key={side}>
               <div className="iol-eye-head">
                 <h3><span className={`eye-mark eye-${side}`}>{mark}</span>{label}</h3>
-                {canWrite ? <button className="btn btn-ghost btn-sm" onClick={() => setEditing(blankRecord(side))} type="button">＋ {label}に追加</button> : null}
+                {canWrite ? <button className="btn btn-ghost btn-sm" onClick={() => setEditing(blankRecord(side))} type="button"><PlusIcon />{label}に追加</button> : null}
               </div>
               {rows.length === 0 ? <p className="empty">記録はありません。</p> : (
                 <div className="iol-table-wrap" role="region" aria-label={`${label}の IOL の一覧`} tabIndex={0}>
