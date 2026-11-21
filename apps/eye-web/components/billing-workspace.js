@@ -6,8 +6,8 @@ import { useEyeApi, useEyeFileTransfer } from "./eye-api";
 import { Modal } from "./modal";
 import { usePrintSettings } from "./print-settings";
 import { UnapprovedTag } from "./chart-approval";
-import { BILLING_TABS, billingRows, countByState, diffChips, diffItems, groupByCategory, itemSummary } from "../lib/billing-diff";
-import { displayDrugName } from "../lib/drug-name";
+import { PatientRegisterDialog } from "./patient-register-dialog";
+import { BILLING_TABS, billingRows, changedFields, countByState, diffChips, diffItems, groupByCategory, isBlocked, itemDisplayName, itemSummary, receptionStatusOf, selectableRows } from "../lib/billing-diff";
 import { addDays, ageOn, APPOINTMENT_STATUS_LABELS, DIAGNOSIS_STATUS_LABELS, formatDate, SEX_LABELS, todayIso, VISIT_TYPE_LABELS } from "../lib/format";
 
 const EYE = { od: "右", os: "左", ou: "両" };
@@ -29,6 +29,9 @@ export function BillingWorkspace() {
   const [open, setOpen] = useState(new Set());
   const [showLog, setShowLog] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [confirmBulk, setConfirmBulk] = useState(false); // まとめて連携の確認
+  const [cancelling, setCancelling] = useState(null); // 連携を取り消す確認を開いている行
+  const [editingPatient, setEditingPatient] = useState(null); // 患者番号を入れるために開いた患者情報
   const [sending, setSending] = useState(null); // 確認ダイアログを開いている行
   const [failures, setFailures] = useState({}); // encounterId → 連携に失敗した理由
   const [error, setError] = useState("");
@@ -71,7 +74,7 @@ export function BillingWorkspace() {
     setNotice(null);
     setLastRun(null);
     setOpen(new Set());
-    setTab(null);
+    // 会計の状態の絞り込みは日付を移っても保つ（前の日・次の日の未連携を続けて見る）
     setSelected(new Set());
     setFailures({});
     setSending(null);
@@ -123,7 +126,7 @@ export function BillingWorkspace() {
         method: "POST",
         body: { date, encounterId: row.key, ...(row.appointment?.appointmentId ? { appointmentId: row.appointment.appointmentId } : {}) }
       });
-      const file = `eye-billing-${date}-${payload.handoff.handoffId.slice(-6)}.csv`;
+      const file = payload.fileName || `eye-billing-${date}-${payload.handoff.handoffId.slice(-6)}.csv`;
       download(payload.csv, file);
       setLastRun({ csv: payload.csv, name: file });
       const reception = payload.appointmentMoved
@@ -153,23 +156,65 @@ export function BillingWorkspace() {
     }
   }
 
-  // 選んだ人をまとめて連携（補助）。受付の状態は変えない。
+  // 選んだ人をまとめて連携（補助）。確認の窓のあとで呼ぶ。受付の状態は 1 人分の連携と同じく、会計待なら会計済にする。
   async function handoffSelected(encounterIds) {
     setBusy(true);
     setError("");
     setNotice(null);
     try {
       const payload = await api("/v1/eye/billing/handoffs", { method: "POST", body: { date, encounterIds } });
-      const name = `eye-billing-${date}-${payload.handoff.handoffId.slice(-6)}.csv`;
+      const name = payload.fileName || `eye-billing-${date}-${payload.handoff.handoffId.slice(-6)}.csv`;
       download(payload.csv, name);
       setLastRun({ csv: payload.csv, name });
-      setNotice({ text: `${payload.handoff.encounters.length}人をまとめて連携しました。受付の状態は変えていません。`, file: name });
+      const results = payload.appointments || [];
+      const moved = results.filter((item) => item.appointmentMoved).length;
+      const failed = results.filter((item) => item.appointmentError);
+      setNotice({
+        text: `${payload.handoff.encounters.length}人をまとめて連携しました。${moved ? `${moved}人の受付を会計済にしました。` : ""}${failed.length ? `${failed.length}人は受付の状態を変えていません（${failed[0].appointmentError.message}）。` : ""}`,
+        file: name
+      });
       setSelected(new Set());
+      setConfirmBulk(false);
       await load();
     } catch (nextError) {
       setError(nextError.message);
+      setConfirmBulk(false);
     } finally {
       setBusy(false);
+    }
+  }
+
+  // 連携を取り消す（その人の最後の連携）。カルテは未連携に戻り、受付が会計済なら会計待に戻る。
+  async function cancelHandoff(row) {
+    setBusy(true);
+    setError("");
+    setNotice(null);
+    const name = row.patient?.displayName || "";
+    try {
+      const payload = await api(`/v1/eye/billing/handoffs/${row.item.handoff.handoffId}/cancel`, {
+        method: "POST",
+        body: { date, encounterId: row.key, ...(row.appointment?.appointmentId ? { appointmentId: row.appointment.appointmentId } : {}) }
+      });
+      setNotice({ text: `${name}さんの連携を取り消しました。${payload.appointmentMoved ? "受付を会計待に戻しました。" : ""}レセコン側の取り込みも取り消してください。` });
+      setLastRun(null);
+      setCancelling(null);
+      await load();
+    } catch (nextError) {
+      setError(`${name}さんの連携を取り消せませんでした: ${nextError.message}`);
+      setCancelling(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // 患者番号が空で連携できない行: その場で患者情報を開いて番号を入れる
+  async function openPatient(row) {
+    setError("");
+    try {
+      const payload = await api(`/v1/eye/patients/${row.patientId}`);
+      setEditingPatient(payload.patient);
+    } catch (nextError) {
+      setError(nextError.message);
     }
   }
 
@@ -191,7 +236,7 @@ export function BillingWorkspace() {
     setError("");
     try {
       const response = await transfer(`v1/eye/billing/handoffs/${run.handoffId}.csv`);
-      download(await response.arrayBuffer(), `eye-billing-${run.date}-${run.handoffId.slice(-6)}.csv`);
+      download(await response.arrayBuffer(), run.fileName || `eye-billing-${run.date}-${run.handoffId.slice(-6)}.csv`);
     } catch (nextError) {
       setError(nextError.message);
     }
@@ -206,14 +251,23 @@ export function BillingWorkspace() {
   const toggleOpen = toggle(setOpen);
   const toggleSelected = toggle(setSelected);
 
+  // 絞り込みを変えたら、見えなくなった人は選択から外す（見えない人をまとめて連携しない）
+  function chooseTab(next) {
+    setTab(next);
+    const visible = new Set(selectableRows(billingRows(day, appointments), next).map((row) => row.key));
+    setSelected((current) => new Set([...current].filter((id) => visible.has(id))));
+  }
+
   const isToday = date === todayIso();
   const rows = billingRows(day, appointments);
   const counts = countByState(rows);
   const shown = tab ? rows.filter((row) => row.state === tab) : rows;
   const encounters = day?.encounters || [];
   const pendingRows = rows.filter((row) => row.state === "pending");
-  const selectedRows = pendingRows.filter((row) => selected.has(row.key));
-  const allPendingSelected = pendingRows.length > 0 && selectedRows.length === pendingRows.length;
+  // まとめて連携で選べるのは、今見えている未連携の行で、患者番号・数量が入っているもの
+  const selectable = selectableRows(rows, tab);
+  const selectedRows = selectable.filter((row) => selected.has(row.key));
+  const allPendingSelected = selectable.length > 0 && selectedRows.length === selectable.length;
   const latestRun = day?.handoffs?.[0];
   const printTargets = printIds ? encounters.filter((item) => printIds.includes(item.encounterId)) : [];
   const previewTargets = previewIds ? encounters.filter((item) => previewIds.includes(item.encounterId)) : [];
@@ -224,6 +278,13 @@ export function BillingWorkspace() {
     if (row.state === "draft") {
       return <Link aria-label={`${name} のカルテを開く`} className="btn btn-ghost btn-sm" href={`/encounters/${row.key}`}>カルテ</Link>;
     }
+    // 患者番号・数量が空のときは連携させず、直す場所へ案内する
+    if (isBlocked(row) && row.state !== "handed_off") {
+      const fix = row.item.blockers[0];
+      return fix.fix === "patient"
+        ? <button aria-label={`${name} の患者番号を入れる`} className="btn btn-ghost btn-sm" onClick={() => openPatient(row)} type="button">番号を入れる</button>
+        : <Link aria-label={`${name} のカルテで数量を直す`} className="btn btn-ghost btn-sm" href={`/encounters/${row.key}`}>カルテで直す</Link>;
+    }
     if (failures[row.key]) {
       return <button aria-label={`${name} の連携をやり直す`} className="btn btn-primary btn-sm" disabled={busy} onClick={() => setSending(row)} type="button">再試行</button>;
     }
@@ -233,12 +294,15 @@ export function BillingWorkspace() {
     if (row.state === "changed") {
       return <button aria-label={`${name} を再連携`} className="btn btn-primary btn-sm" disabled={busy} onClick={() => setSending(row)} type="button">再連携</button>;
     }
+    const run = day?.handoffs?.find((item) => item.handoffId === row.item.handoff?.handoffId);
     return (
       <details className="more-menu">
         <summary aria-label={`${name} のその他の操作`} className="btn btn-chip">…</summary>
         <div className="more-menu-list">
           <Link className="btn btn-ghost" href={`/encounters/${row.key}`}>カルテを開く</Link>
           <button className="btn btn-ghost" onClick={(event) => { closeMenu(event); setPreviewIds([row.key]); }} type="button">この人の連絡票を印刷</button>
+          {run?.hasSnapshot ? <button className="btn btn-ghost" onClick={(event) => { closeMenu(event); downloadRun(run); }} type="button">CSV をもう一度保存</button> : null}
+          <button className="btn btn-ghost bill-menu-danger" disabled={busy} onClick={(event) => { closeMenu(event); setCancelling(row); }} type="button">連携を取り消す…</button>
         </div>
       </details>
     );
@@ -247,6 +311,7 @@ export function BillingWorkspace() {
   function renderState(row) {
     if (failures[row.key]) return <span className="bill-state is-failed" title={failures[row.key]}>失敗</span>;
     if (row.state === "draft") return <span className="bill-state is-draft">{row.item.amending ? "修正中" : "未確定"}</span>;
+    if (isBlocked(row) && row.state !== "handed_off") return <span className="bill-state is-failed" title={row.item.blockers.map((item) => item.message).join(" ")}>要修正</span>;
     if (row.state === "handed_off") return <span className="bill-state is-handed_off">連携済<span className="bill-state-time">{formatClock(row.item.handoff.at)}</span></span>;
     if (row.state === "changed") return <span className="bill-state is-changed">再計待</span>;
     return <span className="bill-state is-pending">未連携</span>;
@@ -268,6 +333,9 @@ export function BillingWorkspace() {
         </span>
       );
     }
+    if (isBlocked(row) && row.state !== "handed_off") {
+      return <span className="bill-blocker" title={item.blockers.map((entry) => entry.message).join(" ")}>{item.blockers.map((entry) => entry.message).join(" ")}</span>;
+    }
     if (row.state === "changed") {
       if (!item.handoff.previousItems) return <span className="bill-chip">前回の品目の記録なし</span>;
       const chips = diffChips(diffItems(item.handoff.previousItems, item.items));
@@ -288,15 +356,19 @@ export function BillingWorkspace() {
     const name = patient?.displayName || "";
     const age = ageOn(patient?.birthDate, item.encounterDate);
     const sex = patient?.sex && patient.sex !== "unknown" ? SEX_LABELS[patient.sex] : "";
-    const reception = appointment ? APPOINTMENT_STATUS_LABELS[appointment.displayStatus || appointment.status] || "" : "";
+    // 「再計待」は再計待のカルテの行にだけ出す（同じ日の 2 枚目には元の状態）
+    const receptionStatus = receptionStatusOf(row);
+    const reception = receptionStatus ? APPOINTMENT_STATUS_LABELS[receptionStatus] || "" : "";
     return (
       <li className={`bill-row-wrap${isOpen ? " is-open" : ""}`} data-state={failures[row.key] ? "failed" : row.state} key={row.key}>
         <div className={`bill-row is-${row.state}`}>
           {row.state !== "draft" ? (
             <button aria-expanded={isOpen} aria-label={`${name} の品目を${isOpen ? "閉じる" : "開く"}`} className="flow-row-open" onClick={() => toggleOpen(row.key)} type="button" />
           ) : null}
+          {/* 行を押すと品目が開くことを示す印 */}
+          {row.state !== "draft" ? <span aria-hidden="true" className="bill-caret">{isOpen ? "▾" : "▸"}</span> : null}
           <span className="bill-check">
-            {row.state === "pending" ? (
+            {row.state === "pending" && !isBlocked(row) && (tab === null || tab === "pending") ? (
               <label className="bill-check-hit">
                 <input checked={selected.has(row.key)} onChange={() => toggleSelected(row.key)} type="checkbox" />
                 <span className="sr-only">{name} をまとめて連携する対象にする</span>
@@ -311,12 +383,14 @@ export function BillingWorkspace() {
           <span className="bill-name">
             <strong>{name}</strong>
             {patient?.displayNameKana ? <span className="flow-kana" title={patient.displayNameKana}>{patient.displayNameKana}</span> : null}
+            {/* 同じ日の同じ患者の 2 枚目以降は、何枚目かとカルテを作った時刻で見分ける */}
+            {item.sheet ? <span className="bill-sheet" title={`この日の${item.sheet.total}枚のうち${item.sheet.index}枚目`}>{item.sheet.index}枚目{item.createdAt ? ` ${formatClock(item.createdAt)}` : ""}</span> : null}
           </span>
           <span className="bill-meta" data-number={patient?.primaryPatientNumber ? `患者番号 ${patient.primaryPatientNumber}` : ""}>
             <span className="bill-age">{age !== null ? `${age}${sex}` : sex}</span>
             <span className="bill-visit">{item.visitType === "initial" ? <span className="flow-new">初</span> : null}{VISIT_TYPE_LABELS[item.visitType] || ""}</span>
           </span>
-          <span className="bill-reception">{reception ? <span className={`bill-reception-tag status-${appointment.displayStatus || appointment.status}`}>{reception}</span> : <span className="muted">受付なし</span>}</span>
+          <span className="bill-reception">{reception ? <span className={`bill-reception-tag status-${receptionStatus}`}>{reception}</span> : <span className="muted">受付なし</span>}</span>
           <span className="bill-final">
             {item.finalizedAt ? <>{formatClock(item.finalizedAt)}<span className="muted" title={item.finalizedBy?.displayName || undefined}> {item.finalizedBy?.displayName || ""}</span></> : <span className="muted">—</span>}
             {row.state === "changed" ? <span className="bill-version mono">v{item.handoff.version}→v{item.version}</span> : null}
@@ -361,14 +435,12 @@ export function BillingWorkspace() {
             <p className="bill-warning">連携する CSV はこの患者の全品目を含みます。レセコン側で前回分（v{item.handoff.version}）を取り消すか直してから取り込んでください。</p>
           </>
         ) : <ItemGroups items={item.items} />}
+        {isBlocked(row) && row.state !== "handed_off" ? <p className="alert alert-warn" role="note">連携できません。{item.blockers.map((entry) => entry.message).join(" ")}</p> : null}
         {failures[row.key] ? <p className="alert alert-danger" role="alert">連携に失敗しました: {failures[row.key]}</p> : null}
         <div className="bill-detail-actions">
           <span className="muted small">カルテ v{item.version}{row.state === "handed_off" && item.handoff.at ? ` ・ ${formatDateTime(item.handoff.at)} ${item.handoff.by?.displayName || ""} が連携` : ""}</span>
           <Link className="btn btn-ghost btn-sm" href={`/encounters/${row.key}`}>カルテを開く</Link>
           <button className="btn btn-ghost btn-sm" onClick={() => setPreviewIds([row.key])} type="button">この人の連絡票を印刷</button>
-          {row.state === "pending" || row.state === "changed" ? (
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => setSending(row)} type="button">{row.state === "changed" ? "この人を再連携" : "この人を連携"}</button>
-          ) : null}
         </div>
       </div>
     );
@@ -396,7 +468,7 @@ export function BillingWorkspace() {
               <summary aria-label="会計連携のその他の操作" className="btn btn-ghost">…</summary>
               <div className="more-menu-list bill-menu">
                 <button className="btn btn-ghost" disabled={!encounters.length} onClick={(event) => { closeMenu(event); setPreviewIds(encounters.map((item) => item.encounterId)); }} type="button">この日の全員の連絡票を印刷</button>
-                <button className="btn btn-ghost" disabled={!pendingRows.length} onClick={(event) => { closeMenu(event); setTab("pending"); setSelected(new Set(pendingRows.map((row) => row.key))); }} type="button">未連携の全員を選んでまとめて連携…</button>
+                <button className="btn btn-ghost" disabled={!pendingRows.length} onClick={(event) => { closeMenu(event); setTab("pending"); setSelected(new Set(selectableRows(rows, "pending").map((row) => row.key))); }} type="button">未連携の全員を選んでまとめて連携…</button>
                 <button className="btn btn-ghost" disabled={busy || !encounters.length} onClick={(event) => { closeMenu(event); setConfirmAll(true); }} type="button">全件 CSV（確認用）…</button>
                 <p className="bill-menu-note">全件 CSV は連携済みも含みます。レセコンへの取込には使わないでください。</p>
               </div>
@@ -418,9 +490,9 @@ export function BillingWorkspace() {
           <>
             <div className="bill-chips-row">
               <div aria-label="会計の状態で絞り込む" className="flow-chips" role="group">
-                <button aria-pressed={tab === null} className="flow-chip flow-chip-all" onClick={() => setTab(null)} type="button">すべて<strong>{counts.all}</strong></button>
+                <button aria-pressed={tab === null} className="flow-chip flow-chip-all" onClick={() => chooseTab(null)} type="button">すべて<strong>{counts.all}</strong></button>
                 {BILLING_TABS.map((item) => (
-                  <button aria-pressed={tab === item.key} className={`flow-chip bill-tab-${item.key}`} key={item.key} onClick={() => setTab(tab === item.key ? null : item.key)} type="button">
+                  <button aria-pressed={tab === item.key} className={`flow-chip bill-tab-${item.key}`} key={item.key} onClick={() => chooseTab(tab === item.key ? null : item.key)} type="button">
                     {item.label}<strong>{counts[item.key]}</strong>
                   </button>
                 ))}
@@ -440,9 +512,9 @@ export function BillingWorkspace() {
               <section aria-label="会計連携の一覧" className="panel bill-list">
                 <div className="bill-row bill-head-row">
                   <span className="bill-check">
-                    {pendingRows.length && (tab === null || tab === "pending") ? (
+                    {selectable.length ? (
                       <label className="bill-check-hit" title="未連携の全員を選ぶ">
-                        <input aria-label="未連携の全員を選ぶ" checked={allPendingSelected} onChange={() => setSelected(new Set(allPendingSelected ? [] : pendingRows.map((row) => row.key)))} type="checkbox" />
+                        <input aria-label="未連携の全員を選ぶ" checked={allPendingSelected} onChange={() => setSelected(new Set(allPendingSelected ? [] : selectable.map((row) => row.key)))} type="checkbox" />
                         {/* スマホでは見出しの列が消えるので、文字で何を選ぶかを示す */}
                         <span aria-hidden="true" className="bill-check-text">未連携をすべて選ぶ</span>
                       </label>
@@ -458,7 +530,7 @@ export function BillingWorkspace() {
                   <span aria-hidden="true" className="bill-state-cell">会計</span>
                   <span aria-hidden="true" className="bill-actions">操作</span>
                 </div>
-                {shown.length ? <ul className="flow-rows bill-rows">{shown.map(renderRow)}</ul> : <p className="empty">該当する患者はいません。</p>}
+                {shown.length ? <ul className="flow-rows bill-rows">{shown.map(renderRow)}</ul> : <p className="empty">この日の{BILLING_TABS.find((item) => item.key === tab)?.label || ""}は0件です。</p>}
               </section>
             )}
 
@@ -490,10 +562,34 @@ export function BillingWorkspace() {
             <span className="bill-selbar-count"><strong>{selectedRows.length}人</strong>を選択中<span className="muted">（{itemSummary(selectedRows.flatMap((row) => row.item.items)) || "受診のみ"}）</span></span>
             <button className="btn btn-ghost" onClick={() => setSelected(new Set())} type="button">選択を解除</button>
             <button className="btn btn-ghost" onClick={() => setPreviewIds(selectedRows.map((row) => row.key))} type="button">連絡票を印刷</button>
-            <button className="btn btn-primary" disabled={busy} onClick={() => handoffSelected(selectedRows.map((row) => row.key))} type="button">まとめて連携（CSV）</button>
+            <button className="btn btn-primary" disabled={busy} onClick={() => setConfirmBulk(true)} type="button">まとめて連携（CSV）</button>
           </div>
         ) : null}
       </div>
+
+      {confirmBulk && selectedRows.length ? (
+        <BulkDialog busy={busy} onCancel={() => setConfirmBulk(false)} onConfirm={() => handoffSelected(selectedRows.map((row) => row.key))} rows={selectedRows} />
+      ) : null}
+
+      {cancelling ? (
+        <Modal backdropClassName="dialog-backdrop no-print" busy={busy} className="dialog" closeOnBackdrop={false} labelledBy="bill-cancel-heading" onClose={() => setCancelling(null)}>
+          <h2 id="bill-cancel-heading">{cancelling.patient?.displayName}さんの連携を取り消しますか？</h2>
+          <p>{formatClock(cancelling.item.handoff.at)} の連携（カルテ v{cancelling.item.handoff.version}）を取り消し、未連携に戻します。{receptionStatusOf(cancelling) === "done" ? "受付は会計待に戻します。" : ""}</p>
+          <p className="bill-warning">レセコンに取り込んだ分は、レセコン側で取り消してください。連携の記録は残ります。</p>
+          <div className="dialog-actions">
+            <button autoFocus className="btn btn-ghost" disabled={busy} onClick={() => setCancelling(null)} type="button">やめる</button>
+            <button className="btn btn-danger" disabled={busy} onClick={() => cancelHandoff(cancelling)} type="button">{busy ? "取り消し中…" : "連携を取り消す"}</button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {editingPatient ? (
+        <PatientRegisterDialog
+          onCancel={() => setEditingPatient(null)}
+          onUpdated={() => { setEditingPatient(null); load().catch((nextError) => setError(nextError.message)); }}
+          patient={editingPatient}
+        />
+      ) : null}
 
       {sending ? <SendDialog busy={busy} onCancel={() => setSending(null)} onConfirm={() => send(sending)} onPrintChange={setPrintAfterSend} printAfter={printAfterSend} row={sending} /> : null}
 
@@ -537,6 +633,8 @@ function SendDialog({ row, busy, onCancel, onConfirm, printAfter = false, onPrin
   const again = row.state === "changed";
   const chips = again && item.handoff.previousItems ? diffChips(diffItems(item.handoff.previousItems, item.items)) : null;
   const toDone = appointment?.status === "checkout";
+  // 受付の状態は変えない。再計待は「会計済で、連携のあとに直した」印なので、再連携すると会計済の表示に戻る
+  const keepDone = appointment?.status === "done";
   return (
     <Modal aria-describedby="bill-send-who" backdropClassName="dialog-backdrop no-print" busy={busy} className="dialog bill-send-dialog" closeOnBackdrop={false} labelledBy="bill-send-heading" onClose={onCancel}>
       <h2 id="bill-send-heading">{again ? "会計情報をもう一度レセコンへ渡しますか？" : "会計情報をレセコンへ渡しますか？"}</h2>
@@ -563,7 +661,7 @@ function SendDialog({ row, busy, onCancel, onConfirm, printAfter = false, onPrin
       ) : null}
       <p className="muted small">
         レセコンが取り込む CSV を保存します。
-        {toDone ? "受付を「会計済」にします。" : appointment ? `受付の状態（${APPOINTMENT_STATUS_LABELS[appointment.displayStatus || appointment.status] || ""}）は変えません。` : "この日の受付はありません。"}
+        {toDone ? "受付を「会計済」にします。" : keepDone && again ? "受付は「会計済」のままです（「再計待」の印は消えます）。" : appointment ? `受付の状態（${APPOINTMENT_STATUS_LABELS[appointment.status] || ""}）は変えません。` : "この日の受付はありません。"}
       </p>
       {/* デジカルの会計画面の帳票のチェック（領収書・明細書…）にあたる。ハルナスの紙は会計連絡票だけ */}
       {onPrintChange ? (
@@ -580,6 +678,32 @@ function SendDialog({ row, busy, onCancel, onConfirm, printAfter = false, onPrin
   );
 }
 
+// まとめて連携の確認。人数・誰か・品目の数と、受付がどうなるかを見せる（1 人分の連携と同じ扱い）。
+function BulkDialog({ rows, busy, onCancel, onConfirm }) {
+  const toDone = rows.filter((row) => row.appointment?.status === "checkout").length;
+  return (
+    <Modal aria-describedby="bill-bulk-summary" backdropClassName="dialog-backdrop no-print" busy={busy} className="dialog bill-send-dialog" closeOnBackdrop={false} labelledBy="bill-bulk-heading" onClose={onCancel}>
+      <h2 id="bill-bulk-heading">{rows.length}人分の会計情報をまとめてレセコンへ渡しますか？</h2>
+      <p className="muted small" id="bill-bulk-summary">品目 {itemSummary(rows.flatMap((row) => row.item.items)) || "なし（受診のみ）"}</p>
+      <ul className="bill-bulk-list">
+        {rows.map((row) => (
+          <li key={row.key}>
+            <span className="mono">{row.appointment?.queueNumber || "—"}</span>
+            <strong>{row.patient?.displayName}</strong>
+            <span className="mono">{row.patient?.primaryPatientNumber || ""}</span>
+            <span className="muted">{itemSummary(row.item.items) || "受診のみ"}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">レセコンが取り込む CSV を 1 つ保存します。{toDone ? `会計待の受付（${toDone}人）は「会計済」にします。` : "受付の状態は変わりません（会計待の受付がありません）。"}</p>
+      <div className="dialog-actions">
+        <button className="btn btn-ghost" disabled={busy} onClick={onCancel} type="button">やめる</button>
+        <button autoFocus className="btn btn-primary" disabled={busy} onClick={onConfirm} type="button">{busy ? "連携中…" : `${rows.length}人を連携する`}</button>
+      </div>
+    </Modal>
+  );
+}
+
 function DiffTable({ rows }) {
   return (
     <div className="bill-diff" role="table" aria-label="前回連携との差分">
@@ -588,9 +712,9 @@ function DiffTable({ rows }) {
       </div>
       {rows.map((row, index) => (
         <div className={`bill-diff-row is-${row.kind}`} key={index} role="row">
-          <span data-label="前回" role="cell">{row.previous ? <ItemLine item={row.previous} withCategory /> : null}</span>
-          <span data-label="今回" role="cell">{row.current ? <ItemLine item={row.current} withCategory /> : null}</span>
-          <span className="bill-diff-kind" role="cell">{{ same: "変更なし", changed: "~変更", added: "+追加", removed: "−削除" }[row.kind]}</span>
+          <span data-label="前回" role="cell">{row.previous ? <ItemLine item={row.previous} marks={row.kind === "changed" ? changedFields(row.previous, row.current) : null} withCategory /> : null}</span>
+          <span data-label="今回" role="cell">{row.current ? <ItemLine item={row.current} marks={row.kind === "changed" ? changedFields(row.previous, row.current) : null} withCategory /> : null}</span>
+          <span className="bill-diff-kind" role="cell">{{ same: "変更なし", changed: "変更", added: "追加", removed: "削除" }[row.kind]}</span>
         </div>
       ))}
       {rows.length === 0 ? <p className="muted small">前回も今回も品目はありません（受診のみ）。</p> : null}
@@ -677,11 +801,19 @@ function ItemGroups({ items }) {
   );
 }
 
-function ItemLine({ item, withCategory = false }) {
+// marks: 差分の「変更」の行で、前回と違う項目（その値だけを強調する）
+function ItemLine({ item, withCategory = false, marks = null }) {
   const quantity = item.quantity !== null && item.quantity !== undefined && item.quantity !== "" ? `${item.quantity}${item.unit || ""}` : "";
-  const details = [quantity, item.days ? `${item.days}${item.category === "注射" ? "回" : "日"}` : "", item.route, item.usage, item.note].filter(Boolean).join(" ");
+  const parts = [
+    { keys: ["quantity", "unit"], text: quantity },
+    { keys: ["days"], text: item.days ? `${item.days}${item.category === "注射" ? "回" : "日"}` : "" },
+    { keys: ["route"], text: item.route },
+    { keys: ["usage"], text: item.usage },
+    { keys: ["note"], text: item.note }
+  ].filter((part) => part.text);
+  const marked = (part) => Boolean(marks?.some((key) => part.keys.includes(key)));
   // 処方・注射の薬剤名は表示だけ半角にそろえる
-  const chars = Array.from(item.category === "処方" || item.category === "注射" ? displayDrugName(item.name) : String(item.name || ""));
+  const chars = Array.from(itemDisplayName(item));
   const nameHead = chars.slice(0, -1).join("");
   const nameTail = chars.slice(-1).join("");
   return (
@@ -692,7 +824,17 @@ function ItemLine({ item, withCategory = false }) {
         {/* 名前の最後の 1 字と眼を改行しない 1 かたまりにする（眼だけが次の行に回らないように） */}
         <span className="bill-item-tail">{nameTail}{EYE[item.eye] ? <span className={`bill-eye eye-${item.eye}`}>{EYE[item.eye]}</span> : null}</span>
       </span>
-      {details ? <span className="bill-item-detail">{details}</span> : null}
+      {parts.length ? (
+        <span className="bill-item-detail">
+          {parts.map((part, index) => (
+            <Fragment key={index}>
+              {index ? " " : null}
+              {marked(part) ? <mark className="bill-diff-mark">{part.text}</mark> : part.text}
+            </Fragment>
+          ))}
+        </span>
+      ) : null}
+
     </span>
   );
 }

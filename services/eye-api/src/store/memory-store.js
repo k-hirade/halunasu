@@ -40,6 +40,13 @@ export class MemoryEyeStore {
     return [...this.forOrg(this.billingHandoffs, orgId).values()].filter((item) => item.date === date).map(clone);
   }
 
+  replaceBillingHandoff(orgId, handoff) {
+    const records = this.forOrg(this.billingHandoffs, orgId);
+    if (!records.has(handoff.handoffId)) throw storeError("NotFoundError", 404, "billing handoff not found");
+    records.set(handoff.handoffId, clone(handoff));
+    return clone(handoff);
+  }
+
   createFile(orgId, file) {
     const records = this.forOrg(this.files, orgId);
     if (records.has(file.fileId)) throw storeError("ConflictError", 409, "file already exists");

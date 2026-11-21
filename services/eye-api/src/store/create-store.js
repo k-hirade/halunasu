@@ -50,6 +50,7 @@ for (const methodName of [
   "createBillingHandoff",
   "getBillingHandoff",
   "listBillingHandoffsByDate",
+  "replaceBillingHandoff",
   "createFile",
   "getFile",
   "listPatientFiles",

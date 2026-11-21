@@ -1,4 +1,5 @@
 // 会計連携の品目の差分と要約。画面と連絡票で使う（API とは独立した純粋な関数）。
+import { displayDrugName } from "./drug-name.js";
 
 export const BILLING_CATEGORIES = ["検査", "処置", "処方", "注射", "文書"];
 const DETAIL_FIELDS = ["quantity", "unit", "days", "route", "usage", "note"];
@@ -56,10 +57,21 @@ export function diffItems(previous = [], current = []) {
   return [...rows, ...removed];
 }
 
-// 一覧の行に出す差分のチップ。「+チモロール」「−ラタノプロスト」「~眼圧検査」
+// 一覧の行に出す差分のチップ。「+チモロール」「−ラタノプロスト」「変更 眼圧検査」。薬の名前は画面と同じく半角にそろえる。
 export function diffChips(rows = []) {
-  const sign = { added: "+", removed: "−", changed: "~" };
-  return rows.filter((row) => row.kind !== "same").map((row) => ({ kind: row.kind, label: `${sign[row.kind]}${(row.current || row.previous).name}` }));
+  const sign = { added: "+", removed: "−", changed: "変更 " };
+  return rows.filter((row) => row.kind !== "same").map((row) => ({ kind: row.kind, label: `${sign[row.kind]}${itemDisplayName(row.current || row.previous)}` }));
+}
+
+// 画面に出す品目の名前。処方・注射の薬の名前は全角の数字・記号を半角にする（保存する名前はそのまま）。
+export function itemDisplayName(item) {
+  return item.category === "処方" || item.category === "注射" ? displayDrugName(item.name) : String(item.name || "");
+}
+
+// 「変更」の行で、前回と値が違う項目（数量・単位・日数・院内外・用法・備考）。差分の表で、その値だけを強調する。
+export function changedFields(previous, current) {
+  if (!previous || !current) return [];
+  return DETAIL_FIELDS.filter((key) => normalize(previous[key]) !== normalize(current[key]));
 }
 
 function itemKey(item) {
@@ -96,13 +108,38 @@ export function appointmentFor(patientId, appointments = []) {
 
 // 会計の状態: pending 未連携 / changed 再計待 / handed_off 連携済 / draft 未確定（修正中を含む）。
 // 並びは受付番号の順（受付の無いカルテは後ろ、確定・更新の順）。
+// まだ来院していない予約（予約済で受付の時刻がない）の患者の下書きは並べない（前もって作ったカルテ）。
 export function billingRows(day, appointments = []) {
   if (!day) return [];
   const finals = (day.encounters || []).map((item) => ({ key: item.encounterId, state: item.handoff?.state || "pending", item, patient: item.patient || {}, patientId: item.patient?.patientId || item.patientId || "" }));
   const drafts = (day.drafts || []).map((item) => ({ key: item.encounterId, state: "draft", item, patient: item.patientSnapshot || {}, patientId: item.patientId || item.patientSnapshot?.patientId || "" }));
   return [...finals, ...drafts]
     .map((row) => ({ ...row, appointment: appointmentFor(row.patientId, appointments) }))
+    .filter((row) => !(row.state === "draft" && notArrived(row.patientId, appointments)))
     .sort((left, right) => byArrival(left.appointment || {}, right.appointment || {}) || String(timeOf(left)).localeCompare(String(timeOf(right))));
+}
+
+function notArrived(patientId, appointments) {
+  const mine = appointments.filter((item) => item.patientId === patientId && !INACTIVE_APPOINTMENT.has(item.status));
+  return mine.length > 0 && mine.every((item) => item.status === "booked" && !item.checkedInAt);
+}
+
+// 行の受付状態の表示。「再計待」は受付（患者）単位の印なので、再計待のカルテの行にだけ出し、同じ日のほかのカルテには元の状態を出す。
+export function receptionStatusOf(row) {
+  const appointment = row.appointment;
+  if (!appointment) return "";
+  const display = appointment.displayStatus || appointment.status;
+  return display === "rebill_waiting" && row.state !== "changed" ? appointment.status : display;
+}
+
+// 連携を止める理由がある行（患者番号・数量が空）。
+export function isBlocked(row) {
+  return row.state !== "draft" && Boolean(row.item.blockers?.length);
+}
+
+// まとめて連携で選べる行: 今の絞り込みで見えている未連携の行で、止める理由がないもの。
+export function selectableRows(rows = [], tab = null) {
+  return rows.filter((row) => row.state === "pending" && (tab === null || tab === "pending") && !isBlocked(row));
 }
 
 export function countByState(rows = []) {
@@ -121,4 +158,16 @@ function byArrival(left, right) {
 
 function timeOf(row) {
   return row.item.finalizedAt || row.item.updatedAt || "";
+}
+
+// カルテの「送信」の表示。「送信済み 14:17」。連携のあとで品目が変わったものは「再送信が必要」。未連携は「送信」のまま。
+export function sentLabelOf(handoff) {
+  if (!handoff || handoff.state === "pending" || !handoff.at) return { state: "pending", at: null, label: "送信" };
+  if (handoff.state === "changed") return { state: "changed", at: handoff.at, label: "再送信が必要" };
+  return { state: "handed_off", at: handoff.at, label: `送信済み ${jstClock(handoff.at)}` };
+}
+
+function jstClock(iso) {
+  const time = Date.parse(iso || "");
+  return Number.isFinite(time) ? new Date(time + 9 * 3600000).toISOString().slice(11, 16) : "";
 }

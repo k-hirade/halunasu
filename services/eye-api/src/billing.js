@@ -101,10 +101,20 @@ export function billingCsv(encounters) {
   return `﻿${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
 
+// この連携でこのカルテを取り消したか（「連携を取り消す」）。取り消した回は、状態と差分の比較に使わない。
+export function isHandoffCancelled(handoff, encounterId) {
+  return (handoff.cancellations || []).some((item) => item.encounterId === encounterId);
+}
+
+// このカルテの最後の連携（取り消した回は除く）。
+export function latestHandoffOf(encounterId, handoffs) {
+  return handoffs
+    .filter((handoff) => handoff.encounters.some((item) => item.encounterId === encounterId) && !isHandoffCancelled(handoff, encounterId))
+    .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))[0] || null;
+}
+
 export function handoffStatus(encounter, handoffs) {
-  const latest = handoffs
-    .filter((handoff) => handoff.encounters.some((item) => item.encounterId === encounter.encounterId))
-    .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))[0];
+  const latest = latestHandoffOf(encounter.encounterId, handoffs);
   if (!latest) return { state: "pending" };
   const entry = latest.encounters.find((item) => item.encounterId === encounter.encounterId);
   // 品目だけの指紋を持つ記録はそれで比べる（所見だけの修正では再連携にしない）。持たない古い記録は版を含む指紋のまま比べる。
@@ -133,6 +143,66 @@ export function handoffListItem(handoff) {
     encounters: handoff.encounters.map(({ items, diagnoses, ...entry }) => entry),
     hasSnapshot: handoff.encounters.every((entry) => Array.isArray(entry.items) && entry.patient)
   };
+}
+
+// 連携を止める理由。レセコンで突き合わせる患者番号がない、処方・注射の数量が空（CSV に空のまま出る）。
+// fix はどこで直すか（patient: 患者情報、chart: カルテ）。
+export function handoffBlockers(encounter) {
+  const blockers = [];
+  if (!String(encounter.patient?.primaryPatientNumber || "").trim()) {
+    blockers.push({ code: "patient_number_missing", fix: "patient", message: "患者番号が入っていません。患者情報で患者番号を入れてください。" });
+  }
+  const empty = (encounter.items || []).filter((item) => (item.category === "処方" || item.category === "注射") && (item.quantity === null || item.quantity === undefined || String(item.quantity).trim() === ""));
+  if (empty.length) {
+    blockers.push({ code: "quantity_missing", fix: "chart", message: `数量が空です（${empty.map((item) => item.name).join("、")}）。カルテで数量を入れて確定し直してください。` });
+  }
+  return blockers;
+}
+
+// 止める理由を 1 つの文にする（API のエラー）。
+export function handoffBlockedMessage(encounters) {
+  const lines = encounters
+    .map((encounter) => ({ encounter, blockers: handoffBlockers(encounter) }))
+    .filter((entry) => entry.blockers.length)
+    .map(({ encounter, blockers }) => `${encounter.patient?.displayName || "（氏名なし）"}さん: ${blockers.map((item) => item.message).join(" ")}`);
+  return lines.length ? `連携できません。${lines.join(" ")}` : "";
+}
+
+// 同じ日の同じ患者のカルテが 2 枚以上あるとき、作った順に何枚目か。encounterId → { index, total }
+export function sameDaySheets(encounters) {
+  const byPatient = new Map();
+  for (const encounter of encounters) {
+    const key = `${encounter.patientId}|${encounter.encounterDate}`;
+    byPatient.set(key, [...(byPatient.get(key) || []), encounter]);
+  }
+  const sheets = new Map();
+  for (const list of byPatient.values()) {
+    if (list.length < 2) continue;
+    list.sort((left, right) => String(left.createdAt || "").localeCompare(String(right.createdAt || "")) || String(left.encounterId).localeCompare(String(right.encounterId)));
+    list.forEach((encounter, index) => sheets.set(encounter.encounterId, { index: index + 1, total: list.length }));
+  }
+  return sheets;
+}
+
+// 連携の CSV のファイル名。1 人分は「受付番号・患者番号・版」、再連携は「再」を付ける。まとめては人数。
+// 例: eye-billing-2026-11-21-受付12-患者000123-v3-再.csv
+export function billingFileName({ date, entries, again = false, handoffId = "" }) {
+  const parts = [`eye-billing-${date}`];
+  if (entries.length === 1) {
+    const [entry] = entries;
+    if (entry.queueNumber) parts.push(`受付${entry.queueNumber}`);
+    if (entry.patientNumber) parts.push(`患者${String(entry.patientNumber).replace(/[\\/:*?"<>|\s]/gu, "")}`);
+    parts.push(`v${entry.version}`);
+  } else {
+    parts.push(`まとめ${entries.length}人`, String(handoffId).slice(-6));
+  }
+  if (again) parts.push("再");
+  return `${parts.filter(Boolean).join("-")}.csv`;
+}
+
+// ダウンロードの見出し。日本語の名前は filename* で渡し、古いブラウザ向けに英数字だけの名前も付ける。
+export function csvDisposition(fileName, fallback) {
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
 // 連携した内容の指紋。カルテが修正されて実施内容が変わったら「再連携が必要」と分かるようにする。
