@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { calculateEyeDropBottles, groupRps, planItemsFromPreset, setPlanItemsEye, mergePlanItems } from "@halunasu/eye-core";
 import { NEXT_VISIT_PLAN_PRESETS, PLAN_ITEM_EYE_LABELS, RP_SHARED_FIELDS } from "@halunasu/eye-contracts";
 import { AdherenceLine, showAdherence } from "./encounter-extras";
@@ -8,6 +9,8 @@ import { formatTime, OpticalSection, parseNumber } from "./encounter-sections";
 import { closeMenu, COPY_DRAG_TYPE, newRpId, ORDER_BADGES, RX_BADGES, TOPICAL_KINDS } from "./chart-shared";
 import { pointsLabel, useMasterLookup } from "./chart-points";
 import { RpCommentDialog } from "./encounter-dialogs";
+import { Modal } from "./modal";
+import { opticalSummaryLines } from "../lib/optical-summary";
 import { addDays, COMMON_USAGES, EYE_LABELS, formatShortDate } from "../lib/format";
 import { displayDrugName } from "../lib/drug-name";
 
@@ -18,13 +21,49 @@ const PLAN_EYES = ["od", "os", "ou", "none"];
 const RX_RANGES = { quantity: { min: 0, max: 999, label: "数量" }, days: { min: 0, max: 365, label: "日数" } };
 const INJECTION_COUNT_LABEL = "回数";
 
+// 眼鏡・CL 処方: 列には 1 眼 1 行の要約だけを出し、7 列の表は幅の広い窓で開く（狭い列で横スクロールにしない）。
+// オーダー欄から眼鏡・CL を入れたときは、その場で窓を開く。
+function OpticalSummary({ content, editable, encounterId, update, open, setOpen }) {
+  const type = content.optical?.type || "";
+  const name = type === "contact" ? "CL 処方" : "眼鏡処方";
+  return (
+    <>
+      <div className="optical-summary">
+        <span className="optical-summary-lines mono">{opticalSummaryLines(content.optical).map((line) => <span key={line}>{line}</span>)}</span>
+        <button className="btn btn-chip" onClick={() => setOpen(true)} type="button">{editable ? `${name}を開く` : `${name}を見る`}</button>
+      </div>
+      {/* 列の中（重なりの文脈の中）から開くので body へ描く */}
+      {open ? createPortal(
+        <Modal className="dialog dialog-wide optical-dialog" labelledBy="optical-heading" onClose={() => setOpen(false)}>
+          <h2 id="optical-heading">{type === "contact" ? "コンタクトレンズ" : "眼鏡"}処方</h2>
+          <p className="muted small">入れた値はそのままカルテに入ります。</p>
+          <fieldset className="plain-fieldset" disabled={!editable}>
+            <OpticalSection content={content} editable={editable} encounterId={encounterId} update={update} />
+          </fieldset>
+          <div className="dialog-actions"><button className="btn btn-primary" onClick={() => setOpen(false)} type="button">閉じる</button></div>
+        </Modal>,
+        document.body
+      ) : null}
+    </>
+  );
+}
+
 // 中央の右の列「処置・行為」。デジカルの区分バッジ付きの束（Rp）を並べる: 処方 → 検査・処置 → 眼鏡・CL → 次回予定。
 // 束を押すと「選択中」になり、右のオーダー欄で選んだ薬・行為はその束に入る（選択していなければ新しい束）。
 export function ActsColumn({
   content, update, editable, drugPresets, catalog, nextDays, selectedRp, onSelectRp, encounterId, encounterDate,
-  suggestion, bookAction, onDropCopy, onClearAll, invalid = null, justAdded = ""
+  suggestion, bookAction, onDropCopy, onClearAll, invalid = null, justAdded = "", opticalRequest = 0
 }) {
   const [dropping, setDropping] = useState(false);
+  // 眼鏡・CL の窓: オーダー欄の「眼鏡処方箋」「コンタクトレンズ指示書」を押すたびに開く（opticalRequest が増える）
+  const opticalType = content.optical?.type || "";
+  const [opticalOpen, setOpticalOpen] = useState(false);
+  useEffect(() => {
+    if (opticalRequest && editable) setOpticalOpen(true);
+  }, [opticalRequest, editable]);
+  useEffect(() => {
+    if (!opticalType) setOpticalOpen(false);
+  }, [opticalType]);
   const rxGroups = groupRps(content.prescriptions || []);
   const orderGroups = groupRps(content.orders || []);
   const carried = (content.prescriptions || []).filter((row) => row.carriedOver && row.kind !== "comment").length;
@@ -112,9 +151,7 @@ export function ActsColumn({
               <span className="rp-badge is-optical">{content.optical.type === "contact" ? "CL" : "眼鏡"}</span>
               <strong>{content.optical.type === "contact" ? "コンタクトレンズ" : "眼鏡"}処方</strong>
             </div>
-            <fieldset className="plain-fieldset" disabled={!editable}>
-              <OpticalSection content={content} editable={editable} encounterId={encounterId} update={update} />
-            </fieldset>
+            <OpticalSummary content={content} editable={editable} encounterId={encounterId} open={opticalOpen} setOpen={setOpticalOpen} update={update} />
             {editable ? <button className="link-button" onClick={() => update(["optical"], { ...content.optical, type: "", issue: false })} type="button">眼鏡・CL の欄を外す</button> : null}
           </div>
         ) : null}

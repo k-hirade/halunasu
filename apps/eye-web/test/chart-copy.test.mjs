@@ -83,3 +83,27 @@ test("learning bundles become one new Rp", () => {
   assert.equal(orders.orders[0].status, "planned");
   assert.ok(orders.orders[0].orderId);
 });
+
+test("the findings copy also brings the chief complaint and history into empty fields", () => {
+  const withHistory = { ...source, chiefComplaint: "右眼のかすみ", history: "1か月前から" };
+  const { content, added } = applyCopy(empty(), withHistory, "left");
+  assert.equal(added, true);
+  assert.equal(content.chiefComplaint, "右眼のかすみ");
+  assert.equal(content.history, "1か月前から");
+  const kept = applyCopy({ ...empty(), chiefComplaint: "今日の訴え" }, withHistory, "left");
+  assert.equal(kept.content.chiefComplaint, "今日の訴え", "a written chief complaint is kept");
+  assert.equal(kept.content.history, "1か月前から");
+  assert.match(kept.note, /入力済み/u);
+});
+
+test("a copy that adds nothing says so and returns the same content (no unsaved change)", () => {
+  const once = applyCopy(empty(), source, "right").content;
+  const again = applyCopy(once, source, "right");
+  assert.equal(again.added, false);
+  assert.equal(again.content, once, "the same object, so the editor does not mark it unsaved");
+  const leftOnce = applyCopy(empty(), { findingsText: "前房清明", chiefComplaint: "かすみ" }, "left").content;
+  const leftAgain = applyCopy(leftOnce, { findingsText: "前房清明", chiefComplaint: "かすみ" }, "left");
+  assert.equal(leftAgain.added, false);
+  assert.equal(applyCopy(empty(), {}, "text").added, false);
+  assert.equal(applyCopy(empty(), source, "rx", { rows: source.prescriptions.slice(0, 3) }).added, true);
+});

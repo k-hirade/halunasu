@@ -719,6 +719,55 @@ button.phrase-tile:hover:not(:disabled) {
   margin-top: 10px;
 }
 
+/* 項目ごとの眼（選んだ項目だけ。右・左・両の 1 文字） */
+.exam-request-check {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
+}
+
+.exam-request-item {
+  cursor: default;
+  flex-wrap: wrap;
+}
+
+.exam-request-item-eye button {
+  min-width: 28px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.exam-request-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+/* ---- 眼鏡・CL 処方: 列は要約、表は幅の広い窓（chart-rp.js OpticalSummary） ---- */
+.optical-summary {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  justify-content: space-between;
+}
+
+.optical-summary-lines {
+  display: grid;
+  font-size: var(--fs-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog.optical-dialog {
+  max-width: 960px;
+}
+
 /* ---- 定期登録 ---- */
 .regular-repeat {
   display: grid;

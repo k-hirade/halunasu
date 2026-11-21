@@ -31,6 +31,12 @@ export const LEFT_TABS = [
   { id: "diagnoses", label: "病名", codes: ["Minus"], keyLabel: "Shift+-" }
 ];
 
+// 「8/4」（年と曜日を省いた日付。ボタンの中の短い表記）
+function shortMonthDay(iso) {
+  const [, month, day] = String(iso || "").slice(0, 10).split("-");
+  return month && day ? `${Number(month)}/${Number(day)}` : "";
+}
+
 // 診療履歴の「一覧」（日付 × 区分の表）の区分。デジカルの区分に眼科の項目（視力・眼圧・所見・シェーマ）を足した。
 export const HISTORY_KINDS = [
   { id: "sketch", short: "図", label: "シェーマ", has: (c) => Boolean(c.sketches?.length) },
@@ -45,13 +51,13 @@ export const HISTORY_KINDS = [
   { id: "other", short: "他", label: "その他（外用・眼鏡・CL）", has: (c) => Boolean(c.optical?.type) || (c.prescriptions || []).some((row) => row.kind === "other") }
 ];
 
-// 左列「変更点」: 前回の確定カルテから今回変わった所。
+// 左列「変更点」: 前回の確定カルテから今回変わった所。比較元（前回の確定カルテの日付・版）をはっきり書く。
 export function ChangesPanel({ changes, previous }) {
   if (!previous) return <p className="empty">確定済みの前回カルテはありません。</p>;
   return (
     <div className="changes-panel">
       <p className="muted small">
-        前回 {formatDate(previous.encounterDate)}（v{previous.versionCount}）との違い ・ <Link href={`/encounters/${previous.encounterId}`}>前回を開く</Link>
+        比較元: 前回の確定カルテ（{formatDate(previous.encounterDate)}・v{previous.versionCount}） ・ <Link href={`/encounters/${previous.encounterId}`}>前回を開く</Link>
       </p>
       {changes.length === 0 ? <p className="muted small">変更はまだありません。</p> : (
         <ul className="changes">
@@ -143,7 +149,7 @@ export function HistoryTab({ history, editable, onCopy, changes, previous, highl
     <div className="history-tab">
       <div className="pane-tools">
         <input aria-label="診療履歴の全文検索" className="input pane-search" onChange={(event) => setKeyword(event.target.value)} placeholder="キーワード（全文検索）" type="search" value={keyword} />
-        <button aria-pressed={showDiff} className="btn btn-chip" onClick={() => setShowDiff(!showDiff)} type="button">前回との差分{changes.length ? ` ${changes.length}` : ""}</button>
+        <button aria-pressed={showDiff} className="btn btn-chip" onClick={() => setShowDiff(!showDiff)} title={previous ? `前回の確定カルテ（${formatDate(previous.encounterDate)}）と今回の違い` : undefined} type="button">前回{previous ? `（${shortMonthDay(previous.encounterDate)}）` : ""}との差分{changes.length ? ` ${changes.length}` : ""}</button>
         <button aria-pressed={showIndex} className="btn btn-chip" onClick={() => setShowIndex(!showIndex)} title="日付 × 区分の一覧表を出す（行を押すとその日のカルテ）" type="button">一覧</button>
       </div>
       {showDiff ? <div className="history-diff"><ChangesPanel changes={changes} previous={previous} /></div> : null}
@@ -226,10 +232,11 @@ function HistoryCard({ encounter, editable, onCopy, highlighted }) {
   const adherence = adherenceLabel(content.adherence);
   const exam = content.exam || {};
   const hasExam = ["od", "os"].some((side) => formatVisualAcuityLine(exam[side] || {}) || Number.isFinite(exam[side]?.iop));
-  const leftHas = Boolean(content.findingsText || findings.length || content.findings?.general || content.plan || content.assessment || content.sketches?.length);
+  const leftHas = Boolean(content.chiefComplaint || content.history || content.findingsText || findings.length || content.findings?.general || content.plan || content.assessment || content.sketches?.length);
   const rightHas = rxGroups.length > 0 || orderGroups.some((group) => group.items.some(({ row }) => row.status !== "cancelled"));
-  const copyButton = (kind, label, has) => (editable && has ? (
-    <button aria-label={`${formatDate(encounter.encounterDate)} の${label}を複写`} className="btn btn-chip history-col-copy" onClick={() => onCopy(kind, encounter)} title={`${label}を今日のカルテへ複写（入力済みの欄はそのまま）`} type="button">複写</button>
+  // 写すボタンは何が写るかを名前で言う（「所見を写す」は主訴・現病歴・所見・方針・シェーマ、「処方・オーダーを写す」は Do）
+  const copyButton = (kind, label, title, has) => (editable && has ? (
+    <button aria-label={`${formatDate(encounter.encounterDate)} の${label}`} className="btn btn-chip history-col-copy" onClick={() => onCopy(kind, encounter)} title={`${title}を今日のカルテへ写す（入力済みの欄はそのまま）`} type="button">{label}</button>
   ) : null);
   const primary = (content.diagnoses || []).find((item) => item.primary) || content.diagnoses?.[0];
 
@@ -247,16 +254,13 @@ function HistoryCard({ encounter, editable, onCopy, highlighted }) {
           </span>
         </div>
         <span className="history-card-actions">
-          {editable && rightHas ? (
-            <button aria-label={`${formatDate(encounter.encounterDate)} の処置・行為を Do`} className="btn btn-chip history-do" onClick={() => onCopy("right", encounter)} title="処置・行為（処方・検査処置）をまとめて複写" type="button">Do</button>
-          ) : null}
           <Link aria-label={`${formatDate(encounter.encounterDate)} のカルテを開いて編集`} className="btn btn-chip" href={`/encounters/${encounter.encounterId}`} title="このカルテを開く（直すと新しい版になります）">✎</Link>
         </span>
       </div>
       {primary ? <p className="history-dx-line"><span className="history-label">病名</span>{(content.diagnoses || []).map((item) => diagnosisName(item)).join("、")}</p> : null}
       <div className="history-cols">
         <div className="history-col">
-          <div className="history-col-head"><span>主訴・所見</span>{copyButton("left", "主訴・所見", leftHas)}</div>
+          <div className="history-col-head"><span>主訴・所見</span>{copyButton("left", "所見を写す", "主訴・現病歴・所見・方針・シェーマ", leftHas)}</div>
           {hasExam ? (
             <p className="history-line history-exam">
               <span className="history-label">検査</span>
@@ -267,6 +271,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted }) {
           ) : null}
           {extras ? <p className="history-line muted small">{extras}</p> : null}
           {content.chiefComplaint ? <p className="history-line"><span className="history-label">主訴</span>{content.chiefComplaint}</p> : null}
+          {content.history ? <p className="history-line pre"><span className="history-label">現病歴</span>{content.history}</p> : null}
           {content.findingsText ? (
             <div
               className="history-text pre history-free"
@@ -308,20 +313,20 @@ function HistoryCard({ encounter, editable, onCopy, highlighted }) {
           ) : null}
         </div>
         <div className="history-col">
-          <div className="history-col-head"><span>処置・行為</span>{copyButton("right", "処置・行為", rightHas)}</div>
+          <div className="history-col-head"><span>処置・行為</span>{copyButton("right", "処方・オーダーを写す", "処方・検査処置をまとめて（Do）", rightHas)}</div>
           {rxGroups.map((group) => {
             const rows = group.rows.map(({ row }) => row);
             const head = group.head || {};
             return (
               <button
-                aria-label={`${formatDate(encounter.encounterDate)} の処方 ${group.items.map(({ row }) => row.name).join("・")} を複写`}
+                aria-label={`この処方を写す（${formatDate(encounter.encounterDate)} ${group.items.map(({ row }) => row.name).join("・")}）`}
                 className="history-group"
                 disabled={!editable}
                 draggable={editable}
                 key={group.rpId}
                 onClick={() => onCopy("rx", encounter, { rows })}
                 onDragStart={(event) => startDrag(event, { kind: "rx", encounterId: encounter.encounterId, rpId: group.rpId })}
-                title={editable ? "押す・ドラッグすると、この Rp を今日の処置・行為へ複写" : undefined}
+                title={editable ? "この処方を写す（押す・ドラッグすると今日の処置・行為へ）" : undefined}
                 type="button"
               >
                 {group.rows.map(({ row }, index) => (row.kind === "comment" ? (
@@ -335,6 +340,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted }) {
                 )))}
                 <span className="history-group-foot">
                   {[head.route === "inside" ? "院内" : "院外", head.eye ? EYE_LABELS[head.eye] : "", head.timesPerDay ? `1日${head.timesPerDay}回` : "", head.usage || "", head.days ? `${head.days}日` : ""].filter(Boolean).join(" ")}
+                  {editable ? <span aria-hidden="true" className="history-group-copy">この処方を写す</span> : null}
                 </span>
               </button>
             );
@@ -345,13 +351,14 @@ function HistoryCard({ encounter, editable, onCopy, highlighted }) {
             if (!items.length) return null;
             return (
               <button
-                aria-label={`${formatDate(encounter.encounterDate)} の検査・処置 ${items.map(({ row }) => row.name).join("・")} を複写`}
+                aria-label={`この検査・処置を写す（${formatDate(encounter.encounterDate)} ${items.map(({ row }) => row.name).join("・")}）`}
                 className="history-group is-order"
                 disabled={!editable}
                 draggable={editable}
                 key={group.rpId}
                 onClick={() => onCopy("orders", encounter, { rows })}
                 onDragStart={(event) => startDrag(event, { kind: "orders", encounterId: encounter.encounterId, rpId: group.rpId })}
+                title={editable ? "この検査・処置を写す（押す・ドラッグすると今日の処置・行為へ）" : undefined}
                 type="button"
               >
                 {group.rows.map(({ row }, index) => (row.kind === "comment" ? (

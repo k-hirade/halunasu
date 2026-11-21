@@ -125,6 +125,29 @@ const ROLE_PROFILES = {
   clerk: { loginId: "eye-clerk", globalRoles: [], productRoles: { eye: ["medical_clerk"] } }
 };
 
+test("the chart detail carries the patient number and the day's reception memo for the chart header", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const clerk = await signedHeaders(stores.platformStore, "clerk");
+  const patient = await createPatient(stores, doctor, "004321");
+  const draft = await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-11-11", content }, doctor);
+  const encounterId = draft.body.encounter.encounterId;
+
+  const before = await request(stores, "GET", `/v1/eye/encounters/${encounterId}`, undefined, doctor);
+  assert.equal(before.statusCode, 200);
+  assert.equal(before.body.patientNumber, "004321");
+  assert.equal(before.body.visitAppointment, null, "no reception that day");
+
+  const booked = await request(stores, "POST", "/v1/eye/appointments", { date: "2026-11-11", time: "09:30", patientId: patient.patientId, purpose: "revisit", note: "視野検査あり" }, clerk);
+  assert.equal(booked.statusCode, 201);
+  // 別の日の受付は出さない
+  await request(stores, "POST", "/v1/eye/appointments", { date: "2026-11-12", time: "09:30", patientId: patient.patientId, purpose: "revisit", note: "翌日の予約" }, clerk);
+  const after = await request(stores, "GET", `/v1/eye/encounters/${encounterId}`, undefined, doctor);
+  assert.equal(after.body.visitAppointment.receptionMemo, "視野検査あり");
+  assert.equal(after.body.visitAppointment.time, "09:30");
+  assert.equal(after.body.visitAppointment.appointmentId, booked.body.appointment.appointmentId);
+});
+
 function createStores() {
   const counters = new Map();
   const idFactory = (prefix) => {

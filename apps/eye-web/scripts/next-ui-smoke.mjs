@@ -217,9 +217,8 @@ async function runDoctorFlow(browser) {
   // 検査: 7 で検査 → 院内の検査の一覧から入れる（予定）→ 実施
   await page.locator(".chart-head").click();
   await page.keyboard.press("7");
-  // 検索語は区分を変えても残る（デジカルと同じ。すべてに切り替えて同じ語で探せる）ので消してから一覧を見る
-  assert.equal(await page.getByLabel("オーダーを検索").inputValue(), "チモロール");
-  await page.getByLabel("オーダーを検索").fill("");
+  // 区分を変えると検索語は消える（「チモロール」のまま検査に移って 0 件に見えないように）
+  assert.equal(await page.getByLabel("オーダーを検索").inputValue(), "");
   await page.locator(".order-item").filter({ hasText: "視力検査" }).first().click();
   const orderRp = page.locator(".rp-group.is-order").first();
   await orderRp.getByText("視力検査").waitFor();
@@ -369,12 +368,12 @@ async function runDoctorFlow(browser) {
   assert.equal(await page.locator(".sketch-strip .sketch-thumb").count(), sketchCount + 1, "copying the template adds a blank sketch");
   const orderCount = await page.locator(".rp-group.is-order .rp-row").count();
   await card.locator(".history-group.is-order").first().dragTo(page.locator(".chart-col-acts .chart-col-head"));
-  await page.getByText(/検査・処置を複写しました|同じ検査・処置はすでにあるため/u).first().waitFor();
+  await page.getByText(/検査・処置を写しました|検査・処置: 追加なし/u).first().waitFor();
   assert.ok(await page.locator(".rp-group.is-order .rp-row").count() >= orderCount, "dropping an order group copies it");
   // ==== replicate-2 eye: 所見の部位・方針も 1 つずつドラッグで写せる（トプコンの過去データのドラッグ＆ドロップ） ====
   assert.ok(await card.locator('.history-finding[data-copy-kind="finding"]').count() > 0, "finding rows are draggable");
   await card.locator('.history-finding[data-copy-kind="finding"]').first().dragTo(page.locator(".chart-col-findings .chart-col-head"));
-  await page.getByText(/から(前眼部|隅角|中間透光体|眼底|C\/D|その他の所見)を複写しました/u).first().waitFor();
+  await page.getByText(/から(前眼部|隅角|中間透光体|眼底|C\/D|その他の所見)を写しました|の(前眼部|隅角|中間透光体|眼底|C\/D|その他の所見): 追加なし/u).first().waitFor();
   // 検査値（API で入れた記録）を帯から確認する
   await page.getByText("保存済み").waitFor({ timeout: 15_000 });
   await addExamRecord(page, revisitId, { vision: { far: { od: { corrected: "0.8" } } }, iop: { od: { readings: [23, 24, 22], method: "nct" } }, refraction: { od: { sphere: -1.25 } } });
@@ -384,7 +383,8 @@ async function runDoctorFlow(browser) {
   await page.locator(".exam-confirmed").first().waitFor();
   assert.equal(await page.getByRole("button", { name: "左眼を確認" }).count(), 0, "an eye without values needs no confirmation");
   // 前回との差分（診療履歴のツール行）
-  await page.getByRole("button", { name: /^前回との差分/u }).click();
+  await page.getByRole("button", { name: /^前回（\d+\/\d+）との差分/u }).click();
+  await page.locator(".changes-panel").getByText(/比較元: 前回の確定カルテ（/u).waitFor();
   const changes = await page.locator(".changes").innerText();
   assert.match(changes, /右眼 矯正視力[\s\S]*1\.0[\s\S]*0\.8/u);
   assert.match(changes, /右眼 眼圧[\s\S]*18[\s\S]*23/u);
@@ -772,6 +772,10 @@ async function runDoctorFlow(browser) {
   // 眼鏡処方（右のオーダーの「眼鏡・CL」から処置・行為に入れる）
   await page.getByRole("tab", { name: "眼鏡・CL" }).click();
   await page.getByRole("button", { name: /眼鏡処方箋/u }).click();
+  // 7 列の表は幅の広い窓で開く（列の中で横スクロールにしない）
+  const opticalDialog = page.getByRole("dialog", { name: "眼鏡処方" });
+  await opticalDialog.waitFor();
+  assert.equal(await opticalDialog.locator(".table-scroll").evaluate((node) => node.scrollWidth <= node.clientWidth + 1), true, "the glasses table fits without sideways scroll");
   await page.getByLabel("右眼 S", { exact: true }).fill("-2");
   await page.getByLabel("左眼 S", { exact: true }).fill("-1.5");
   await page.getByLabel("瞳孔間距離").fill("62");
@@ -783,7 +787,9 @@ async function runDoctorFlow(browser) {
   await page.getByLabel("装用方法", { exact: true }).selectOption("always");
   await page.getByText("今回眼鏡処方箋を発行する").click();
   await page.getByRole("link", { name: "眼鏡処方箋を印刷" }).waitFor();
-  assert.equal(await page.locator("#sec-optical .readiness .is-blocker").count(), 0);
+  assert.equal(await opticalDialog.locator(".readiness .is-blocker").count(), 0);
+  await opticalDialog.getByRole("button", { name: "閉じる" }).click();
+  await page.locator("#sec-optical .optical-summary").getByText(/R S-2\.00/u).waitFor();
   // 区分バッジのメニュー「左右に分ける」: 両眼の Rp を右眼・左眼の 2 つの Rp にする
   const carriedRp = page.locator(".rp-group.is-rx").first();
   await carriedRp.locator("summary.rp-badge").first().click();

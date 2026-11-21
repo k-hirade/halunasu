@@ -576,10 +576,13 @@ async function routeEyeApiRequest(input = {}) {
 
     if (method === "GET" && parts.length === 4) {
       const encounter = await requireEncounter(eyeStore, orgId, encounterId);
-      const [history, versions, drugPresets] = await Promise.all([
+      // 受付（受付メモ）と患者番号はカルテの上部に出す。読めなくてもカルテは開く
+      const [history, versions, drugPresets, dayAppointments, patientRecord] = await Promise.all([
         eyeStore.listPatientEncounters(orgId, encounter.patientId),
         eyeStore.listVersions(orgId, encounterId),
-        eyeStore.listDrugPresets(orgId)
+        eyeStore.listDrugPresets(orgId),
+        Promise.resolve().then(() => eyeStore.listAppointmentsByDate(orgId, encounter.encounterDate)).catch(() => []),
+        Promise.resolve().then(() => platformStore.getPatient(orgId, encounter.patientId)).catch(() => null)
       ]);
       const previous = previousFinalizedEncounter(history, encounter);
       const profile = await loadProfile(eyeStore, orgId, encounter.patientId, history);
@@ -600,6 +603,8 @@ async function routeEyeApiRequest(input = {}) {
         // 版ごとの承認の記録（承認待ちにした・承認・差し戻し）を添える
         versions: versions.map((version) => ({ ...versionSummary(version), approvalEvents: versionApprovalEvents(encounter, version.version) })),
         approval: approvalBrief(encounter),
+        patientNumber: patientRecord?.primaryPatientNumber || "",
+        visitAppointment: visitAppointmentOf(dayAppointments, encounter),
         approvalContext: {
           enabled: approvalContext.enabled,
           approver: approvalContext.approver,
@@ -1918,6 +1923,23 @@ function closeTargetAppointment(dayAppointments, encounter, appointmentId) {
     error: candidates.length === 0
       ? { code: "no_appointment", message: "この日の受付がないため、受付の状態は変えていません。" }
       : { code: "multiple_appointments", message: "この日の受付が複数あるため、受付の状態は変えていません。", appointmentIds: candidates.map((item) => item.appointmentId) }
+  };
+}
+
+// カルテの上部に出す受付（同じ患者・同じ日。有効な受付を診察中・診察待の順に優先し、無ければ取消以外の最後の受付）。
+export function visitAppointmentOf(dayAppointments = [], encounter) {
+  const mine = dayAppointments.filter((item) => item.patientId === encounter.patientId && item.status !== "cancelled");
+  const rank = (item) => {
+    const index = ["in_consult", "waiting_doctor", "in_exam", "in_treatment", "checked_in"].indexOf(item.status);
+    return index < 0 ? (isActiveAppointmentStatus(item.status) ? 50 : 99) : index;
+  };
+  const appointment = [...mine].sort((left, right) => rank(left) - rank(right))[0];
+  if (!appointment) return null;
+  return {
+    appointmentId: appointment.appointmentId,
+    status: appointment.status,
+    time: appointment.time || "",
+    receptionMemo: appointment.note || ""
   };
 }
 

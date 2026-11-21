@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { learnedOrderCategory, orderCatalogCategory } from "../lib/order-categories";
 import { PER_EYE_PHRASE_TARGETS } from "@halunasu/eye-contracts";
 import { RX_BADGES, useMasterSearch } from "./chart-shared";
 import { pointsLabel, useMasterLookup } from "./chart-points";
@@ -25,6 +26,7 @@ export const ORDER_CATEGORIES = [
 const DRUG_CATEGORIES = new Set(["drug", "injection", "all"]);
 const PROCEDURE_CATEGORIES = new Set(["consult", "injection", "procedure", "surgery", "exam", "imaging", "all"]);
 const LEARNING_LIMIT = 30;
+const CATALOG_BADGES = { exam: "検査", procedure: "処置", injection: "注射" };
 
 function bundleLine(bundle) {
   const rp = bundle.rp || {};
@@ -53,6 +55,12 @@ export function OrderPanel({
   regular = null, onApplyRegular = null, onEditRegular = null
 }) {
   const [query, setQuery] = useState("");
+  // 区分を変えたら検索語を消す（「サワシリン」のまま検査に移って 0 件に見えないように）。数字キーで変えたときも同じ
+  const [queryCategory, setQueryCategory] = useState(category);
+  if (queryCategory !== category) {
+    setQueryCategory(category);
+    setQuery("");
+  }
   const [eyeOnly, setEyeOnly] = useState(true);
   const current = ORDER_CATEGORIES.find((item) => item.id === category) || ORDER_CATEGORIES[2];
   const q = query.trim();
@@ -68,26 +76,23 @@ export function OrderPanel({
   }, [drugSearch.results, drugPresets, q, category]);
   const procedureResults = useMemo(() => procedureSearch.results
     .filter((item) => !sections || sections.some((prefix) => String(item.section || "").startsWith(prefix))), [procedureSearch.results, sections]);
-  const catalogItems = useMemo(() => {
-    if (!["exam", "procedure", "all"].includes(category)) return [];
-    const kind = category === "exam" ? "exam" : category === "procedure" ? "procedure" : null;
-    return catalog.filter((item) => (!kind || item.kind === kind) && (!q || item.name.includes(q)));
-  }, [catalog, category, q]);
+  // 院内の検査・処置は 1 つの区分にだけ出す（硝子体内注射は「注射」。lib/order-categories.js）
+  const catalogItems = useMemo(() => catalog.filter((item) => (category === "all" || orderCatalogCategory(item) === category) && (!q || item.name.includes(q))), [catalog, category, q]);
 
+  // 学習リストの検査・処置の行の点数・区分（診療行為マスターのコードがある行）
+  const pointsOf = useMasterLookup("procedure", (learning.order || []).flatMap((bundle) => (bundle.rows || []).map((row) => row.procedureCode)).filter(Boolean));
   const learnedRx = (learning.prescription || []).filter((bundle) => (category === "injection" ? bundle.rows?.some((row) => row.kind === "injection") : category === "drug" ? !bundle.rows?.every((row) => row.kind === "injection") : true));
-  const learnedOrders = (learning.order || []).filter((bundle) => {
-    if (category === "exam") return bundle.rows?.some((row) => row.kind === "exam");
-    if (category === "procedure" || category === "surgery") return bundle.rows?.some((row) => row.kind === "procedure");
-    return category === "all";
-  });
+  // 検査・処置の学習リストは、束の区分（マスターの区分 A 診察・D 検査・E 画像・G 注射・J 処置・K 手術）で分ける
+  const learnedOrders = (learning.order || []).filter((bundle) => category === "all" || learnedOrderCategory(bundle, { catalog, sectionOf: (code) => pointsOf(code)?.section || "" }) === category);
 
   // 検索中は、語を含む学習リストの束を結果の上に出す（デジカルの学習リスト: 用法・日数ごとの点線の枠）
   const nq = normalize(q);
   const learnedRxHits = q && DRUG_CATEGORIES.has(category) ? learnedRx.filter((bundle) => bundle.rows?.some((row) => row.kind !== "comment" && normalize(row.name).includes(nq))).slice(0, 8) : [];
-  const learnedOrderHits = q && PROCEDURE_CATEGORIES.has(category) ? (learning.order || []).filter((bundle) => bundle.rows?.some((row) => row.kind !== "comment" && normalize(row.name).includes(nq))).slice(0, 8) : [];
-  // 学習リストの検査・処置の行の点数（診療行為マスターのコードがある行）
-  const pointsOf = useMasterLookup("procedure", (learning.order || []).slice(0, LEARNING_LIMIT).flatMap((bundle) => (bundle.rows || []).map((row) => row.procedureCode)).filter(Boolean));
+  const learnedOrderHits = q && PROCEDURE_CATEGORIES.has(category) ? learnedOrders.filter((bundle) => bundle.rows?.some((row) => row.kind !== "comment" && normalize(row.name).includes(nq))).slice(0, 8) : [];
 
+  const searching = drugSearch.loading || procedureSearch.loading;
+  const hitCount = learnedRxHits.length + learnedOrderHits.length + catalogItems.length
+    + (DRUG_CATEGORIES.has(category) ? drugResults.length : 0) + (PROCEDURE_CATEGORIES.has(category) ? procedureResults.length : 0);
   const target = selectedRp ? (selectedRp.field === "prescriptions" ? "選択中の処方 Rp に入ります" : "選択中の検査・処置の束に入ります") : "新しい束として入ります";
   const showSearch = !["set", "optical", "phrase"].includes(category);
 
@@ -116,7 +121,11 @@ export function OrderPanel({
             title="漢字・かな・英字で検索できます"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && !event.nativeEvent.isComposing) setQuery("");
+              // 語があるときの Esc は語を消すだけ（引き出しは閉じない）。空なら引き出しを閉じる
+              if (event.key === "Escape" && !event.nativeEvent.isComposing && query) {
+                event.preventDefault();
+                setQuery("");
+              }
             }}
             placeholder={`${current.label}を検索`}
             ref={searchRef}
@@ -157,7 +166,7 @@ export function OrderPanel({
               <ResultGroup title="院内の検査・処置">
                 {catalogItems.map((item) => (
                   <button className="order-item" disabled={!editable} key={item.code} onClick={() => onAddOrder(item)} type="button">
-                    <span className="rp-badge is-order">{item.kind === "procedure" ? "処置" : "検査"}</span>{item.name}
+                    <span className="rp-badge is-order">{CATALOG_BADGES[orderCatalogCategory(item)]}</span>{item.name}
                   </button>
                 ))}
               </ResultGroup>
@@ -184,18 +193,23 @@ export function OrderPanel({
                 ))}
               </ResultGroup>
             ) : null}
-            {drugSearch.loading || procedureSearch.loading ? <p className="muted small">検索中…</p> : null}
+            {searching ? <p className="muted small">検索中…</p> : null}
             {drugSearch.error || procedureSearch.error ? <p className="alert alert-danger small">{drugSearch.error || procedureSearch.error}</p> : null}
-            {editable && !drugSearch.loading && !procedureSearch.loading ? (
-              <button
-                className="order-item is-free"
-                onClick={() => (DRUG_CATEGORIES.has(category) && category !== "all" && category !== "injection"
-                  ? onAddDrug({ name: q, kind: "eye_drop" })
-                  : category === "injection" ? onAddDrug({ name: q, kind: "injection" }) : onAddOrder({ name: q, kind: "procedure", code: "" }))}
-                type="button"
-              >
-                「{q}」を{DRUG_CATEGORIES.has(category) ? "薬剤名" : "行為"}としてそのまま入れる
-              </button>
+            {/* 0 件のときはまずそう言う。マスターに無い名前で入れるのは別の操作として下に分ける */}
+            {!searching && !hitCount ? <p className="order-no-hit" role="status">「{q}」に当たる{current.label === "すべて" ? "項目" : current.label}はありません。</p> : null}
+            {editable && !searching ? (
+              <section className="order-group order-free">
+                <h3 className="order-group-title">一覧にない名前で入れる（自由記載）</h3>
+                <button
+                  className="order-item is-free"
+                  onClick={() => (DRUG_CATEGORIES.has(category) && category !== "all" && category !== "injection"
+                    ? onAddDrug({ name: q, kind: "eye_drop" })
+                    : category === "injection" ? onAddDrug({ name: q, kind: "injection" }) : onAddOrder({ name: q, kind: "procedure", code: "" }))}
+                  type="button"
+                >
+                  「{q}」を{DRUG_CATEGORIES.has(category) ? "薬剤名" : "行為"}として自由記載で入れる
+                </button>
+              </section>
             ) : null}
           </>
         ) : null}
@@ -230,13 +244,13 @@ export function OrderPanel({
               <ResultGroup title="院内の検査・処置">
                 {catalogItems.map((item) => (
                   <button className="order-item" disabled={!editable} key={item.code} onClick={() => onAddOrder(item)} type="button">
-                    <span className="rp-badge is-order">{item.kind === "procedure" ? "処置" : "検査"}</span>{item.name}
+                    <span className="rp-badge is-order">{CATALOG_BADGES[orderCatalogCategory(item)]}</span>{item.name}
                   </button>
                 ))}
               </ResultGroup>
             ) : null}
             {!DRUG_CATEGORIES.has(category) && !learnedOrders.length && !catalogItems.length ? (
-              <p className="muted small order-hint">キーワードを入れると、{current.label}の診療行為（公開マスター）から探せます。</p>
+              <p className="muted small order-hint">確定したカルテが増えると、よく使う{current.label}がここに並びます。キーワードを入れると、{current.label}の診療行為（公開マスター）から探せます。</p>
             ) : null}
           </>
         ) : null}
@@ -259,7 +273,7 @@ function RxBundle({ bundle, editable, onAdd }) {
         </span>
       ))}
       {rows.length > 5 ? <span className="order-bundle-more">+{rows.length - 5}</span> : null}
-      <span className="order-bundle-foot">{bundleLine(bundle) || "用法なし"}<span className="order-bundle-count">{bundle.count}回</span></span>
+      <span className="order-bundle-foot">{bundleLine(bundle) || "用法なし"}<span className="order-bundle-count" title="過去180日に確定したカルテで使った回数">使用{bundle.count}回</span></span>
     </button>
   );
 }
@@ -276,7 +290,7 @@ function OrderBundle({ bundle, editable, onAdd, pointsOf }) {
         </span>
       ))}
       {rows.length > 5 ? <span className="order-bundle-more">+{rows.length - 5}</span> : null}
-      <span className="order-bundle-foot"><span className="order-bundle-count">{bundle.count}回</span></span>
+      <span className="order-bundle-foot"><span className="order-bundle-count" title="過去180日に確定したカルテで使った回数">使用{bundle.count}回</span></span>
     </button>
   );
 }

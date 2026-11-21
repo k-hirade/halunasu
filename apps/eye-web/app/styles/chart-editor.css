@@ -444,6 +444,19 @@
   padding-left: 6px;
 }
 
+/* 「この処方を写す」は束に乗せたとき・フォーカスしたときだけ出す */
+.history-group-copy {
+  color: var(--teal-dark);
+  font-weight: 700;
+  margin-left: 8px;
+  visibility: hidden;
+}
+
+.history-group:hover .history-group-copy,
+.history-group:focus-visible .history-group-copy {
+  visibility: visible;
+}
+
 .history-sketches {
   display: flex;
   flex-wrap: wrap;
@@ -806,6 +819,33 @@
 
 .chart-head-dx {
   font-weight: 700;
+}
+
+/* 受付メモと予定の検査（並べて出す。長いときは省略し、title で全文） */
+.chart-head-visit {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chart-head-memo,
+.chart-head-planned {
+  color: var(--text);
+  max-width: 28em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-head-memo-label {
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  margin-right: 4px;
+  padding: 0 4px;
 }
 
 .chart-head .btn.btn-chip {
@@ -1721,6 +1761,24 @@
 
 .order-hint {
   margin: 4px 0;
+}
+
+/* 検索で 0 件: まずそう言う。自由記載で入れるボタンは見出しを付けて別の操作にする */
+.order-no-hit {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  margin: 4px 0 8px;
+}
+
+.order-free {
+  border-top: 1px dashed var(--line-strong);
+  margin-top: 8px;
+  padding-top: 4px;
+}
+
+.order-bundle-count {
+  flex: none;
+  white-space: nowrap;
 }
 
 .set-tree {

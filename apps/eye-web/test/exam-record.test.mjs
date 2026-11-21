@@ -96,8 +96,10 @@ test("builds the patient summary from today's records first, then the last final
   assert.equal(iop.time, "09:30");
   assert.equal(iop.examiner, "検査 花子");
   assert.equal(iop.isToday, true);
+  assert.equal(iop.confirmed, false, "today's draft is the latest record but not a confirmed one");
   const vision = latestVision({ today, finalized, todayDate: "2026-11-09" });
   assert.equal(vision.date, "2026-08-01", "today has no VA yet, so the finalized chart is used");
+  assert.equal(vision.confirmed, true);
   assert.match(vision.far.od, /^0\.3（1\.0/u);
   assert.deepEqual(todayPlan({ today, finalized }).map((item) => `${item.eye}${item.name}${item.done ? "済" : ""}`), ["両眼圧検査済", "右散瞳"]);
   assert.deepEqual(todayPlan({ finalized }).map((item) => `${item.eye}${item.name}`), ["両視力検査"]);

@@ -1,6 +1,7 @@
 // 過去カルテから今日のカルテへの複写（デジカルの「列の[複写]」「束を押す」、トプコンのドラッグ＆ドロップ）。
 // 決まり（眼科で変えたところ）
-// - 主訴・所見の自由記載・眼別の所見・方針は「今回が空の欄にだけ」入れる（書きかけの文に足すと矛盾した文が並ぶため）。
+// - 主訴・現病歴・所見の自由記載・眼別の所見・方針は「今回が空の欄にだけ」入れる（書きかけの文に足すと矛盾した文が並ぶため）。
+// - 何も増えなかったときは added: false と、今のカルテをそのまま返す（「追加なし」と知らせ、未保存にしない）。
 // - 処方は同じ薬（薬剤名＋眼）を重ねない。写した処方は「前回からの引き継ぎ」（確認前）として入る。
 // - オーダーは新しい予定として入れる（実施の記録は写さない）。同じ項目・同じ眼が今日すでにあれば重ねない。
 // - Rp は今日のカルテの中で新しい rpId に振り直す（同じ Rp を 2 回入れても混ざらないように）。
@@ -83,8 +84,8 @@ function addSketches(current, sketches, { strokes = true } = {}) {
 }
 
 // kind:
-//   "left"   主訴・所見の列（自由記載・眼別所見・方針・シェーマ）
-//   "right"  処置・行為の列（処方・オーダー）。Do はこれと同じ。
+//   "left"   主訴・所見の列（主訴・現病歴・自由記載・眼別所見・方針・シェーマ）。「所見を写す」
+//   "right"  処置・行為の列（処方・オーダー）。Do（「処方・オーダーを写す」）はこれと同じ。
 //   "all"    両方
 //   "rx"     処方の Rp 1 つ（rows を渡す）
 //   "orders" オーダーの Rp 1 つ（rows を渡す）
@@ -92,12 +93,21 @@ function addSketches(current, sketches, { strokes = true } = {}) {
 //   "text"   主訴・所見の自由記載だけ
 //   "finding" 眼別所見の部位 1 つ（payload.part）、"plan" 方針（左の診療履歴からのドラッグ。lib/chart-dnd.js）
 export function applyCopy(current, source = {}, kind, payload = {}) {
-  if (kind === "finding" || kind === "plan") return applyPartCopy(current, source, kind, payload);
+  if (kind === "finding" || kind === "plan") {
+    const part = applyPartCopy(current, source, kind, payload);
+    return finish(current, part.content, part.label, part.note ? [part.note] : []);
+  }
   let next = current;
   const notes = [];
   let label = "";
   const left = () => {
     let skipped = 0;
+    // 主訴・現病歴（再診の Do で前回の訴えを下敷きにする）
+    for (const key of ["chiefComplaint", "history"]) {
+      if (!source[key]) continue;
+      if (next[key]) skipped += 1;
+      else next = { ...next, [key]: source[key] };
+    }
     if (source.findingsText) {
       if (next.findingsText) skipped += 1;
       else next = { ...next, findingsText: source.findingsText };
@@ -119,7 +129,8 @@ export function applyCopy(current, source = {}, kind, payload = {}) {
     }
     if (source.plan || source.assessment) {
       if (next.plan && source.plan) skipped += 1;
-      next = { ...next, assessment: next.assessment || source.assessment || "", plan: next.plan || source.plan || "" };
+      if (source.assessment && !next.assessment) next = { ...next, assessment: source.assessment };
+      if (source.plan && !next.plan) next = { ...next, plan: source.plan };
     }
     if (skipped) notes.push(`入力済みの${skipped}項目はそのままにしました。`);
     const sketches = addSketches(next, source.sketches || []);
@@ -132,14 +143,14 @@ export function applyCopy(current, source = {}, kind, payload = {}) {
   };
   if (kind === "left") {
     left();
-    label = "主訴・所見";
+    label = "主訴・現病歴・所見";
   } else if (kind === "right") {
     right();
-    label = "処置・行為";
+    label = "処方・オーダー";
   } else if (kind === "all") {
     left();
     right();
-    label = "主訴・所見と処置・行為";
+    label = "主訴・現病歴・所見と処方・オーダー";
   } else if (kind === "rx") {
     next = addPrescriptions(next, payload.rows || [], notes).content;
     label = "処方";
@@ -152,12 +163,17 @@ export function applyCopy(current, source = {}, kind, payload = {}) {
     if (!result.count) notes.push("シェーマは 8 枚までです。");
     label = payload.strokes === false ? "シェーマ（下絵）" : "シェーマ";
   } else if (kind === "text") {
-    if (!source.findingsText) return { content: current, label: "主訴・所見", note: "" };
+    if (!source.findingsText) return { content: current, label: "主訴・所見", note: "", added: false };
     if (next.findingsText) next = { ...next, findingsText: `${next.findingsText}${next.findingsText.endsWith("\n") ? "" : "\n"}${source.findingsText}` };
     else next = { ...next, findingsText: source.findingsText };
     label = "主訴・所見の自由記載";
   }
-  return { content: next, label, note: notes.join("") };
+  return finish(current, next, label, notes);
+}
+
+function finish(current, next, label, notes) {
+  if (JSON.stringify(next) === JSON.stringify(current)) return { content: current, label, note: notes.join(""), added: false };
+  return { content: next, label, note: notes.join(""), added: true };
 }
 
 // 処方・オーダーの Rp をそのまま今日のカルテへ入れる（学習リスト・セットから）。rpId は新しく振る。
