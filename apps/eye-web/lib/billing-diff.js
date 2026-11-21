@@ -160,11 +160,13 @@ function timeOf(row) {
   return row.item.finalizedAt || row.item.updatedAt || "";
 }
 
-// カルテの「送信」の表示。「送信済み 14:17」。連携のあとで品目が変わったものは「再送信が必要」。未連携は「送信」のまま。
+// カルテの「送信」の表示。「送信済み 14:17」（ボタンの中は幅が狭いので 2 行: 「送信済み」「14:17」）。
+// 連携のあとで品目が変わったものは「再送信が必要」。未連携は「送信」のまま。
 export function sentLabelOf(handoff) {
-  if (!handoff || handoff.state === "pending" || !handoff.at) return { state: "pending", at: null, label: "送信" };
-  if (handoff.state === "changed") return { state: "changed", at: handoff.at, label: "再送信が必要" };
-  return { state: "handed_off", at: handoff.at, label: `送信済み ${jstClock(handoff.at)}` };
+  if (!handoff || handoff.state === "pending" || !handoff.at) return { state: "pending", at: null, label: "送信", lines: ["送信"] };
+  if (handoff.state === "changed") return { state: "changed", at: handoff.at, label: "再送信が必要", lines: ["再送信", "が必要"] };
+  const clock = jstClock(handoff.at);
+  return { state: "handed_off", at: handoff.at, label: `送信済み ${clock}`, lines: ["送信済み", clock] };
 }
 
 function jstClock(iso) {

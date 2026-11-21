@@ -891,10 +891,10 @@ export function EncounterEditor({ encounterId }) {
                 className={`action-tile is-send${sendable && sent?.state !== "handed_off" ? " is-ready" : ""}`}
                 disabled={!sendable}
                 onClick={openSend}
-                title={sendable ? `${sent?.state === "handed_off" ? "送信済み。もう一度送る" : "会計へ送信"}（K）` : futureDraft ? "受診日より前の下書きは送れません" : "確定後に送信できます"}
+                title={sendable ? `${sent && sent.state !== "pending" ? `${sent.label}。もう一度送る` : "会計へ送信"}（K）` : futureDraft ? "受診日より前の下書きは送れません" : "確定後に送信できます"}
                 type="button"
               >
-                <YenIcon />{sendable && sent && sent.state !== "pending" ? <span className="action-tile-label">{sent.label}</span> : <span className="action-tile-label">送信</span>}
+                <YenIcon />{sendable && sent && sent.state !== "pending" ? <span className="action-tile-label">{sent.lines[0]}<br />{sent.lines[1]}</span> : <span className="action-tile-label">送信</span>}
               </button>
             ) : null}
             {context?.canWrite ? (

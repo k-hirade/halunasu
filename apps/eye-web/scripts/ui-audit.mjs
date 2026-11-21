@@ -428,6 +428,41 @@ const STATES = {
   "billing-more": { path: "billing", run: async (page) => { await page.locator("summary[aria-label='会計連携のその他の操作']").click(); } },
   "billing-help": { path: "billing", run: async (page) => { await page.locator("summary[aria-label='この画面について']").click(); } },
   "billing-rowmenu": { path: "billing", run: async (page) => { await page.locator(".bill-row-wrap summary[aria-label$='のその他の操作']").first().click(); } },
+  // 2026-11-21: まとめて連携の確認、連携の取り消しの確認、連携できない行の明細、絞り込みを保ったまま前日へ
+  "billing-bulk": {
+    path: "billing",
+    run: async (page) => {
+      await page.getByLabel("未連携の全員を選ぶ").check();
+      await page.locator(".bill-selbar").getByRole("button", { name: "まとめて連携（CSV）" }).click();
+      await page.getByRole("dialog", { name: /まとめてレセコンへ渡しますか/u }).waitFor();
+      await page.waitForTimeout(300);
+    }
+  },
+  "billing-cancel": {
+    path: "billing",
+    run: async (page) => {
+      await page.locator(".bill-row-wrap[data-state='handed_off'] summary[aria-label$='のその他の操作']").first().click();
+      await page.getByRole("button", { name: "連携を取り消す…" }).first().click();
+      await page.getByRole("dialog", { name: /の連携を取り消しますか/u }).waitFor();
+      await page.waitForTimeout(300);
+    }
+  },
+  "billing-resend": { path: "billing", run: async (page) => { await page.locator('.bill-row-wrap[data-state="changed"] .bill-actions .btn-primary').first().click(); await page.getByRole("dialog", { name: /もう一度レセコンへ渡しますか/u }).waitFor(); await page.waitForTimeout(300); } },
+  "billing-blocked": {
+    path: "billing",
+    run: async (page) => {
+      await page.locator(".bill-row-wrap").filter({ hasText: "注射 数男" }).locator(".flow-row-open").click();
+      await page.waitForTimeout(300);
+    }
+  },
+  "billing-filter-prev": {
+    path: "billing",
+    run: async (page) => {
+      await page.getByRole("button", { name: /^未連携/u }).click();
+      await page.getByRole("button", { name: "前日" }).click();
+      await page.getByText(/この日の未連携は0件です/u).waitFor();
+    }
+  },
   "billing-print": {
     path: "billing",
     run: async (page) => {
@@ -1201,7 +1236,8 @@ async function seedBilling(page) {
       { displayName: "済 次郎", displayNameKana: "スミ ジロウ", birthDate: "1968-01-20", sex: "male", primaryPatientNumber: "D023",
         content: { orders: [order("va", "視力検査")], prescriptions: [] } },
       { displayName: "再送 恵子", displayNameKana: "サイソウ ケイコ", birthDate: "1949-11-03", sex: "female", primaryPatientNumber: "D014",
-        content: { diagnoses: [{ name: "原発開放隅角緑内障", eye: "ou" }], orders: [order("iop", "眼圧検査"), order("va", "視力検査")], prescriptions: [drop("ラタノプロスト点眼液0.005%", 1, 2)] } },
+        // 薬の名前は公的マスターと同じ全角（画面では半角で出す）
+        content: { diagnoses: [{ name: "原発開放隅角緑内障", eye: "ou" }], orders: [order("iop", "眼圧検査"), order("va", "視力検査")], prescriptions: [drop("ラタノプロスト点眼液０．００５％", 1, 2)] } },
       { displayName: "修正 健", displayNameKana: "シュウセイ ケン", birthDate: "1946-04-10", sex: "male", primaryPatientNumber: "D030",
         content: { orders: [order("iop", "眼圧検査")], prescriptions: [drop("ブリモニジン点眼液0.1%", 2)] } }
     ];
@@ -1224,10 +1260,29 @@ async function seedBilling(page) {
     const [, , done, resend, amending] = ids;
     await call("POST", "/v1/eye/billing/handoffs", { date: today, encounterIds: [done.encounterId, resend.encounterId, amending.encounterId] });
     const amended = await call("POST", `/v1/eye/encounters/${resend.encounterId}/amend`, { expectedRevision: resend.revision, reason: "点眼薬の変更" });
-    const content = { ...amended.encounter.content, prescriptions: [drop("チモロールマレイン酸塩点眼液0.5%", 2, 2)] };
+    // 本数だけ変えた薬（変更）と、足した薬（追加）
+    const content = { ...amended.encounter.content, prescriptions: [drop("ラタノプロスト点眼液０．００５％", 1, 3), drop("チモロールマレイン酸塩点眼液0.5%", 2, 2)] };
     const patched = await call("PATCH", `/v1/eye/encounters/${resend.encounterId}`, { expectedRevision: amended.encounter.revision, content });
     await call("POST", `/v1/eye/encounters/${resend.encounterId}/finalize`, { expectedRevision: patched.encounter.revision });
     await call("POST", `/v1/eye/encounters/${amending.encounterId}/amend`, { expectedRevision: amending.revision, reason: "処方日数の訂正" });
+    // 2026-11-21: 連携できない行（患者番号なし・注射の数量なし）、同じ日の 2 枚目（再計待の患者）、来院前の予約の下書き
+    const extra = async (patientInput, content) => {
+      const { patient } = await call("POST", "/v1/eye/patients", patientInput);
+      const created = await call("POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: today, visitType: "revisit", content });
+      const id = created.encounter.encounterId;
+      const confirmed = await call("POST", `/v1/eye/encounters/${id}/exam-confirm`, { expectedRevision: created.encounter.revision, eye: "both" });
+      await call("POST", `/v1/eye/encounters/${id}/finalize`, { expectedRevision: confirmed.encounter.revision });
+      return patient;
+    };
+    await extra({ displayName: "番号 無子", displayNameKana: "バンゴウ ナコ", birthDate: "1980-02-02", sex: "female", primaryPatientNumber: "" }, { orders: [order("va", "視力検査")], prescriptions: [] });
+    await extra({ displayName: "注射 数男", displayNameKana: "チュウシャ カズオ", birthDate: "1955-07-07", sex: "male", primaryPatientNumber: "D031" }, { orders: [], prescriptions: [{ kind: "injection", name: "トリアムシノロンアセトニド注", eye: "od", unit: "" }] });
+    const visit = (await call("POST", "/v1/eye/appointments", { date: today, patientId: resend.patientId, walkIn: true })).appointment;
+    const arrivedVisit = visit.status === "booked" ? (await call("POST", `/v1/eye/appointments/${visit.appointmentId}/status`, { expectedRevision: visit.revision, status: "checked_in" })).appointment : visit;
+    await call("POST", `/v1/eye/appointments/${arrivedVisit.appointmentId}/status`, { expectedRevision: arrivedVisit.revision, status: "done" });
+    await call("POST", "/v1/eye/encounters", { patientId: resend.patientId, encounterDate: today, visitType: "revisit" });
+    const { patient: later } = await call("POST", "/v1/eye/patients", { displayName: "来院 前子", displayNameKana: "ライイン マエコ", birthDate: "1975-03-03", sex: "female", primaryPatientNumber: "D032" });
+    await call("POST", "/v1/eye/appointments", { date: today, time: "17:30", patientId: later.patientId });
+    await call("POST", "/v1/eye/encounters", { patientId: later.patientId, encounterDate: today, visitType: "revisit" });
     return ids.map((item) => item.encounterId);
   });
   if (result.length !== 5) throw new Error("billing seed failed");

@@ -916,9 +916,9 @@
 
 /* 行を開けることを示す印（行頭の ▸。開いているときは ▾）。押す場所は行全体のまま */
 .bill-caret {
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  left: 2px;
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+  left: 1px;
   pointer-events: none;
   position: absolute;
   top: 50%;

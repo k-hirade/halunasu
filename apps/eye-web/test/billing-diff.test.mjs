@@ -101,5 +101,6 @@ test("the chart's send button says when it was sent", () => {
   assert.equal(sentLabelOf(null).label, "送信");
   assert.equal(sentLabelOf({ state: "pending" }).label, "送信");
   assert.equal(sentLabelOf({ state: "handed_off", at: "2026-11-21T05:17:00.000Z" }).label, "送信済み 14:17");
+  assert.deepEqual(sentLabelOf({ state: "handed_off", at: "2026-11-21T05:17:00.000Z" }).lines, ["送信済み", "14:17"], "the narrow tile shows it on two lines");
   assert.equal(sentLabelOf({ state: "changed", at: "2026-11-21T05:17:00.000Z" }).state, "changed");
 });
