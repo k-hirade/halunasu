@@ -11,6 +11,7 @@ import {
   daysUntilNextVisit,
   emptyEncounterContent,
   evaluateFinalizeReadiness,
+  performExamOrders,
   sortByDate
 } from "../../../packages/eye-core/src/index.js";
 import { approvalBrief } from "./approval.js";
@@ -190,11 +191,13 @@ function commitExamRecords(current, records, { actor, now }) {
   const examRecords = validateExamRecords(records);
   const exam = deriveExamFromRecords(examRecords);
   const revision = current.revision + 1;
+  // 値の入った検査の「予定」のオーダーは「実施」にする
+  const { orders, performed } = performExamOrders(current.content.orders || [], exam, { actor, now });
   return {
     ...current,
-    content: { ...current.content, examRecords, exam },
+    content: { ...current.content, examRecords, exam, ...(performed.length ? { orders } : {}) },
     examConfirmations: resetExamConfirmations(current, exam),
-    sectionRevisions: { ...(current.sectionRevisions || {}), exam: revision, examRecords: revision },
+    sectionRevisions: { ...(current.sectionRevisions || {}), exam: revision, examRecords: revision, ...(performed.length ? { orders: revision } : {}) },
     revision,
     updatedBy: actor,
     updatedAt: now
