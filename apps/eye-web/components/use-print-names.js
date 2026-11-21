@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useEyeApi } from "./eye-api";
+import { clearEyeGetCache, useEyeApi } from "./eye-api";
 import { getStoredPlatformAccessToken, usePlatformAuth } from "./platform-auth";
 
 // 紙に載せる職員の氏名（memberId → 氏名）。/bootstrap の printNames を1回だけ読み、ページ間で使い回す。
@@ -10,6 +10,7 @@ let cached = null;
 
 export function clearPrintNames() {
   cached = null;
+  clearEyeGetCache();
 }
 
 export function usePrintNames() {

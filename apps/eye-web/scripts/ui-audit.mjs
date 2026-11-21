@@ -1251,7 +1251,12 @@ function auditClinicHours() {
   };
 }
 async function withAuditClinicHours(page) {
-  await page.route(/\/v1\/eye\/clinic-config\/clinicHours$/u, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ section: "clinicHours", value: auditClinicHours(), revision: 1, updatedAt: "", updatedBy: null }) }));
+  // 診療時間は /bootstrap の clinicConfig から読む（#102）。本物の応答の診療時間だけを差し替える
+  await page.route(/\/v1\/eye\/bootstrap$/u, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, clinicConfig: { ...(body.clinicConfig || {}), clinicHours: auditClinicHours() } } });
+  });
   await page.reload({ waitUntil: "networkidle" });
   await page.locator(".bk-day-head.is-closed").first().waitFor();
 }

@@ -2647,7 +2647,10 @@ async function runRep2ReconcileChecks(browser) {
   await markEdit.getByRole("checkbox", { name: /^使う/u }).uncheck();
   await markEdit.getByRole("button", { name: "保存", exact: true }).click();
   await page.getByText("患者マークを保存しました。").waitFor();
-  assert.equal((await call("GET", "/v1/eye/reception-settings")).body.settings.marks.find((mark) => mark.key === cane.key).active, false);
+  // 保存の知らせは前の保存から出たままなので、保存が届くまで読み直す
+  const caneActive = async () => (await call("GET", "/v1/eye/reception-settings")).body.settings.marks.find((mark) => mark.key === cane.key).active;
+  for (let attempt = 0; attempt < 20 && (await caneActive()) !== false; attempt += 1) await page.waitForTimeout(250);
+  assert.equal(await caneActive(), false);
 
   // 診療時間・予約枠: 15 分枠、9:00〜11:30。同じ週のほかの 1 日を休診にする
   const jst = new Date(Date.now() + 9 * 3600000);

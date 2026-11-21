@@ -3,13 +3,23 @@
 import { useCallback } from "react";
 import { getStoredPlatformAccessToken, usePlatformAuth } from "./platform-auth";
 import { describeFieldError } from "../lib/field-errors";
+import { createGetCache, sharedTtlFor } from "../lib/get-cache";
 
 export function runtimeConfig() {
   if (typeof window === "undefined") return { eyeBaseUrl: "/api/eye" };
   return window.__HALUNASU_EYE_CONFIG__ || { eyeBaseUrl: "/api/eye" };
 }
 
+// 同じ GET の重複をまとめる（ページ全体で 1 つ）。キーはログイン情報ごと
+const getCache = createGetCache();
+
+// 画面の外で変わった設定（職員の氏名など）を読み直させる
+export function clearEyeGetCache() {
+  getCache.clear();
+}
+
 // eye-api への呼び出し。更新系は CSRF トークンを付ける。
+// GET は同時に出た同じ要求を 1 本にまとめ、初期情報（/bootstrap・/context）は少しのあいだ使い回す。更新のあとは捨てる。
 export function useEyeApi() {
   const auth = usePlatformAuth();
   return useCallback(async (path, options = {}) => {
@@ -18,13 +28,24 @@ export function useEyeApi() {
     const method = options.method || "GET";
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
     if (method !== "GET" && auth.csrfToken) headers["x-csrf-token"] = auth.csrfToken;
-    const response = await fetch(`${runtimeConfig().eyeBaseUrl}${path}`, {
+    const send = () => fetch(`${runtimeConfig().eyeBaseUrl}${path}`, {
       method,
       credentials: "include",
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body)
-    });
-    const payload = await response.json().catch(() => ({}));
+    }).then(async (res) => ({ ok: res.ok, status: res.status, text: await res.text().catch(() => "") }));
+    let response;
+    if (method === "GET") {
+      response = await getCache.get(`${token}\n${path}`, send, { ttl: options.prefetchTtl || sharedTtlFor(path) });
+    } else {
+      getCache.clear();
+      try {
+        response = await send();
+      } finally {
+        getCache.clear();
+      }
+    }
+    const payload = parseJson(response.text);
     if (!response.ok) {
       const error = new Error(userMessage(response.status, payload));
       error.status = response.status;
@@ -36,6 +57,20 @@ export function useEyeApi() {
     }
     return payload;
   }, [auth.accessToken, auth.csrfToken]);
+}
+
+// 画面が後で読む GET を先に読み始める（カルテを開くとき、左のペインの分を本文と並べて取る）
+export const PREFETCH_TTL_MS = 5_000;
+export function prefetchEye(api, path) {
+  api(path, { prefetchTtl: PREFETCH_TTL_MS }).catch(() => {});
+}
+
+function parseJson(text) {
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
 }
 
 function userMessage(status, payload) {
