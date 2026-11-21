@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_FILTERS } from "../lib/reception-table.js";
-import { activeFilterChips, lateMinutes, pastDayLabel, rememberedWorkDate, rememberWorkDate, sameDayBooking, savedMessage, shortDayLabel, splitBookings, totalWaitOf } from "../lib/reception-flow.js";
+import { rankPatients } from "../components/patient-search.js";
+import { activeFilterChips, isEnterInField, lateMinutes, pastDayLabel, rememberedWorkDate, rememberWorkDate, sameDayBooking, savedMessage, shortDayLabel, splitBookings, totalWaitOf } from "../lib/reception-flow.js";
 
 const at = (clock, date = "2026-11-20") => `${date}T${clock}:00.000+09:00`;
 const TODAY = "2026-11-20";
@@ -81,6 +82,25 @@ test("効いている絞り込みの条件をチップにし、1 つずつ外せ
   const showCancelled = activeFilterChips({ ...DEFAULT_FILTERS, hiddenStatuses: [] }, DEFAULT_FILTERS, labels);
   assert.deepEqual(showCancelled.map((chip) => chip.label), ["取消 も表示"]);
   assert.deepEqual(showCancelled[0].clear({ ...DEFAULT_FILTERS, hiddenStatuses: [] }).hiddenStatuses, ["cancelled"]);
+});
+
+test("患者登録の入力欄の Enter は登録に使わない（ボタン・日本語入力の確定は別）", () => {
+  const input = (type = "text") => ({ tagName: "INPUT", type });
+  assert.equal(isEnterInField({ key: "Enter", target: input() }), true);
+  assert.equal(isEnterInField({ key: "Enter", target: input("tel") }), true);
+  assert.equal(isEnterInField({ key: "Enter", target: { tagName: "SELECT" } }), true);
+  assert.equal(isEnterInField({ key: "Enter", target: input("submit") }), false);
+  assert.equal(isEnterInField({ key: "Enter", target: { tagName: "BUTTON", type: "submit" } }), false);
+  assert.equal(isEnterInField({ key: "Enter", target: { tagName: "TEXTAREA" } }), false);
+  assert.equal(isEnterInField({ key: "Enter", isComposing: true, target: input() }), false);
+  assert.equal(isEnterInField({ key: "Enter", keyCode: 229, target: input() }), false);
+  assert.equal(isEnterInField({ key: "a", target: input() }), false);
+});
+
+test("患者検索の番号の検索は、一致の順位の中で番号の小さい順に並べる", () => {
+  const patients = [{ primaryPatientNumber: "1003" }, { primaryPatientNumber: "" }, { primaryPatientNumber: "100" }, { primaryPatientNumber: "1001" }, { primaryPatientNumber: "2100" }, { primaryPatientNumber: "10" }];
+  assert.deepEqual(rankPatients(patients, "10").map((patient) => patient.primaryPatientNumber), ["10", "100", "1001", "1003", "2100", ""]);
+  assert.deepEqual(rankPatients(patients, "見本"), patients, "a name search keeps the server order");
 });
 
 test("受付と予約状況で同じ日付を開く（このタブの記憶。読めなければ空）", () => {

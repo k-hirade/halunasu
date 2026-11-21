@@ -9,8 +9,10 @@ import { Modal, useChangedSince } from "./modal";
 import { ageOn, patientBirthLine, todayIso } from "../lib/format";
 import { birthDateLabel, birthDateShort, parseBirthDateInput } from "../lib/birth-date";
 import { autoKana, createKanaCapture, kanaCaptureStep, readingOf } from "../lib/kana-capture";
+import { isEnterInField } from "../lib/reception-flow";
 
-const SEX_OPTIONS = [["male", "男性"], ["female", "女性"], ["other", "その他"]];
+// 性別は新規の登録では必須。分からないときは「不明」を選ぶ（何も選ばないままでは登録できない）
+const SEX_OPTIONS = [["male", "男性"], ["female", "女性"], ["other", "その他"], ["unknown", "不明"]];
 export const PREFECTURES = [
   "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県", "埼玉県", "千葉県", "東京都", "神奈川県",
   "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県", "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県",
@@ -24,7 +26,8 @@ export const RECEPTION_CHANGED_EVENT = "halunasu-eye-reception-changed";
 
 // 患者情報の登録・編集（デジカルの患者情報登録ダイアログ）。項目は 患者番号 → 氏名 → カナ → 性別 → 生年月日 → 住所 → 電話 の順。
 // - 新規: ［キャンセル］［登録］［登録して受付］。［登録して受付］は登録のあと受付登録（当日受付）へ続ける。
-// - 編集（patient を渡す）: ［キャンセル］［更新］。
+//   性別（「不明」も選べる）と生年月日は必須。入力欄で Enter を押しても登録しない（登録はボタンだけ）。
+// - 編集（patient を渡す）: ［キャンセル］［保存］。
 // - 受付に紐づける用途（submitLabel を渡す）: ［キャンセル］［submitLabel］。
 // onCreated(patient) は登録後の処理（患者のページを開く、受付に紐づける など）。
 // 失敗したときは作った患者を覚えておき、もう一度押すと onCreated だけをやり直す（患者を二重に作らない）。
@@ -48,7 +51,8 @@ export function PatientRegisterDialog({
     primaryPatientNumber: source.primaryPatientNumber || "",
     displayName: source.displayName || "",
     displayNameKana: source.displayNameKana ? normalizeKanaName(source.displayNameKana) : "",
-    sex: source.sex || "unknown",
+    // 新規は未選択（""）から始め、何か選ぶまで登録できない。編集は保存済みの値（空なら不明）
+    sex: editing ? editing.sex || "unknown" : source.sex || "",
     birthDate: source.birthDate || "",
     ...Object.fromEntries(CONTACT_KEYS.map((key) => [key, String(editing?.contact?.[key] || "")]))
   });
@@ -158,7 +162,7 @@ export function PatientRegisterDialog({
       displayName: draft.displayName.trim(),
       displayNameKana: normalizeKanaName(draft.displayNameKana),
       birthDate: draft.birthDate,
-      sex: draft.sex,
+      sex: draft.sex || "unknown",
       primaryPatientNumber: draft.primaryPatientNumber.trim(),
       contact
     };
@@ -244,10 +248,13 @@ export function PatientRegisterDialog({
   const set = (key) => (event) => setDraft({ ...draft, [key]: event.target.value });
   const locked = Boolean(created);
   const kanaMissing = !draft.displayNameKana.trim();
-  const blocked = busy || !draft.displayName.trim() || kanaMissing || Boolean(birthError);
-  const primaryLabel = busy ? "登録中…" : editing ? "更新" : created ? "続きをやり直す" : linking ? submitLabel : sameBirth ? "別人として登録" : "登録";
+  // 新規の登録は性別（不明でもよい）と生年月日が必須
+  const requiredMissing = !editing && !created && (!draft.sex || !draft.birthDate);
+  const blocked = busy || !draft.displayName.trim() || kanaMissing || Boolean(birthError) || requiredMissing;
+  const blockedHint = requiredMissing ? [!draft.sex ? "性別" : "", !draft.birthDate ? "生年月日" : ""].filter(Boolean).join("と") + "を入れてください" : undefined;
+  const primaryLabel = busy ? "登録中…" : editing ? "保存" : created ? "続きをやり直す" : linking ? submitLabel : sameBirth ? "別人として登録" : "登録";
   return (
-    <Modal as="form" busy={busy} className={`dialog register-dialog${similar.length && !created ? " has-side" : ""}`} dirty={dirty} initialFocus={firstFieldRef} labelledBy="register-heading" onClose={onCancel} onSubmit={submit}>
+    <Modal as="form" busy={busy} className={`dialog register-dialog${similar.length && !created ? " has-side" : ""}`} dirty={dirty} initialFocus={firstFieldRef} labelledBy="register-heading" onClose={onCancel} onKeyDown={(event) => { if (isEnterInField(event)) event.preventDefault(); }} onSubmit={submit}>
       <h2 id="register-heading">{heading}</h2>
       <div className="register-body">
         <div className="register-form">
@@ -297,10 +304,10 @@ export function PatientRegisterDialog({
             <div>
               <div className="segmented" role="radiogroup" aria-labelledby="reg-sex-label">
                 {SEX_OPTIONS.map(([value, label]) => (
-                  <button aria-checked={draft.sex === value} className="segmented-option" disabled={locked} key={value} onClick={() => { setSexTouched(true); setDraft({ ...draft, sex: draft.sex === value ? "unknown" : value }); }} role="radio" type="button">{label}</button>
+                  <button aria-checked={draft.sex === value} className="segmented-option" disabled={locked} key={value} onClick={() => { setSexTouched(true); setDraft({ ...draft, sex: value }); }} role="radio" type="button">{label}</button>
                 ))}
               </div>
-              {draft.sex === "unknown" && sexTouched ? <small className="register-warn">未入力です（レセコン連携で必要です）</small> : null}
+              {!draft.sex && sexTouched ? <small className="register-warn" role="alert">選んでください（分からないときは「不明」）</small> : null}
             </div>
           </div>
           <div className="register-row">
@@ -339,6 +346,7 @@ export function PatientRegisterDialog({
                 <small className="register-error" id="reg-birth-check" role="alert">{birthError}</small>
               ) : (
                 <small className="muted register-birth-check" id="reg-birth-check" aria-live="polite">
+                  {!draft.birthDate && birthTouched && !editing ? "生年月日を入れてください。" : null}
                   {draft.birthDate ? `${birthDateLabel(draft.birthDate)}${age !== null && age >= 0 ? ` ・ ${age}歳` : ""}` : "和暦（S50.1.1・昭和50年1月1日）でも西暦（19750101）でも入れられます。"}
                 </small>
               )}
@@ -390,11 +398,11 @@ export function PatientRegisterDialog({
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       <div className="dialog-actions">
         <button className="btn btn-ghost" disabled={busy} onClick={onCancel} type="button">キャンセル</button>
-        <button className={`btn ${editing || linking ? "btn-primary" : "btn-outline"}`} data-intent="register" disabled={blocked} onClick={() => { intentRef.current = "register"; }} type="submit">
+        <button className={`btn ${editing || linking ? "btn-primary" : "btn-outline"}`} data-intent="register" disabled={blocked} onClick={() => { intentRef.current = "register"; }} title={blockedHint} type="submit">
           {primaryLabel}
         </button>
         {editing || linking ? null : (
-          <button className="btn btn-primary" data-intent="receive" disabled={blocked} onClick={() => { intentRef.current = "receive"; }} type="submit">
+          <button className="btn btn-primary" data-intent="receive" disabled={blocked} onClick={() => { intentRef.current = "receive"; }} title={blockedHint} type="submit">
             {created ? "受付へ進む" : "登録して受付"}
           </button>
         )}

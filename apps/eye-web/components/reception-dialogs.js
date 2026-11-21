@@ -50,7 +50,8 @@ export function MarkBadges({ keys = [], definitions = [], name = "", onOpen = nu
 }
 
 // ステータスのボタンとメニュー（デジカルの「診察待 ▾」）。全ステータスを並べ、取消は最後（確認してから）。再計待は表示だけ。
-export function StatusMenu({ appointment, display, disabled, onChange, onRequestCancel }) {
+// label: 過去の日に残った予約・受付の見せ方（「未来院」「未会計」）。記録の状態はそのままで、ボタンの文字だけ変える
+export function StatusMenu({ appointment, display, disabled, onChange, onRequestCancel, label = "" }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef(null);
   const panelRef = useRef(null);
@@ -95,14 +96,15 @@ export function StatusMenu({ appointment, display, disabled, onChange, onRequest
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={`${appointment.patientName} のステータス`}
-        className={`rc-status is-${display}`}
+        className={`rc-status is-${display}${label ? " is-past-open" : ""}`}
         data-status={display}
         disabled={disabled}
         onClick={() => setOpen(!open)}
         ref={anchorRef}
+        title={label ? `記録は「${APPOINTMENT_STATUS_LABELS[display] || display}」のままです（過去の日）` : undefined}
         type="button"
       >
-        {APPOINTMENT_STATUS_LABELS[display] || display}
+        {label || APPOINTMENT_STATUS_LABELS[display] || display}
         <span aria-hidden="true" className="rc-status-caret">▾</span>
       </button>
       {open ? (
@@ -228,7 +230,7 @@ export function ReceptionMemoDialog({ appointment, labels: allLabels, onAddLabel
       <textarea aria-label="受付メモ" autoFocus className="input" maxLength={1000} onChange={(event) => setText(event.target.value)} rows={8} value={text} />
       <div className="dialog-actions">
         <button className="btn btn-ghost" disabled={busy} onClick={onCancel} type="button">キャンセル</button>
-        <button className="btn btn-primary" disabled={busy || adding || unchanged} type="submit">登録</button>
+        <button className="btn btn-primary" disabled={busy || adding || unchanged} type="submit">保存</button>
       </div>
     </Modal>
   );
@@ -268,7 +270,7 @@ export function MarksDialog({ patientName, definitions, selected, onCancel, onSa
       </div>
       <div className="dialog-actions">
         <button className="btn btn-ghost" disabled={busy} onClick={onCancel} type="button">キャンセル</button>
-        <button className="btn btn-primary" disabled={busy || keys.slice().sort().join() === selected.slice().sort().join()} type="submit">登録</button>
+        <button className="btn btn-primary" disabled={busy || keys.slice().sort().join() === selected.slice().sort().join()} type="submit">保存</button>
       </div>
     </Modal>
   );

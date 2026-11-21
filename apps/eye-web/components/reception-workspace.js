@@ -43,6 +43,8 @@ import {
   writeStored
 } from "../lib/reception-table";
 import { countByLocation, filterByLocation, LOCATION_LABELS, locationOf, marksOf, RECEPTION_LOCATIONS, receptionPrintHref } from "../lib/reception-extras";
+import { activeFilterChips, lateMinutes, pastDayLabel, rememberWorkDate, savedMessage, totalWaitOf } from "../lib/reception-flow";
+import { ToastSlot, useToast } from "./reception-toast";
 
 const REFRESH_MS = 15000;
 const IN_CLINIC = ["checked_in", "in_exam", "in_treatment", "waiting_doctor", "in_consult", "checkout"];
@@ -78,7 +80,12 @@ export function ReceptionWorkspace() {
   const [memo, setMemo] = useState(null);
   const [billing, setBilling] = useState({ confirm: null, busy: false, errors: {} });
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  // 成功の知らせは数秒で消える通知にする（取消・会計連携・予約・受付）
+  const [toast, setNotice] = useToast();
+  // 状態を変えて並びが動いた行を、数秒だけ光らせる（受付すると予約済の上から番号の順へ動く）
+  const [flashId, setFlashId] = useState("");
+  // 患者情報の編集（行の「…」から）
+  const [editingPatient, setEditingPatient] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [refreshing, setRefreshing] = useState(false);
   // 患者マーク（患者 ID → { marks, revision }）、場所のタブ、取消の確認、マーク・履歴のダイアログ
@@ -150,6 +157,17 @@ export function ReceptionWorkspace() {
   }, [api, date, patientKey]);
   useEffect(() => { loadDetails().catch(() => {}); }, [loadDetails]);
 
+  // 予約状況（ヘッダーのアイコン・受付の［予約状況］）を、受付で見ている日付で開く
+  useEffect(() => { if (dateReady) rememberWorkDate(date); }, [date, dateReady]);
+
+  // 光らせた行を見える位置に出し、数秒で戻す
+  useEffect(() => {
+    if (!flashId) return undefined;
+    tableWrapRef.current?.querySelector(`[data-appointment-id="${flashId}"]`)?.scrollIntoView?.({ block: "nearest" });
+    const handle = setTimeout(() => setFlashId(""), 4000);
+    return () => clearTimeout(handle);
+  }, [flashId]);
+
   const canReceive = Boolean(context?.canReceive);
   const canWrite = Boolean(context?.canWrite);
   const isToday = date === todayIso();
@@ -176,6 +194,7 @@ export function ReceptionWorkspace() {
         body: { expectedRevision: appointment.revision, status }
       });
       await load();
+      if (status !== "cancelled") setFlashId(appointment.appointmentId);
       return true;
     } catch (nextError) {
       setError(nextError.status === 409 && status === "cancelled" ? `${appointment.patientName}: ${nextError.message}` : nextError.message);
@@ -228,10 +247,31 @@ export function ReceptionWorkspace() {
 
   // 行の［カルテ］の説明（押すと openRow と同じ動き）。未登録の受付は患者登録の後に開ける
   function chartTitleOf(appointment) {
-    if (!appointment.patientId) return "患者登録の後にカルテを開けます";
+    if (!appointment.patientId) return canReceive ? "患者登録が先です（押すと患者登録を開きます）" : "患者登録が先です";
     if (data.encountersByPatient[appointment.patientId]) return "この日のカルテを開く";
     if (canWrite && IN_CLINIC.includes(appointment.status)) return "この日のカルテを作って開く";
     return "この日のカルテはまだありません（患者のページを開きます）";
+  }
+
+  // 未登録の受付の［カルテ］: 押せない理由を出し、受付の担当なら患者登録を開く
+  function openChartButton(appointment) {
+    if (appointment.patientId) {
+      openRow(appointment);
+      return;
+    }
+    setNotice(`${appointment.patientName}さんは患者登録が先です。登録するとカルテを開けます。`);
+    if (canReceive) setRegistering(appointment);
+  }
+
+  // 患者情報の編集（行の「…」）。受付の写しではなく、いまの患者情報を読んでから開く
+  async function openPatientEdit(appointment) {
+    setError("");
+    try {
+      const payload = await api(`/v1/eye/patients/${appointment.patientId}`);
+      setEditingPatient(payload.patient);
+    } catch (nextError) {
+      setError(nextError.message);
+    }
   }
 
   function onRowClick(event, appointment) {
@@ -285,7 +325,7 @@ export function ReceptionWorkspace() {
     setCancelling({ target, busy: true });
     const done = await move(target, "cancelled");
     setCancelling({ target: null, busy: false });
-    if (done) setNotice(`${target.patientName} の受付を取り消しました（絞り込みで「取消」を選ぶと表示できます）。`);
+    if (done) setNotice(`${target.patientName}さんの受付を取り消しました`);
   }
 
   function openPrint(appointment, kind) {
@@ -323,7 +363,8 @@ export function ReceptionWorkspace() {
       downloadCsv(payload.csv, `eye-billing-${appointment.date}-${String(payload.handoff?.handoffId || "").slice(-6)}.csv`);
       const { [appointment.appointmentId]: _removed, ...rest } = billing.errors;
       setBilling({ confirm: null, busy: false, errors: rest });
-      setNotice(payload.appointmentError ? `${appointment.patientName}: 会計情報を渡しました。${payload.appointmentError.message}` : `${appointment.patientName}: 会計情報を渡しました（会計済）。`);
+      if (payload.appointmentError) setError(`${appointment.patientName}: 会計情報を渡しました。${payload.appointmentError.message}`);
+      else setNotice(`${appointment.patientName}さんの会計情報を渡しました`);
       await load();
     } catch (nextError) {
       setBilling((current) => ({ confirm: null, busy: false, errors: { ...current.errors, [appointment.appointmentId]: nextError.message } }));
@@ -345,7 +386,9 @@ export function ReceptionWorkspace() {
 
   // 待ち時間は院内の状態の間だけ。過去の日で院内のまま残った受付は数えずに「未終了」
   const waitTimeFor = (item) => (IN_CLINIC.includes(item.status) ? waitTimeOf(item, { now, today: todayIso() }) : null);
-  const waitOf = (item) => waitTimeFor(item)?.minutes ?? null;
+  // 待ちの主の数字は来院からの通算（状態を変えても 0 に戻らない）。今の状態の待ちは小さく添える
+  const totalWaitFor = (item) => (IN_CLINIC.includes(item.status) ? totalWaitOf(item, { now, today: todayIso() }) : null);
+  const waitOf = (item) => totalWaitFor(item) ?? waitTimeFor(item)?.minutes ?? null;
   const dilationOf = (item) => {
     const encounter = data.encountersByPatient[item.patientId];
     return IN_CLINIC.includes(item.status) && encounter?.dilationStartedAt ? minutesSince(encounter.dilationStartedAt, now) : null;
@@ -381,6 +424,11 @@ export function ReceptionWorkspace() {
   const placeCounts = countByLocation(filtered);
   const rows = sortAppointments(filterByLocation(filtered, place), sort, valueOf);
   const filteredOn = isFiltered(filters);
+  const filterChips = activeFilterChips(filters, DEFAULT_FILTERS, {
+    status: (key) => APPOINTMENT_STATUS_LABELS[key] || key,
+    doctor: (memberId) => (memberId === UNSET ? "指定なし" : doctorName(doctors, memberId)),
+    department: (name) => (name === UNSET ? "指定なし" : name)
+  });
   const totalShown = filterAppointments(baseRows, DEFAULT_FILTERS, details).length;
   const columns = RECEPTION_COLUMNS.filter((column) => !hiddenColumns.includes(column.key));
   useScrollEdges(tableWrapRef, [columns.length, rows.length]);
@@ -416,10 +464,18 @@ export function ReceptionWorkspace() {
         );
       }
       case "no": return <span className="mono">{queueLabel(item)}</span>;
-      case "time": return editCell(<span className="mono">{item.time || "-"}</span>, "予約時間");
+      case "time": {
+        const late = lateMinutes(item, { now, today: todayIso() });
+        return (
+          <>
+            {editCell(<span className="mono">{item.time || "-"}</span>, "予約時間")}
+            {late !== null ? <span className="rc-late" title={`予約時刻を${late}分過ぎています`}>遅れ</span> : null}
+          </>
+        );
+      }
       case "checkin": return <span className="mono">{formatClock(item.checkedInAt) || "-"}</span>;
       case "status": return (
-        <StatusMenu appointment={item} disabled={!canReceive} display={display} onChange={(status) => move(item, status)} onRequestCancel={() => setCancelling({ target: item, busy: false })} />
+        <StatusMenu appointment={item} disabled={!canReceive} display={display} label={pastDayLabel(item, todayIso())} onChange={(status) => move(item, status)} onRequestCancel={() => setCancelling({ target: item, busy: false })} />
       );
       case "number": return <span className="mono">{extra?.primaryPatientNumber || snapshot.primaryPatientNumber || ""}</span>;
       case "name": return (
@@ -469,21 +525,33 @@ export function ReceptionWorkspace() {
         const waitTime = waitTimeFor(item);
         if (waitTime?.unfinished) return <span className="flow-wait is-unfinished" title={`最後の更新 ${formatClock(waitTime.since)}`}>未終了</span>;
         const wait = waitTime?.minutes ?? null;
-        if (wait === null) return "";
+        const total = totalWaitFor(item);
+        if (wait === null && total === null) return "";
         const [warnAt, alertAt] = WAIT_THRESHOLDS[item.status] || [];
-        const level = !warnAt ? "" : wait >= alertAt ? " is-alert" : wait >= warnAt ? " is-warn" : "";
-        return <span className={`flow-wait${level}`}>{wait}分</span>;
+        const level = !warnAt || wait === null ? "" : wait >= alertAt ? " is-alert" : wait >= warnAt ? " is-warn" : "";
+        const stage = APPOINTMENT_STATUS_LABELS[item.status] || "";
+        return (
+          <span className="rc-wait" title={`来院から ${total ?? wait}分${wait !== null && total !== null ? `（${stage}になってから ${wait}分）` : ""}`}>
+            <span className={`flow-wait${level}`}>{total ?? wait}分</span>
+            {wait !== null && total !== null && wait !== total ? <span className="rc-wait-stage">今{wait}分</span> : null}
+          </span>
+        );
       }
       default: return "";
     }
   }
 
+  // 行の［受付］を出すか（今日の予約済で、受付の担当）
+  const checkInHere = (item) => canReceive && item.status === "booked" && isToday;
+
   function rowMenu(item) {
+    // 「カルテ」は行の［カルテ］と同じなので出さない
     const entries = [];
-    if (item.patientId) entries.push(["カルテ", () => openRow(item)]);
     if (item.patientId) entries.push(["患者のページ", () => router.push(`/patients/${item.patientId}`)]);
+    if (item.patientId && canReceive) entries.push(["患者情報の編集", () => openPatientEdit(item)]);
     if (item.patientId && canWrite && IN_CLINIC.includes(item.status)) entries.push(["検査入力", () => openChart(item, "exam")]);
     if (!item.patientId && canReceive) entries.push(["患者登録", () => setRegistering(item)]);
+    if (checkInHere(item)) entries.push(["次回の予約", () => setDialog({ walkIn: false, patient: item.patientId ? patientOf(item) : null, patientName: item.patientId ? "" : item.patientName })]);
     if (canReceive && item.status !== "cancelled") entries.push([item.status === "booked" ? "予約を編集" : "受付を編集", () => setDialog({ appointment: item })]);
     if (canReceive) entries.push(["受付メモ", () => setMemo({ kind: "reception", appointment: item, text: item.receptionMemo ?? item.note ?? "" })]);
     if (canReceive && item.patientId) entries.push(["患者メモ", () => setMemo({ kind: "patient", appointment: item, text: details[item.patientId]?.patientMemo || "" })]);
@@ -499,7 +567,7 @@ export function ReceptionWorkspace() {
     <main className="eye-page rc-page">
       <div className="rc-toolbar">
         <h1 className="rc-title">受付</h1>
-        <DateNav date={date} onChange={(value) => { setDate(value || todayIso()); setNotice(""); }} />
+        <DateNav date={date} onChange={(value) => setDate(value || todayIso())} />
         {!isToday ? <button className="btn btn-ghost btn-sm" onClick={() => setDate(todayIso())} type="button">今日</button> : null}
         <span className="rc-count" aria-live="polite">{!data.loaded ? "全 —件" : filteredOn ? `${rows.length} / ${totalShown}件` : `全 ${rows.length}件`}</span>
         <div className="rc-filter-wrap">
@@ -540,13 +608,23 @@ export function ReceptionWorkspace() {
       </div>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
       {loadError ? <p className="alert alert-danger" role="alert">受付一覧を読み込めませんでした。{loadError}（↻ で読み直せます）</p> : null}
-      {notice ? <p className="alert alert-ok" role="status">{notice}</p> : null}
+      <ToastSlot onClose={() => setNotice("")} toast={toast} />
+      {filterChips.length ? (
+        <div aria-label="効いている絞り込み" className="rc-filter-chips" role="group">
+          <span className="rc-filter-chips-label">絞り込み中</span>
+          {filterChips.map((chip) => (
+            <button aria-label={`${chip.label} を外す`} className="rc-filter-chip" key={chip.key} onClick={() => setFilters(chip.clear(filters))} type="button">
+              {chip.label}<span aria-hidden="true" className="rc-filter-chip-x">×</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {/* 場所（トプコンの場所一覧）: 院内の患者を場所で分ける。場所は行の「場所」で変える（無ければステータスから決まる） */}
       <div aria-label="場所" className="rc-places" role="tablist">
-        <button aria-selected={!place} className="rc-place-tab" onClick={() => setPlace("")} role="tab" type="button">すべて<span className="rc-place-count">{filtered.length}</span></button>
+        <button aria-selected={!place} className="rc-place-tab" onClick={() => setPlace("")} role="tab" type="button">すべて<span className="rc-place-count">{data.loaded ? filtered.length : "…"}</span></button>
         {RECEPTION_LOCATIONS.map((item) => (
           <button aria-selected={place === item.key} className="rc-place-tab" key={item.key} onClick={() => setPlace(item.key)} role="tab" type="button">
-            {item.label}<span className="rc-place-count">{placeCounts[item.key]}</span>
+            {item.label}<span className="rc-place-count">{data.loaded ? placeCounts[item.key] : "…"}</span>
           </button>
         ))}
       </div>
@@ -570,18 +648,22 @@ export function ReceptionWorkspace() {
             {rows.map((item) => {
               const menu = rowMenu(item);
               return (
-                <tr className={`rc-row status-${displayStatusOf(item)}`} key={item.appointmentId} onClick={(event) => onRowClick(event, item)}>
+                <tr className={`rc-row status-${displayStatusOf(item)}${flashId === item.appointmentId ? " is-flash" : ""}`} data-appointment-id={item.appointmentId} key={item.appointmentId} onClick={(event) => onRowClick(event, item)}>
                   {columns.map((column) => <td className={`rc-col-${column.key}`} data-label={column.label} key={column.key}>{renderCell(column, item)}</td>)}
                   <td className="rc-col-actions">
+                    {/* 今日の予約済の行は［予約］（次回予約）の代わりに［受付］を出す（ステータスのメニューを開かずに受付中にする）。
+                        列の幅を広げないよう、次回予約はこの行では「…」に移す */}
+                    {checkInHere(item) ? (
+                      <button aria-label={`${item.patientName} を受付`} className="btn btn-primary btn-sm rc-checkin-button" onClick={() => move(item, "checked_in")} type="button">受付</button>
+                    ) : null}
                     <button
                       aria-label={`${item.patientName} のカルテ`}
-                      className="btn btn-ghost btn-sm rc-chart-button"
-                      disabled={!item.patientId}
-                      onClick={() => openRow(item)}
+                      className={`btn btn-ghost btn-sm rc-chart-button${item.patientId ? "" : " is-unavailable"}`}
+                      onClick={() => openChartButton(item)}
                       title={chartTitleOf(item)}
                       type="button"
                     >カルテ</button>
-                    {canReceive ? (
+                    {canReceive && !checkInHere(item) ? (
                       <button
                         aria-label={`${item.patientName} の次回予約`}
                         className="btn btn-ghost btn-sm"
@@ -592,9 +674,10 @@ export function ReceptionWorkspace() {
                     {menu.length ? (
                       <details className="more-menu">
                         <summary aria-label={`${item.patientName} のその他の操作`} className="btn btn-chip">…</summary>
-                        <div className="more-menu-list">
+                        {/* 普通のメニュー（枠のない項目を縦に並べる。取消は区切り線の下に赤で） */}
+                        <div aria-label={`${item.patientName} のその他の操作`} className="more-menu-list rc-row-menu" role="menu">
                           {menu.map(([label, action, tone]) => (
-                            <button className={`btn btn-ghost${tone === "danger" ? " rc-menu-danger" : ""}`} key={label} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); action(); }} type="button">{label}</button>
+                            <button className={`rc-menu-item${tone === "danger" ? " rc-menu-danger" : ""}`} key={label} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); action(); }} role="menuitem" type="button">{label}</button>
                           ))}
                         </div>
                       </details>
@@ -615,8 +698,22 @@ export function ReceptionWorkspace() {
           fixedPatient={dialog.patient || null}
           initial={{ date: dialog.walkIn ? todayIso() : date, walkIn: Boolean(dialog.walkIn), purpose: "revisit", time: "", patientName: dialog.patientName || "" }}
           onCancel={() => setDialog(null)}
-          onSaved={async () => { setDialog(null); await Promise.all([load(), loadDetails()]).catch(() => {}); }}
+          onSaved={async (saved, { checkedIn = false, edited = false } = {}) => {
+            setDialog(null);
+            await Promise.all([load(), loadDetails()]).catch(() => {});
+            if (saved) {
+              setNotice(checkedIn ? `${saved.patientName}さんを予約の行で受付しました` : savedMessage(saved, { edited }));
+              setFlashId(saved.appointmentId);
+            }
+          }}
           title={dialog.appointment ? (dialog.appointment.status === "booked" ? "予約の編集" : "受付の編集") : dialog.walkIn ? "当日受付" : "予約登録"}
+        />
+      ) : null}
+      {editingPatient ? (
+        <PatientRegisterDialog
+          onCancel={() => setEditingPatient(null)}
+          onUpdated={async (patient) => { setEditingPatient(null); setNotice(`${patient.displayName}さんの患者情報を保存しました`); await Promise.all([load(), loadDetails()]).catch(() => {}); }}
+          patient={editingPatient}
         />
       ) : null}
       {registering ? (
@@ -852,7 +949,7 @@ function FilterPopover({ appointments, doctors, filters, hiddenColumns, onFilter
   );
 }
 
-// 患者メモ・受付メモの小さなダイアログ（テキストエリア＋［キャンセル］［登録］）
+// 患者メモ・受付メモの小さなダイアログ（テキストエリア＋［キャンセル］［保存］）
 function MemoDialog({ label, note, patientName, text, onCancel, onSave }) {
   const [value, setValue] = useState(text);
   const [busy, setBusy] = useState(false);
@@ -876,7 +973,7 @@ function MemoDialog({ label, note, patientName, text, onCancel, onSave }) {
       <textarea aria-label={label} autoFocus className="input" maxLength={1000} onChange={(event) => setValue(event.target.value)} rows={5} value={value} />
       <div className="dialog-actions">
         <button className="btn btn-ghost" disabled={busy} onClick={onCancel} type="button">キャンセル</button>
-        <button className="btn btn-primary" disabled={busy || value.trim() === text.trim()} type="submit">登録</button>
+        <button className="btn btn-primary" disabled={busy || value.trim() === text.trim()} type="submit">保存</button>
       </div>
     </Modal>
   );

@@ -98,6 +98,22 @@ export function countBySlot(appointments = [], slotMinutes = DEFAULT_SLOT_MINUTE
   return counts;
 }
 
+// 施設管理の「月〜金に同じ時間」: 月曜の時間を火〜金にも入れる（土日・祝日はそのまま）
+export function copyMondayToWeekdays(days = {}) {
+  const monday = (days.mon || []).map((range) => ({ ...range }));
+  return { ...days, ...Object.fromEntries(["tue", "wed", "thu", "fri"].map((key) => [key, monday.map((range) => ({ ...range }))])) };
+}
+
+// 1 つの枠の予約（予約状況で件数のある枠を押したときの一覧）。time が "" なら時刻なしの予約。数え方は countBySlot と同じ
+export function appointmentsInSlot(appointments = [], date, time, slotMinutes = DEFAULT_SLOT_MINUTES) {
+  return appointments.filter((item) => {
+    if (item?.date !== date || item.walkIn || !isActiveAppointmentStatus(item.status)) return false;
+    const minutes = minutesOf(item.time);
+    if (!time) return minutes === null;
+    return minutes !== null && timeOf(Math.floor(minutes / slotMinutes) * slotMinutes) === time;
+  }).sort((left, right) => String(left.time || "").localeCompare(String(right.time || "")));
+}
+
 // 予約登録の時刻の下に出す注意（予約は止めない）。空なら注意なし。
 export function outsideHoursNotice(schedule, iso, time) {
   if (!schedule?.configured || !/^\d{4}-\d{2}-\d{2}$/u.test(String(iso || ""))) return "";

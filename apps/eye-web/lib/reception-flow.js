@@ -87,6 +87,14 @@ export function activeFilterChips(filters, defaults, labels) {
   return chips;
 }
 
+// 患者登録の窓では、入力欄で Enter を押しても登録しない（登録はボタンだけ）。止める Enter なら true
+export function isEnterInField(event) {
+  if (event?.key !== "Enter" || event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229) return false;
+  const target = event.target;
+  if (target?.tagName === "SELECT") return true;
+  return target?.tagName === "INPUT" && !["submit", "button", "reset", "image"].includes(String(target.type || "").toLowerCase());
+}
+
 // 受付と予約状況で同じ日付を開くための記憶（このタブの間だけ）。読めない環境では空
 export const WORK_DATE_KEY = "halunasu-eye-reception-date";
 

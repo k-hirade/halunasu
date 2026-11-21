@@ -12,19 +12,20 @@ export function clearClinicHoursCache() {
   cached = null;
 }
 
+// loaded: 読み終えたか（読み終えるまでは「未設定」の案内を出さない）
 export function useClinicSchedule() {
   const api = useEyeApi();
-  const [schedule, setSchedule] = useState(() => scheduleOf(cached?.value || null));
+  const [schedule, setSchedule] = useState(() => ({ ...scheduleOf(cached?.value || null), loaded: Boolean(cached?.loaded) }));
   useEffect(() => {
     if (!cached || cached.api !== api) {
       let failed = false;
       const promise = api("/v1/eye/clinic-config/clinicHours").then((payload) => payload.value || null).catch(() => { failed = true; return null; });
-      cached = { api, promise, value: null };
+      cached = { api, promise, value: null, loaded: false };
       // 失敗したときは覚えず、次に開いたときに取り直す
-      promise.then((value) => { if (cached?.promise === promise) { if (failed) cached = null; else cached.value = value; } });
+      promise.then((value) => { if (cached?.promise === promise) { if (failed) cached = null; else { cached.value = value; cached.loaded = true; } } });
     }
     let alive = true;
-    cached.promise.then((value) => { if (alive) setSchedule(scheduleOf(value)); });
+    cached.promise.then((value) => { if (alive) setSchedule({ ...scheduleOf(value), loaded: true }); });
     return () => { alive = false; };
   }, [api]);
   return schedule;

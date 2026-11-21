@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { breaksOf, closedDayNotice, countBySlot, hoursForGrid, isClosedDay, isOnSlotStep, isOpenAt, outsideHoursNotice, scheduleOf, slotStartsInHour, slotsOfDay } from "../lib/booking-hours.js";
+import { appointmentsInSlot, breaksOf, closedDayNotice, copyMondayToWeekdays, countBySlot, hoursForGrid, isClosedDay, isOnSlotStep, isOpenAt, outsideHoursNotice, scheduleOf, slotStartsInHour, slotsOfDay } from "../lib/booking-hours.js";
 import { holidayName } from "../lib/jp-holidays.js";
 
 const HOURS = {
@@ -57,6 +57,11 @@ test("bookings are counted per configured slot and cancelled or absent ones are 
   assert.deepEqual(countBySlot(appointments, 15), { [MONDAY]: { "09:00": 2, "09:15": 1 } });
   assert.deepEqual(countBySlot(appointments, 30), { [MONDAY]: { "09:00": 3 } });
   assert.deepEqual(countBySlot(appointments, 60), { [MONDAY]: { "09:00": 3 } });
+  // 件数のある枠を押したときの一覧は、件数と同じ数え方
+  assert.deepEqual(appointmentsInSlot(appointments, MONDAY, "09:00", 15).map((item) => item.time), ["09:05", "09:14"]);
+  assert.deepEqual(appointmentsInSlot(appointments, MONDAY, "09:15", 15).map((item) => item.time), ["09:15"]);
+  assert.deepEqual(appointmentsInSlot(appointments, MONDAY, "", 15).map((item) => item.time), [""]);
+  assert.deepEqual(appointmentsInSlot(appointments, WEDNESDAY, "09:00", 15), []);
 });
 
 test("国民の祝日・振替休日・国民の休日を規則から出す", () => {
@@ -86,6 +91,16 @@ test("祝日は祝日の行の時間で判定し、休診なら予約の表と�
   // 診療時間が未設定でも、祝日であることは出す
   assert.equal(closedDayNotice(scheduleOf(null), "2026-11-23"), "祝日（勤労感謝の日）です");
   assert.equal(closedDayNotice(scheduleOf(null), WEDNESDAY), "");
+});
+
+test("「月〜金に同じ時間」は月曜の時間を火〜金に写し、土日・祝日は変えない", () => {
+  const days = copyMondayToWeekdays(HOURS.days);
+  for (const key of ["tue", "wed", "thu", "fri"]) assert.deepEqual(days[key], HOURS.days.mon);
+  assert.deepEqual(days.sat, HOURS.days.sat);
+  assert.deepEqual(days.holiday, []);
+  days.tue[0].from = "10:00";
+  assert.equal(days.wed[0].from, "09:00", "each day gets its own copy");
+  assert.equal(HOURS.days.mon[0].from, "09:00");
 });
 
 test("昼休み（診療時間の切れ目）と枠の刻み", () => {

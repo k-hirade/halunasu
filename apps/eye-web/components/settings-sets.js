@@ -338,7 +338,7 @@ function OrderSetForm({ draft, setDraft, presets, catalog, flat }) {
               label={`傷病名${index + 1}`}
               onChange={(name) => updateRow("diagnoses", index, { name, code: undefined })}
               onPick={(result) => updateRow("diagnoses", index, { name: result.name, code: result.code })}
-              placeholder="傷病名（公開マスターから選べます）"
+              placeholder="傷病名（マスターから選べます）"
               type="disease"
               value={row.name || ""}
             />

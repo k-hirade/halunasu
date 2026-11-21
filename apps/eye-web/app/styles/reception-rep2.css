@@ -83,10 +83,11 @@ th.rc-col-marks {
   border-color: var(--line-strong);
 }
 
+/* マークの無い行の「＋」は常に薄く出し（押せる場所だと分かるように）、行に乗せたら濃くする */
 .rc-mark-empty {
   color: var(--placeholder);
   font-size: var(--fs-sm);
-  opacity: 0;
+  opacity: 0.55;
   padding: 0 6px;
 }
 
@@ -1064,4 +1065,384 @@ button.rc-status:disabled .rc-status-caret {
 /* 場所の選択は「暗室 ▾」が読める幅にする（表が横に広がらないよう余白は小さく） */
 .rc-location {
   min-width: 4.8em;
+}
+
+/* ───────── 受付の改善（2026-11-21） ───────── */
+
+/* 数秒で消える通知（受付・予約状況・患者検索）。画面の左下に重ね、レイアウトは動かさない。ダイアログ（z 50）より上。
+ * ダイアログのボタンは右下に並ぶので、左に寄せてボタンを隠さない */
+.rc-toast-slot {
+  bottom: 16px;
+  display: flex;
+  justify-content: flex-start;
+  left: 16px;
+  pointer-events: none;
+  position: fixed;
+  right: 16px;
+  z-index: 70;
+}
+
+.rc-toast {
+  align-items: center;
+  animation: chart-toast-in 0.18s ease-out;
+  background: var(--green-soft);
+  border: 1px solid var(--green-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+  color: var(--green);
+  display: flex;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  gap: 8px;
+  margin: 0;
+  max-width: min(560px, 100%);
+  padding: 8px 8px 8px 14px;
+  pointer-events: auto;
+}
+
+.rc-toast-close {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  flex: 0 0 auto;
+  font-size: var(--fs-lg);
+  line-height: 1;
+  min-height: 28px;
+  min-width: 28px;
+}
+
+.rc-toast-close:hover {
+  background: var(--green-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-toast {
+    animation: none;
+  }
+}
+
+/* 受付して並びが動いた行を数秒光らせる */
+.rc-row.is-flash > td {
+  animation: rc-row-flash 4s ease-out;
+}
+
+@keyframes rc-row-flash {
+  0%,
+  60% {
+    background: var(--amber-soft);
+    box-shadow: inset 0 1px 0 var(--amber-line), inset 0 -1px 0 var(--amber-line);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-row.is-flash > td {
+    animation: none;
+    background: var(--amber-soft);
+  }
+}
+
+/* 予約済の行の［受付］ */
+.rc-checkin-button {
+  white-space: nowrap;
+}
+
+/* 未登録の受付の［カルテ］: 押すと理由（患者登録が先）を出すので、押せない見た目にだけする */
+.rc-chart-button.is-unavailable {
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+/* 予約時刻を過ぎて来院していない */
+.rc-late {
+  background: var(--red-soft);
+  border: 1px solid var(--red-line);
+  border-radius: 4px;
+  color: var(--red);
+  display: inline-block;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.4;
+  margin-left: 4px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* 待ち: 来院からの通算を主に、今の状態の待ちを小さく添える */
+.rc-wait {
+  white-space: nowrap;
+}
+
+/* 今の状態の待ちは下の段に小さく（列の幅を広げない） */
+.rc-wait-stage {
+  color: var(--muted);
+  display: block;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+}
+
+/* 過去の日に残った予約・受付（未来院・未会計）。記録はそのままで、見せ方だけ */
+.rc-status.is-past-open {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* 行の「…」: 枠のない項目を縦に並べる普通のメニュー */
+.rc-row-menu {
+  padding: 4px 0;
+}
+
+.rc-row-menu .rc-menu-item {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  font-size: var(--fs-sm);
+  min-height: 32px;
+  padding: 6px 14px;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.rc-row-menu .rc-menu-item:hover,
+.rc-row-menu .rc-menu-item:focus-visible {
+  background: var(--surface-muted);
+  outline: none;
+}
+
+.rc-row-menu .rc-menu-item.rc-menu-danger {
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  color: var(--red);
+  margin-top: 4px;
+}
+
+/* 効いている絞り込みの条件（一覧の上。1 つずつ外せる） */
+.rc-filter-chips {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.rc-filter-chips-label {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.rc-filter-chip {
+  align-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--fs-xs);
+  gap: 4px;
+  padding: 2px 6px 2px 10px;
+}
+
+.rc-filter-chip:hover {
+  border-color: var(--line-strong);
+}
+
+.rc-filter-chip-x {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* 予約状況: 祝日の印・昼休みの枠・診療時間が未設定の案内・読み込み中 */
+.bk-holiday-tag {
+  border: 1px solid var(--red-line);
+  border-radius: 4px;
+  color: var(--red);
+  display: inline-block;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  margin-left: 4px;
+  padding: 0 4px;
+}
+
+.bk-day-head.is-holiday > span {
+  color: var(--red);
+}
+
+div.bk-slot.is-closed.is-break {
+  background: var(--surface-muted);
+}
+
+.bk-hours-unset {
+  margin: 0 0 8px;
+}
+
+.bk-grid-scroll.is-loading .bk-grid {
+  opacity: 0.55;
+}
+
+/* 件数のある枠を押したときの一覧 */
+.bk-slot-dialog {
+  max-width: 480px;
+  width: 100%;
+}
+
+.bk-slot-list {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+}
+
+.bk-slot-list li {
+  align-items: baseline;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px 0;
+}
+
+/* 予約登録: その日の枠と件数から時刻を選ぶ */
+.ap-slots-summary {
+  flex-basis: 100%;
+}
+
+.ap-slots {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 9.5rem;
+  overflow-y: auto;
+  padding: 1px;
+}
+
+.ap-slot {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  gap: 4px;
+  justify-content: center;
+  min-height: 30px;
+  min-width: 4.2em;
+  padding: 2px 6px;
+}
+
+.ap-slot:hover {
+  border-color: var(--line-strong);
+}
+
+.ap-slot.is-closed {
+  background: repeating-linear-gradient(135deg, var(--surface-muted) 0 6px, var(--surface) 6px 12px);
+  color: var(--muted);
+}
+
+.ap-slot.is-untimed {
+  min-width: 5.5em;
+}
+
+.ap-slot[aria-checked="true"] {
+  background: var(--accent-soft);
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 1px var(--teal);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.ap-slot-count {
+  background: var(--blue-soft);
+  border-radius: 999px;
+  color: var(--blue-ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  min-width: 1.5em;
+  padding: 0 4px;
+  text-align: center;
+}
+
+/* 同じ日の予約（予約登録）・その日の予約（当日受付） */
+.ap-same-day {
+  align-items: center;
+  color: var(--amber);
+  display: inline-flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  gap: 6px;
+}
+
+.ap-day-booking {
+  align-items: center;
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-line);
+  border-radius: 8px;
+  color: var(--amber);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 10px;
+}
+
+/* 予約の窓の一覧: 今後と過去 */
+.ap-list-section + .ap-list-section {
+  margin-top: 12px;
+}
+
+.ap-list-heading {
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  margin: 0 0 4px;
+  padding-bottom: 2px;
+}
+
+/* 施設管理の「月〜金に同じ時間」 */
+.admin-hours-tools {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+/* 院内掲示: 「診療科」を折り返さない */
+.rcd-dept > span {
+  white-space: nowrap;
+}
+
+/* 患者検索のフリガナの列: カルテの患者概要の .ps-kana（inline-block・小さい字）が当たって、
+ * この列だけ白い箱が行からずれていた。表のときは普通のセルに戻す（720px 以下のカードは reception.css のまま） */
+@media (min-width: 721px) {
+  .ps-table td.ps-kana {
+    display: table-cell;
+    font-size: inherit;
+    margin-left: 0;
+  }
+}
+
+/* 患者検索: 語を変えたあと、新しい結果が届くまで前の結果を薄くする（選べない） */
+.ps-table-wrap.is-stale .ps-table {
+  opacity: 0.45;
+}
+
+/* カルテの次回: 休診日・祝日の注意 */
+.rp-plan-closed {
+  color: var(--amber);
+  font-size: var(--fs-xs);
+  font-weight: 600;
 }

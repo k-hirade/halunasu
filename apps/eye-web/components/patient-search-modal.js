@@ -14,6 +14,8 @@ import { birthWithEra } from "../lib/reception-table";
 import { rankPatients } from "./patient-search";
 import { MarkBadges, useReceptionSettings } from "./reception-dialogs";
 import { hasSearchOptions, monthRange, searchOptionsBody } from "../lib/reception-extras";
+import { savedMessage } from "../lib/reception-flow";
+import { ToastSlot, useToast } from "./reception-toast";
 
 const EMPTY_OPTIONS = Object.freeze({ history: "", historyAll: false, diagnosis: "", diagnosisAll: false, visitFrom: "", visitTo: "", phone: "" });
 
@@ -30,7 +32,8 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
   const [context, setContext] = useState(null);
   const [result, setResult] = useState({ query: null, patients: [], limit: 50, error: "" });
   const [sub, setSub] = useState(null);
-  const [notice, setNotice] = useState("");
+  // 登録・予約の知らせは数秒で消える通知
+  const [toast, setNotice] = useToast();
   const [refresh, setRefresh] = useState(0);
   const [active, setActive] = useState(0);
   // 検索オプション: 入力中（draft）と、［検索］で決めた条件（applied）
@@ -124,7 +127,7 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
       <PatientRegisterDialog
         initial={sub.initial}
         onCancel={() => setSub(null)}
-        onCreated={(patient) => { setSub(null); setQuery(patient.primaryPatientNumber || patient.displayNameKana || patient.displayName); setNotice(`「${patient.displayName}」を登録しました。`); setRefresh((value) => value + 1); }}
+        onCreated={(patient) => { setSub(null); setQuery(patient.primaryPatientNumber || patient.displayNameKana || patient.displayName); setNotice(`${patient.displayName}さんを登録しました`); setRefresh((value) => value + 1); }}
         onPickExisting={(patient) => { setSub(null); setQuery(patient.primaryPatientNumber || patient.displayNameKana || patient.displayName); }}
         onReceived={afterReception}
         pickExistingLabel="この患者を表示"
@@ -134,7 +137,7 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
     subDialog = (
       <PatientRegisterDialog
         onCancel={() => setSub(null)}
-        onUpdated={(patient) => { setSub(null); setNotice(`「${patient.displayName}」の患者情報を更新しました。`); setRefresh((value) => value + 1); }}
+        onUpdated={(patient) => { setSub(null); setNotice(`${patient.displayName}さんの患者情報を保存しました`); setRefresh((value) => value + 1); }}
         patient={sub.patient}
       />
     );
@@ -154,7 +157,7 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
         fixedPatient={sub.patient}
         initial={{ date: todayIso(), walkIn: false, purpose: "revisit", time: "" }}
         onCancel={() => setSub(null)}
-        onSaved={(appointment) => { setSub(null); setNotice(`${appointment.date.replaceAll("-", "/")} ${appointment.time || ""} に予約しました。`); window.dispatchEvent(new CustomEvent(RECEPTION_CHANGED_EVENT)); }}
+        onSaved={(appointment, { edited = false } = {}) => { setSub(null); setNotice(savedMessage(appointment, { edited })); window.dispatchEvent(new CustomEvent(RECEPTION_CHANGED_EVENT)); }}
         title="予約登録"
       />
     );
@@ -174,7 +177,7 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
               autoComplete="off"
               className="input"
               enterKeyHint="search"
-              onChange={(event) => { setQuery(event.target.value); setNotice(""); }}
+              onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onKeyDown}
               placeholder="患者番号・フリガナ・氏名・生年月日"
               title="生年月日は 1950/3/4 または S25.3.4 の形で入れます"
@@ -241,15 +244,16 @@ export function PatientSearchModal({ initialQuery = "", onClose }) {
             <button className="btn btn-ghost btn-sm" onClick={clearOptions} type="button">条件を外す</button>
           </p>
         ) : null}
-        {notice ? <p className="alert alert-ok ps-notice" role="status">{notice}</p> : null}
+        <ToastSlot onClose={() => setNotice("")} toast={toast} />
         {result.error ? <p className="alert alert-danger" role="alert">{result.error}</p> : null}
         <p className="ps-caption muted small" aria-live="polite">
           {loading ? "検索中…" : trimmed || optionsOn ? (patients.length >= result.limit || result.truncated ? `${result.limit}件以上あります。番号・生年月日・条件を足して絞ってください。` : `${patients.length}件`) : "最近更新された患者"}
           <span className="ps-hint">生年月日は 1950/3/4・S25.3.4 の形でも探せます</span>
           <span className="ps-keys" aria-hidden="true">↑↓ 選択　Enter 開く　Esc 閉じる</span>
         </p>
-        <div className="ps-table-wrap">
-          <table aria-label="検索結果" className="ps-table" id="ps-results" role="grid">
+        {/* 語を変えたら、新しい結果が届くまで前の結果を薄くして選べないようにする（別の患者を開く事故を防ぐ） */}
+        <div aria-busy={loading || undefined} className={`ps-table-wrap${loading && patients.length ? " is-stale" : ""}`}>
+          <table aria-label="検索結果" className="ps-table" id="ps-results" inert={loading && patients.length ? true : undefined} role="grid">
             <thead>
               <tr>
                 <th className="ps-col-marks" scope="col"><span className="sr-only">マーク</span></th>
