@@ -1,5 +1,6 @@
 // カルテガイド（トプコンの「記入状況でボタンの色が変わる」）。中央の見出しの下に、項目ごとの記入状況を出す。
 // state: done（入力済み）・warn（要確認）・todo（未入力）。target は押したときに移る欄の id。
+// category は押したときに右のオーダー欄で選ぶ区分（処方 → 投薬、処置 → 処置）、field は開いてカーソルを入れる追加の欄。
 
 import { isCarriedOver, prescriptionEntryProblems } from "@halunasu/eye-core";
 import { hasExamValues } from "./exam-record.js";
@@ -39,9 +40,9 @@ export function chartGuide(content = {}, { profile = null, confirmations = null 
     { id: "exam", label: "検査", target: "sec-exam", state: !examFilled ? "todo" : examPending ? "warn" : "done", hint: examPending ? "検査値が未確認" : "" },
     { id: "findings", label: "所見", target: "sec-findings", state: carriedState(["findings", "sketches"], anyText(content.findings) || (content.sketches || []).length > 0), hint: carriedHint(["findings", "sketches"]) },
     { id: "diagnosis", label: "病名", target: "", state: activeDx.length ? "done" : "todo", hint: "" },
-    { id: "rx", label: "処方", target: "sec-acts", state: !rx.length ? "todo" : entryMissing || carried ? "warn" : "done", hint: entryMissing ? `用法・数量・回数の未入力 ${entryMissing}件` : carried ? "引き継ぎが未確認" : "", count: entryMissing },
-    { id: "orders", label: "処置", target: "sec-acts", state: !orders.length ? "todo" : planned ? "warn" : "done", hint: planned ? "予定のまま" : "" },
-    { id: "plan", label: "方針", target: "field-plan", state: carriedState(["plan", "assessment"], anyText(content.plan)), hint: carriedHint(["plan", "assessment"]) },
+    { id: "rx", label: "処方", target: "sec-acts", category: "drug", state: !rx.length ? "todo" : entryMissing || carried ? "warn" : "done", hint: entryMissing ? `用法・数量・回数の未入力 ${entryMissing}件` : carried ? "引き継ぎが未確認" : "", count: entryMissing },
+    { id: "orders", label: "処置", target: "sec-acts", category: "procedure", state: !orders.length ? "todo" : planned ? "warn" : "done", hint: planned ? "予定のまま" : "" },
+    { id: "plan", label: "方針", target: "field-plan", field: "plan", state: carriedState(["plan", "assessment"], anyText(content.plan)), hint: carriedHint(["plan", "assessment"]) },
     { id: "next", label: "次回", target: "sec-next-visit", state: carriedState(["nextVisit"], Boolean(next.intervalWeeks || next.date || (next.planItems || []).length)), hint: carriedHint(["nextVisit"]) }
   ];
 }

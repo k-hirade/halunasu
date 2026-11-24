@@ -10,7 +10,7 @@ import { AppointmentDialog } from "./appointment-dialog";
 import { ActsColumn } from "./chart-rp";
 import { DiagnosisTab, useSaveDiagnoses, DEFAULT_DEPARTMENT } from "./chart-diagnoses";
 import { ExamBand, ExamHistoryTab } from "./chart-exam-band";
-import { FindingsColumn } from "./chart-findings";
+import { FindingsColumn, openFindingsField } from "./chart-findings";
 import { BackIcon, CloseIcon, EditIcon, ExamRequestIcon, MoreIcon, NextIcon, PrintIcon, SaveIcon, YenIcon } from "./chart-icons";
 import { ORDER_CATEGORIES, OrderPanel, regularRepeatLabel } from "./chart-order-panel";
 import { closeMenu, insertAtCursor, isTypingTarget, newOrderId, newRpId, orderFromItem, prescriptionFromDrug, useLearningList, dateWithWeekday } from "./chart-shared";
@@ -513,10 +513,42 @@ export function EncounterEditor({ encounterId }) {
       openLeft("diagnoses");
       return;
     }
-    const element = document.getElementById(item.target);
-    if (!element) return;
-    if (element.tagName === "DETAILS") element.open = true;
-    element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    // 処方・処置は右のオーダー欄をその区分にして検索欄へ（中央はその束へ寄せる）
+    if (item.category) {
+      const group = document.querySelector(`#sec-acts .rp-group.${item.category === "drug" ? "is-rx" : "is-order"}`) || document.getElementById(item.target);
+      group?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      openCategory(item.category);
+      return;
+    }
+    // 評価・方針は畳んだ追加の欄なので、開いてから評価へ（開くとカーソルも入る）
+    if (item.field) {
+      openFindingsField(item.field);
+      return;
+    }
+    // 検査の帯は畳んでいれば開き、確認のボタン（無ければ「検査入力を開く」）へ
+    if (item.id === "exam") {
+      const toggle = document.querySelector("#sec-exam .exam-band-toggle[aria-expanded='false']");
+      toggle?.click();
+    }
+    const pick = {
+      complaint: () => document.querySelector("#field-chief textarea") || findingsRef.current,
+      findings: () => findingsRef.current,
+      exam: () => document.querySelector("#sec-exam .exam-band-body button, #sec-exam .exam-band-open"),
+      next: () => document.querySelector("#sec-next-visit input")
+    }[item.id];
+    let tries = 0;
+    const attempt = () => {
+      const target = pick?.() || null;
+      if (target) {
+        target.focus();
+        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        return;
+      }
+      tries += 1;
+      if (tries < 10) requestAnimationFrame(attempt);
+      else document.getElementById(item.target)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+    attempt();
   }
 
   // 複写（Do・前回と同じ・束・ドラッグ）。入力済みの欄には末尾に足し、足した欄を数秒光らせる。
@@ -914,6 +946,7 @@ export function EncounterEditor({ encounterId }) {
           leading={<Link aria-label="患者のカルテ一覧へ" className="back-link" href={`/patients/${encounter.patientId}`}><BackIcon /></Link>}
           nameLink
           onOpenDiagnoses={() => openLeft("diagnoses")}
+          onOpenLeft={openLeft}
           onProfileSaved={(saved) => setDetail((current) => ({ ...current, profile: saved }))}
           patient={patient}
           profile={profile}
@@ -1000,23 +1033,23 @@ export function EncounterEditor({ encounterId }) {
               <span className="muted small chart-head-editors">記載 {encounter.updatedBy?.displayName || encounter.createdBy?.displayName || ""}{encounter.updatedAt ? ` ${formatDateTime(encounter.updatedAt).slice(11)}` : ""}</span>
               {editable && !finalizedView ? <button aria-label={`診療日・区分を変える（${formatDate(meta.encounterDate)} ${VISIT_TYPE_LABELS[meta.visitType]}）`} className="btn btn-chip" onClick={() => setDialog("visit")} type="button"><EditIcon /></button> : null}
             </div>
-            {/* カルテガイド（トプコン）: 項目ごとの記入状況をボタンの色で出す。押すとその欄へ移る。表示の設定・「…」で隠せる */}
-            {showGuide ? <nav aria-label="カルテガイド" className="chart-guide">
-              {guide.map((item) => (
-                <button
-                  aria-label={`${item.label}（${GUIDE_STATE_LABELS[item.state]}${item.hint ? `・${item.hint}` : ""}）`}
-                  className={`chart-guide-item is-${item.state}`}
-                  key={item.id}
-                  onClick={() => jumpTo(item)}
-                  title={`${GUIDE_STATE_LABELS[item.state]}${item.hint ? `（${item.hint}）` : ""}`}
-                  type="button"
-                >
-                  <span aria-hidden="true" className="chart-guide-mark">{item.state === "done" ? "✓" : item.state === "warn" ? "!" : ""}</span>
-                  {item.label}
-                </button>
-              ))}
-            </nav> : null}
           </div>
+          {/* カルテガイド（トプコン）: 項目ごとの記入状況をボタンの色で出す。押すとその欄を開いてカーソルを入れる。見出しの下に固定する。表示の設定・「…」で隠せる */}
+          {showGuide ? <nav aria-label="カルテガイド" className="chart-guide">
+            {guide.map((item) => (
+              <button
+                aria-label={`${item.label}（${GUIDE_STATE_LABELS[item.state]}${item.hint ? `・${item.hint}` : ""}）`}
+                className={`chart-guide-item is-${item.state}`}
+                key={item.id}
+                onClick={() => jumpTo(item)}
+                title={`${GUIDE_STATE_LABELS[item.state]}${item.hint ? `（${item.hint}）` : ""}`}
+                type="button"
+              >
+                <span aria-hidden="true" className="chart-guide-mark">{item.state === "done" ? "✓" : item.state === "warn" ? "!" : ""}</span>
+                {item.label}
+              </button>
+            ))}
+          </nav> : null}
           {/* 前回から写したままの欄（評価方針・次回・処方など）を 1 本にまとめる。［確認］で欄を順に案内して確認する */}
           {editable && carriedItems.length ? (
             <p className="carried-bar" title={carriedItems.map((item) => item.label).join("・")}>

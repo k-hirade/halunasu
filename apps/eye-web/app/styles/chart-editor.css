@@ -1007,7 +1007,7 @@
 
 .input.findings-text-main {
   field-sizing: content;
-  font-size: var(--findings-fs, 14px);
+  font-size: var(--fs-md);
   line-height: 1.65;
   min-height: 220px;
   resize: vertical;
