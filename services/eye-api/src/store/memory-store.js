@@ -40,6 +40,10 @@ export class MemoryEyeStore {
     return [...this.forOrg(this.billingHandoffs, orgId).values()].filter((item) => item.date === date).map(clone);
   }
 
+  listBillingHandoffsInRange(orgId, from, to) {
+    return [...this.forOrg(this.billingHandoffs, orgId).values()].filter((item) => item.date >= from && item.date <= to).map(clone);
+  }
+
   replaceBillingHandoff(orgId, handoff) {
     const records = this.forOrg(this.billingHandoffs, orgId);
     if (!records.has(handoff.handoffId)) throw storeError("NotFoundError", 404, "billing handoff not found");
@@ -313,6 +317,14 @@ export class MemoryEyeStore {
       .filter((encounter) => encounter.finalizedAt && String(encounter.finalizedAt) >= sinceIso)
       .sort((left, right) => String(right.finalizedAt).localeCompare(String(left.finalizedAt)))
       .slice(0, limit)
+      .map(clone);
+  }
+
+  // 両端を含む期間のカルテ（経営データ集計の会計連携の残り）
+  listEncountersInRange(orgId, from, to) {
+    return [...this.forOrg(this.encounters, orgId).values()]
+      .filter((encounter) => encounter.encounterDate >= from && encounter.encounterDate <= to)
+      .sort((left, right) => String(left.encounterDate).localeCompare(String(right.encounterDate)) || String(left.createdAt).localeCompare(String(right.createdAt)))
       .map(clone);
   }
 

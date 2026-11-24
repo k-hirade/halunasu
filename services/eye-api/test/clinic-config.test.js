@@ -157,10 +157,26 @@ test("visit report counts arrivals per day and month for administrators and reco
   assert.deepEqual(report.months.map((item) => [item.month, item.arrived, item.cancelled, item.openDays]), [["2026-10", 2, 0, 2], ["2026-11", 0, 1, 0]]);
   assert.equal(report.visits[0].patientName, "眼科 太郎");
   assert.equal(report.visits[0].receptionMemo, undefined, "memos only when asked");
+  // 運営の数字（#128）と会計連携の残り（カルテがない期間は 0 件で、取得できなかったとは分ける）
+  assert.equal(report.metrics.uniquePatients, 2);
+  assert.deepEqual([report.metrics.booked, report.metrics.bookedArrived, report.metrics.cancelled], [2, 1, 1]);
+  assert.equal(report.metrics.wait.excluded, 2, "no consult start recorded yet");
+  assert.deepEqual([report.billing.status, report.billing.unsent], ["ok", 0]);
   const withMemo = await request(stores, "GET", "/v1/eye/reports/visits?from=2026-10-27&to=2026-10-27&includeMemo=1", undefined, director);
   assert.equal(withMemo.body.report.visits[0].receptionMemo, "右眼かすみ");
   const logs = await request(stores, "GET", "/v1/eye/audit-logs?category=export", undefined, director);
   assert.ok(logs.body.auditLogs.some((item) => item.eventType === "eye.report_exported" && item.safePayload.includeMemo === true));
+});
+
+test("visit report still returns the counts when the billing backlog cannot be read, and marks billing as an error", async () => {
+  const stores = createStores();
+  const director = await signedHeaders(stores.platformStore, "director");
+  stores.eyeStore.listBillingHandoffsInRange = () => { throw new Error("firestore unavailable"); };
+  const response = await request(stores, "GET", "/v1/eye/reports/visits?from=2026-11-01&to=2026-11-08", undefined, director);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body.report.billing, { status: "error" });
+  assert.equal(response.body.report.days[0].unsent, null);
+  assert.equal(response.body.report.metrics.uniquePatients, 0);
 });
 
 const ROLE_PROFILES = {

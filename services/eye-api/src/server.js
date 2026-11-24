@@ -104,7 +104,7 @@ import { japanDate } from "./dates.js";
 import { buildFacilitySettings, effectiveFacility, facilitiesWithSettings, facilitySettingsView, pickFacility, validateFacilitySettingsInput } from "./facility.js";
 import { assertClinicConfigSection, buildClinicConfig, CLINIC_CONFIG_SECTIONS, clinicConfigChangeSummary, clinicConfigView, labCatalogItems, validateClinicConfigInput } from "./clinic-config.js";
 import { fillTemplate, templateValues } from "./doc-templates.js";
-import { buildVisitReport, validateReportRange } from "./reports.js";
+import { buildVisitReport, loadBillingBacklog, validateReportRange, withBillingBacklog } from "./reports.js";
 import { invalidateLearningCache, learningCodeCounts, learningList } from "./learning.js";
 import { defaultMasterIndex, MASTER_SEARCH_LIMIT, parseLookupCodes } from "./masters.js";
 import { commonModifiers } from "./modifier-common.js";
@@ -1490,7 +1490,9 @@ async function routeEyeApiRequest(input = {}) {
     requireAccess(context, EYE_SETTINGS_ROLES, "Reports require an administrator");
     const range = validateReportRange(url.searchParams);
     const appointments = await eyeStore.listAppointmentsInRange(orgId, range.from, range.to);
-    const report = buildVisitReport(appointments, range);
+    // 会計連携の残りは別に読む。読めなくても件数の集計は返し、画面で「取得できなかった」と出す（0 件と分ける）。
+    const backlog = await Promise.resolve().then(() => loadBillingBacklog({ eyeStore, platformStore, orgId, from: range.from, to: range.to })).catch(() => null);
+    const report = withBillingBacklog(buildVisitReport(appointments, range), backlog);
     await audit({ eventType: "eye.report_exported", targetType: "organization", targetId: orgId, safePayload: { from: range.from, to: range.to, visitCount: report.visits.length, includeMemo: range.includeMemo } });
     return ok({ report, generatedAt: now });
   }
