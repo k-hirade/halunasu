@@ -297,7 +297,7 @@ test("keeps disease codes, modifiers, suspicion, and department; reads the old s
 
 // ---- 主訴・所見の自由記載 ----
 
-test("stores the free-text findings as its own section and copies it to the next visit", async () => {
+test("stores the free-text findings as its own section and does not copy it to the next visit", async () => {
   const stores = createStores();
   const doctor = await signedHeaders(stores.platformStore, "doctor");
   const orthoptist = await signedHeaders(stores.platformStore, "orthoptist");
@@ -320,7 +320,8 @@ test("stores the free-text findings as its own section and copies it to the next
   assert.equal(finalized.statusCode, 200);
   assert.ok(!finalized.body.warnings.some((item) => item.code === "chief_complaint_empty"), "the free text can carry the chief complaint");
   const revisit = await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-11-09" }, doctor);
-  assert.equal(revisit.body.encounter.content.findingsText, "右眼の霧視。\n前房清明、中間透光体 NS2。");
+  // 所見の文は診察してから書く（前回の文は画面に「前回：」として出す）
+  assert.equal(revisit.body.encounter.content.findingsText ?? "", "");
   const phrase = await request(stores, "POST", "/v1/eye/phrases", { target: "findingsText", text: "前眼部 異常なし" }, await signedHeaders(stores.platformStore, "director"));
   assert.equal(phrase.statusCode, 200);
 });

@@ -335,7 +335,7 @@ export function SendDialog({ patient, encounterId, encounterDate, error = "", on
 
 // ショートカット一覧（デジカルの 4 列。1 行に「操作 … キー」。入力欄にカーソルがあるときは 1 文字のキーは効かない）。
 export function ShortcutHelpDialog({ leftTabs, categories, onClose }) {
-  const common = [["S", "保存"], ["Q", "次へ（確定 → 受付の状態 → 次の患者）"], ["K", "会計へ送信"], ["R", "検査依頼"], ["A", "ファイルを追加"], ["B", "病名を追加"], ["E", "検査結果タブ"], ["F", "患者検索"], ["L", "患者リスト"], ["U", "受付画面へ"], ["?", "この一覧"], ["⌘/Ctrl+S", "保存（入力中も）"], ["⌘/Ctrl+Enter", "次へ（入力中も）"], ["Esc", "引き出しを閉じる"]];
+  const common = [["S", "保存"], ["Q", "次へ（確定 → 受付の状態 → 次の患者）"], ["K", "会計へ送信"], ["R", "検査依頼"], ["D", "Do（前回のカルテの文章・処方を写す）"], ["A", "ファイルを追加"], ["B", "病名を追加"], ["E", "検査結果タブ"], ["F", "患者検索"], ["L", "患者リスト"], ["U", "受付画面へ"], ["?", "この一覧"], ["⌘/Ctrl+S", "保存（入力中も）"], ["⌘/Ctrl+Enter", "次へ（入力中も）"], ["Esc", "引き出しを閉じる"]];
   const half = Math.ceil(common.length / 2);
   const list = (items) => (
     <dl className="shortcut-list">{items.map(([key, label]) => <div key={key}><dd>{label}</dd><dt><kbd>{key}</kbd></dt></div>)}</dl>

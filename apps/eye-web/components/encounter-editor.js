@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoadErrorPage } from "./load-error";
-import { allergyNoticeForDrugs, daysUntilNextVisit, diffEncounterContent, evaluateFinalizeReadiness, groupRps } from "@halunasu/eye-core";
+import { allergyNoticeForDrugs, carriedOverItems, confirmCarriedOverItem, daysUntilNextVisit, diffEncounterContent, evaluateFinalizeReadiness, groupRps } from "@halunasu/eye-core";
 import { APPOINTMENT_STATUS_LABELS, APPOINTMENT_STATUS_MENU, isActiveAppointmentStatus, PER_EYE_PHRASE_TARGETS } from "@halunasu/eye-contracts";
 import { AppointmentDialog } from "./appointment-dialog";
 import { ActsColumn } from "./chart-rp";
@@ -47,6 +47,31 @@ import { DocumentPickerDialog } from "./document-picker";
 import { clinicPresets } from "../lib/presets";
 
 const SIDES = ["od", "os"];
+// 複写・確認で中身が変わった欄（content のキー）→ 画面の欄。数秒光らせる
+const COPY_FLASH_TARGETS = {
+  chiefComplaint: "#field-chief", history: "#field-history", assessment: "#field-plan", plan: "#field-plan", counselling: "#field-counselling",
+  findingsText: ".findings-text-main", findings: "#field-eyes", sketches: "#sec-sketches", prescriptions: "#sec-acts .rp-group.is-rx", orders: "#sec-acts .rp-group.is-order",
+  nextVisit: "#sec-next-visit"
+};
+
+// 欄を数秒光らせる（オーダー欄から足した束と同じ色）。欄が開くのを待ってから探す
+function flashFields(keys = []) {
+  const selectors = [...new Set(keys.map((key) => COPY_FLASH_TARGETS[key]).filter(Boolean))];
+  if (!selectors.length || typeof window === "undefined") return;
+  window.setTimeout(() => {
+    const style = getComputedStyle(document.documentElement);
+    const highlight = style.getPropertyValue("--highlight").trim() || "transparent";
+    const line = style.getPropertyValue("--amber-line").trim() || "transparent";
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    for (const element of document.querySelectorAll(selectors.join(","))) {
+      element.classList.add("is-copy-flash");
+      element.animate?.([
+        { backgroundColor: highlight, boxShadow: `0 0 0 2px ${line}`, offset: 0 },
+        { backgroundColor: highlight, boxShadow: `0 0 0 2px ${line}`, offset: reduce ? 1 : 0.5 }
+      ], { duration: 2400, easing: "ease-out" }).finished?.then(() => element.classList.remove("is-copy-flash"), () => element.classList.remove("is-copy-flash"));
+    }
+  }, 80);
+}
 // 次へ（→）で選ぶ受付の状態。再計待は表示用の派生、取消はカルテのある受付にはできないので出さない。
 const NEXT_STATUS_MENU = APPOINTMENT_STATUS_MENU.filter((status) => status !== "rebill_waiting" && status !== "cancelled");
 // 3 ペイン（右も常に表示）と、左を常に表示する条件。chart-editor.css の @media とそろえる。
@@ -126,6 +151,8 @@ export function EncounterEditor({ encounterId }) {
   }, []);
 
   const previous = detail?.previous || null;
+  // 前回から写したまま（未確認）の欄。カルテ上部の 1 本の帯に件数を出す
+  const carriedItems = useMemo(() => (content ? carriedOverItems(content) : []), [content]);
   const changes = useMemo(() => {
     if (!previous || !content) return [];
     try {
@@ -257,7 +284,8 @@ export function EncounterEditor({ encounterId }) {
     examRequest: () => openExamRequest(),
     attach: () => { if (context?.canWriteDocuments) { openLeft("files"); setUploadOpen(true); } },
     diagnosis: () => { if (context?.canEditDiagnoses) { openLeft("diagnoses"); setDxAddOpen(true); } },
-    help: () => setDialog("shortcuts")
+    help: () => setDialog("shortcuts"),
+    doMenu: openDoMenu
   };
   useEffect(() => {
     function onKeyDown(event) {
@@ -290,7 +318,7 @@ export function EncounterEditor({ encounterId }) {
         return;
       }
       const key = event.key.toLowerCase();
-      const single = { s: actions.save, q: actions.next, k: actions.send, r: actions.examRequest, a: actions.attach, b: actions.diagnosis, e: () => openLeft("exam") }[key];
+      const single = { s: actions.save, q: actions.next, k: actions.send, r: actions.examRequest, a: actions.attach, b: actions.diagnosis, d: actions.doMenu, e: () => openLeft("exam") }[key];
       if (single) {
         event.preventDefault();
         single();
@@ -491,7 +519,10 @@ export function EncounterEditor({ encounterId }) {
     element.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
+  // 複写（Do・前回と同じ・束・ドラッグ）。入力済みの欄には末尾に足し、足した欄を数秒光らせる。
+  // 「元に戻す」は複写の前の内容をそのまま戻す（削除の「元に戻す」と同じ）
   function copyFrom(kind, source, payload = {}) {
+    const before = content;
     const result = applyCopy(copyBaseContent(content, source.content, kind, bootstrap.chartTemplates), source.content, kind, payload);
     // 何も増えなかったときは今のカルテに触らない（未保存にしない）で「追加なし」と知らせる
     if (!result.added) {
@@ -499,8 +530,57 @@ export function EncounterEditor({ encounterId }) {
       return;
     }
     replaceContent(result.content);
-    setNotice(`${formatDate(source.encounterDate)} のカルテから${result.label}を写しました。${result.note}`);
+    flashFields(result.changed);
+    setNotice(`${formatDate(source.encounterDate)} のカルテから${result.label}を写しました。${result.note}`, {
+      action: { label: "元に戻す", run: () => replaceContent(before) }
+    });
     if (!wide && drawer === "left") setDrawer(null);
+  }
+
+  // 各欄の「前回と同じ」（所見の文・眼別所見・シェーマ）。前回の確定カルテから入れる
+  function copyPrevious(kind) {
+    if (previous) copyFrom(kind, previous);
+  }
+
+  // D キー: 最新の前回カルテ（診療履歴の先頭）の［Do］を開く
+  function openDoMenu() {
+    if (!editable) return;
+    const latest = detail.history[0];
+    if (!latest) {
+      setNotice("Do できる前回のカルテがありません。");
+      return;
+    }
+    openLeft("history");
+    let tries = 0;
+    const attempt = () => {
+      const menu = document.querySelector(`#hist-${CSS.escape(latest.encounterId)} .history-do`);
+      if (!menu && tries++ < 8) {
+        requestAnimationFrame(attempt);
+        return;
+      }
+      if (!menu) {
+        setNotice("診療履歴の検索を消すと Do を開けます。");
+        return;
+      }
+      menu.open = true;
+      menu.scrollIntoView({ block: "nearest" });
+      menu.querySelector(".more-menu-list button:not(:disabled)")?.focus();
+    };
+    requestAnimationFrame(attempt);
+  }
+
+  // 「前回から N件［確認］」: 押すたびに次の欄へ移り、その欄を前回のまま確認する
+  function confirmNextCarried() {
+    const item = carriedItems[0];
+    if (!item) return;
+    const before = content;
+    const element = document.getElementById(item.target);
+    if (element?.tagName === "DETAILS") element.open = true;
+    element?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    replaceContent(confirmCarriedOverItem(content, item.id));
+    flashFields(item.id === "plan" ? ["plan"] : [item.id]);
+    const rest = carriedItems.length - 1;
+    setNotice(`${item.label}を前回のまま確認しました。${rest ? `残り ${rest}件` : ""}`, { action: { label: "元に戻す", run: () => replaceContent(before) } });
   }
 
   // 診療履歴からのドラッグ＆ドロップ（束・自由記載・シェーマ）
@@ -937,6 +1017,14 @@ export function EncounterEditor({ encounterId }) {
               ))}
             </nav> : null}
           </div>
+          {/* 前回から写したままの欄（評価方針・次回・処方など）を 1 本にまとめる。［確認］で欄を順に案内して確認する */}
+          {editable && carriedItems.length ? (
+            <p className="carried-bar" title={carriedItems.map((item) => item.label).join("・")}>
+              <span className="tag tag-warn">前回から</span>
+              <span className="carried-bar-text"><strong>{carriedItems.length}件</strong>（{carriedItems.map((item) => item.label).join("・")}）</span>
+              <button className="btn btn-chip" onClick={confirmNextCarried} title={`${carriedItems[0].label}へ移り、前回のまま確認します`} type="button">確認</button>
+            </p>
+          ) : null}
           {encounter.amendment ? (
             <p className="alert alert-warn chart-alert">確定済み v{encounter.versionCount} を修正中です（理由: {encounter.amendment.reason}）。→ 次へ で確定すると v{encounter.versionCount + 1} になり、前の版も残ります。</p>
           ) : null}
@@ -975,6 +1063,7 @@ export function EncounterEditor({ encounterId }) {
               editable={editable}
               onClearText={() => setDialog("clear-text")}
               onDropCopy={dropCopy}
+              onSamePrevious={copyPrevious}
               onEditHistory={context?.canEditProfile ? () => setDialog("profile") : null}
               previous={previous}
               profile={profile}

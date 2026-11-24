@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { clearCarriedOver, isCarriedOver } from "@halunasu/eye-core";
+import { isCarriedOver } from "@halunasu/eye-core";
 import { closeMenu, COPY_DRAG_TYPE, insertAtCursor } from "./chart-shared";
 import { CounsellingFields, PatientHistoryLine, previousCdHint } from "./encounter-extras";
 import { NumberField } from "./exam-inputs";
 import { SketchEditDialog, SketchTemplateDialog, SketchThumb } from "./sketch-pad";
-import { EYE_LABELS } from "../lib/format";
+import { EYE_LABELS, formatShortDate } from "../lib/format";
+import { applyCopy } from "../lib/chart-copy";
 import { ChevronIcon, PlusIcon, TrashIcon } from "./chart-icons";
 
 const SIDES = ["od", "os"];
@@ -41,24 +42,51 @@ function findingsFilled(findings = {}) {
     || Boolean(findings.general);
 }
 
-// 「前回から」の印（再診で前回のカルテから写した欄）。処方の「引継」と同じ考え方で、書き換えるか［このまま］を押すと消え、
-// それまでカルテガイドは ✓ にしない。keys の欄のどれかが写したままなら出す。
-export function CarriedMark({ content, keys, label, editable, update }) {
+// 「前回から」の印（再診で前回のカルテから写した欄）。処方の「引継」と同じ考え方で、書き換えるか
+// カルテ上部の「前回から N件［確認］」で確認すると消え、それまでカルテガイドは ✓ にしない。keys の欄のどれかが写したままなら出す。
+export function CarriedMark({ content, keys, label }) {
   if (!keys.some((key) => isCarriedOver(content, key))) return null;
   return (
-    <p className="carried-mark" title={`${label}は前回のカルテから写したままです（書き換えるか［このまま］で確認）`}>
+    <p className="carried-mark" title={`${label}は前回のカルテから写したままです（書き換えるか、上の「前回から」の［確認］で確認）`}>
       <span className="tag tag-warn">前回から</span>
       <span className="carried-mark-text">{label}</span>
-      {editable ? (
-        <button className="btn btn-chip" onClick={() => update(["carriedOverSections"], clearCarriedOver(content, keys).carriedOverSections)} title="写した内容を今回の記載として確認します" type="button">このまま</button>
-      ) : null}
     </p>
+  );
+}
+
+// 前回の眼別所見を 1 行にする（前眼部 R 異常なし L 異常なし ／ 眼底 R …）。C/D 比・隅角は測り直す値なので出さない
+const PREVIOUS_FINDING_PARTS = [["anterior", "前眼部"], ["lens", "中間透光体"], ["fundus", "眼底"], ["other", "その他"]];
+function previousFindingsLine(findings = {}) {
+  const parts = PREVIOUS_FINDING_PARTS.map(([key, label]) => {
+    const right = String(findings.od?.[key] || "").trim();
+    const left = String(findings.os?.[key] || "").trim();
+    if (!right && !left) return "";
+    return `${label}${right ? ` R ${right}` : ""}${left ? ` L ${left}` : ""}`;
+  }).filter(Boolean);
+  if (String(findings.general || "").trim()) parts.push(`両眼 ${findings.general.trim()}`);
+  return parts.join(" ／ ");
+}
+
+// 前回の内容（再診で写さない 所見の文・眼別所見・シェーマ）。欄の横に薄く「前回」と出し、診察のあと［前回と同じ］で入れる。
+// 入れても変わらない（もう同じ内容がある）ときは出さない。今日の記載と見分けられるよう、枠なしの薄い字にする。
+// 判定は 3 つの欄だけで行う（入力のたびにカルテ全体を比べない）。
+function PreviousRef({ previous, content, kind, label, editable, onSame, children }) {
+  if (!editable || !onSame || !previous?.content) return null;
+  const slice = { findingsText: content.findingsText || "", findings: content.findings || { od: {}, os: {} }, sketches: content.sketches || [] };
+  if (!applyCopy(slice, previous.content, kind).added) return null;
+  const date = previous.encounterDate ? formatShortDate(previous.encounterDate) : "";
+  return (
+    <div className="prev-ref" data-prev={kind}>
+      <span className="prev-ref-label">前回{date ? ` ${date}` : ""}</span>
+      <span className="prev-ref-body">{children}</span>
+      <button aria-label={`${label}を前回と同じにする`} className="btn btn-chip prev-ref-same" onClick={() => onSame(kind)} title={`前回の${label}を入れます（入力済みなら末尾に足します）`} type="button">前回と同じ</button>
+    </div>
   );
 }
 
 // 中央の左の列「主訴・所見」（デジカルの 1 つの自由記載＋シェーマ）。上に検査の帯、下に追加の欄。
 export function FindingsColumn({
-  content, update, replaceContent, editable, previous, profile, onEditHistory, textareaRef, onDropCopy, onClearText, templates = []
+  content, update, replaceContent, editable, previous, profile, onEditHistory, textareaRef, onDropCopy, onClearText, templates = [], onSamePrevious = null
 }) {
   const [fontSize, setFontSize] = useState(14);
   const [opened, setOpened] = useState(() => new Set());
@@ -145,6 +173,9 @@ export function FindingsColumn({
           ref={textareaRef}
           value={content.findingsText || ""}
         />
+        <PreviousRef content={content} editable={editable} kind="prev-text" label="主訴・所見" onSame={onSamePrevious} previous={previous}>
+          <span className="prev-ref-text" title={previous?.content?.findingsText || ""}>{previous?.content?.findingsText}</span>
+        </PreviousRef>
         <CarriedMark content={content} editable={editable} keys={["sketches"]} label="シェーマ" update={update} />
         <div className="sketch-strip" id="sec-sketches">
           {sketches.map((sketch) => (
@@ -154,6 +185,11 @@ export function FindingsColumn({
             <button className="btn btn-chip sketch-add" onClick={() => setSketchDialog({ picking: true })} type="button">シェーマ追加</button>
           ) : null}
         </div>
+        <PreviousRef content={content} editable={editable} kind="prev-sketches" label="シェーマ" onSame={onSamePrevious} previous={previous}>
+          <span className="prev-ref-sketches">
+            {(previous?.content?.sketches || []).map((sketch) => <SketchThumb key={sketch.sketchId} sketch={sketch} />)}
+          </span>
+        </PreviousRef>
 
         {isOpen("chief") ? (
           <label className="field" id="field-chief">
@@ -167,6 +203,9 @@ export function FindingsColumn({
             <textarea aria-label="現病歴・経過" className="input auto-grow" onChange={(event) => update(["history"], event.target.value)} readOnly={!editable} rows={1} value={content.history || ""} />
           </label>
         ) : null}
+        <PreviousRef content={content} editable={editable} kind="prev-findings" label="眼別の所見" onSame={onSamePrevious} previous={previous}>
+          <span className="prev-ref-text">{previousFindingsLine(previous?.content?.findings)}</span>
+        </PreviousRef>
         {isOpen("eyes") ? <CarriedMark content={content} editable={editable} keys={["findings"]} label="眼別の所見" update={update} /> : null}
         {isOpen("eyes") ? (
           <EyeFindings content={content} editable={editable} forceOpen={opened.has("eyes") && !filled.eyes} previous={previous} replaceContent={replaceContent} update={update} />

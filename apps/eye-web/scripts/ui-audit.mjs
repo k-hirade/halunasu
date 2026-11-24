@@ -328,6 +328,10 @@ const STATES = {
     }
   },
   "editor-versions": { path: finalizedPath, run: async (page) => { await chartMenuItem(page, /^版履歴/u); await page.getByRole("dialog", { name: "版履歴" }).waitFor(); } },
+  // 診療履歴の先頭のカードの［Do］（D キー）。文章と処方・文章だけ・処方だけ
+  "editor-do": { path: editorPath, run: async (page) => { await page.locator(".chart-head").click(); await page.keyboard.press("d"); await page.locator(".history-do .more-menu-list").first().waitFor(); } },
+  // 再診で写さない欄の「前回」（薄い字＋［前回と同じ］）とカルテ上部の「前回から N件」
+  "editor-prev": { path: editorPath, run: async (page) => { const ref = page.locator(".prev-ref").first(); if (await ref.count()) await ref.scrollIntoViewIfNeeded(); await page.waitForTimeout(300); } },
   "editor-shortcuts": { path: editorPath, run: async (page) => { await page.getByRole("button", { name: "ショートカット一覧" }).click(); await page.getByRole("dialog", { name: "ショートカット" }).waitFor(); } },
   // ==== replicate-2 eye: シェーマの道具（四角・斜線の塗りで描いた状態） ====
   "editor-schema-tools": {

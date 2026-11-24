@@ -99,7 +99,7 @@ test("a new chart gets the attending doctor's template only when its free text i
   assert.equal(none.body.encounter.content.findingsText ?? "", "");
   assert.equal(none.body.encounter.templateMemberId, undefined);
 
-  // 中身を送って作るとき（取り込み）は入れない。前回の主訴・所見が写る再診のカルテにも入れない（上書きしない）
+  // 中身を送って作るとき（取り込み）は入れない。再診は前回の主訴・所見を写さないので、空の欄に型が入る
   const fourth = await createPatient(stores, director, "000204");
   const previous = (await request(stores, "POST", "/v1/eye/encounters", { patientId: fourth.patientId, encounterDate: "2026-11-01", content: { findingsText: "前回の所見", chiefComplaint: "かすみ" } }, doctor)).body.encounter;
   assert.equal(previous.content.findingsText, "前回の所見");
@@ -107,8 +107,8 @@ test("a new chart gets the attending doctor's template only when its free text i
   const finalized = await request(stores, "POST", `/v1/eye/encounters/${previous.encounterId}/finalize`, { expectedRevision: previous.revision }, doctor);
   assert.equal(finalized.statusCode, 200, JSON.stringify(finalized.body));
   const revisit = await request(stores, "POST", "/v1/eye/encounters", { patientId: fourth.patientId, encounterDate: TODAY, visitType: "revisit" }, doctor);
-  assert.equal(revisit.body.encounter.content.findingsText, "前回の所見");
-  assert.equal(revisit.body.encounter.templateMemberId, undefined);
+  assert.equal(revisit.body.encounter.content.findingsText, SOAP);
+  assert.equal(revisit.body.encounter.templateMemberId, ids["eye-doctor"]);
 
   const logs = await request(stores, "GET", "/v1/eye/audit-logs", undefined, director);
   assert.ok(logs.body.auditLogs.some((item) => item.eventType === "eye.encounter_created" && item.safePayload?.chartTemplateMemberId === ids["eye-doctor"]));
