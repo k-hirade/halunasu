@@ -15,7 +15,7 @@ import { usePrintSettings } from "./print-settings";
 import { ageOn, formatDate, formatDateTime, SEX_LABELS } from "../lib/format";
 import { documentHref, letterChecks, parseLetter, readPurpose, writePurpose } from "../lib/letter";
 import { DEFAULT_HONORIFIC, HONORIFIC_OPTIONS } from "../lib/paper";
-import { DateInput } from "./date-input";
+import { DateInput, useDateErrors } from "./date-input";
 import { RequiredMark } from "./field-label";
 import { BackIcon, PlusIcon } from "./chart-icons";
 
@@ -57,6 +57,8 @@ export function DocumentEditor({ documentId, returnTo = "" }) {
   const [templates, setTemplates] = useState([]);
   const [templateDialog, setTemplateDialog] = useState(null);
   const [applying, setApplying] = useState(false);
+  const dates = useDateErrors(); // 発行日の欄が読めない・範囲外のあいだは印刷・確定しない（#114）
+  useEffect(() => { if (!dates.any) setError((current) => (current.startsWith("発行日を直して") ? "" : current)); }, [dates.any]);
   const revisionRef = useRef(0);
   const dirtyRef = useRef(false);
   const savingRef = useRef(null);
@@ -241,6 +243,7 @@ export function DocumentEditor({ documentId, returnTo = "" }) {
   }
 
   async function openPrint() {
+    if (editable && dates.any) { setError(`発行日を直してください（${dates.first}）`); return; }
     if (editable && !(await flush())) return;
     router.push(`/documents/${documentId}/print${returnTo ? `?from=${encodeURIComponent(returnTo)}` : ""}`);
   }
@@ -315,7 +318,7 @@ export function DocumentEditor({ documentId, returnTo = "" }) {
   const backHref = returnTo || `/patients/${document.patientId}`;
   const backToChart = returnTo.startsWith("/encounters/");
   const age = ageOn(patient.birthDate, document.issueDate || undefined);
-  const blockers = checks.filter((item) => item.level === "blocker");
+  const blockers = [...checks.filter((item) => item.level === "blocker"), ...(dates.any ? [{ code: "issue-date", level: "blocker", message: `発行日を直してください（${dates.first}）` }] : [])];
   const warnings = [...checks.filter((item) => item.level === "warning"), ...(source?.level === "warning" ? [source] : [])];
   const purpose = readPurpose(form.body);
   const purposeValue = purposeDraft ?? purpose?.text ?? "";
@@ -512,7 +515,7 @@ export function DocumentEditor({ documentId, returnTo = "" }) {
               <summary>文書の設定（表題・発行日）</summary>
               <div className="doc-settings-grid">
                 <label className="field"><span>表題</span><input className="input" onChange={(event) => change({ title: event.target.value })} value={form.title} /></label>
-                <label className="field"><span>発行日</span><DateInput className="input" onChange={(event) => change({ issueDate: event.target.value })} value={form.issueDate} /></label>
+                <label className="field"><span>発行日</span><DateInput className="input" onChange={(event) => change({ issueDate: event.target.value })} onInvalidChange={dates.track("issueDate")} value={form.issueDate} /></label>
               </div>
             </details>
           </div>

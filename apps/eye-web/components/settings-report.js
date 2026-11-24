@@ -5,7 +5,7 @@ import { useEyeApi } from "./eye-api";
 import { SectionHead } from "./settings-master";
 import { formatDate, formatDateTime, todayIso } from "../lib/format";
 import { csvText, dailyReportRows, monthlyReportRows, monthRange, rangeDays, visitReportRows } from "../lib/admin";
-import { DateInput } from "./date-input";
+import { DateInput, useDateErrors } from "./date-input";
 
 const MAX_DAYS = 366;
 
@@ -31,6 +31,7 @@ export function ReportSection() {
   const [history, setHistory] = useState(null);
   const [doctors, setDoctors] = useState({});
   const busyRef = useRef(false);
+  const dates = useDateErrors();
   const days = rangeDays(range.from, range.to);
   const rangeError = !range.from || !range.to ? "期間を入れてください。" : range.to < range.from ? "終わりの日は始まりの日以降にしてください。" : days > MAX_DAYS ? `期間は${MAX_DAYS}日までです。` : "";
 
@@ -69,15 +70,15 @@ export function ReportSection() {
   return (
     <section aria-label="経営データ集計" className="settings-section admin-section">
       <SectionHead title="経営データ集計">期間を決めて、予約・受付の件数（日別・月別）と受診の一覧を CSV で出します。点数・金額はレセコンで集計してください。</SectionHead>
-      <form className="panel report-form" onSubmit={(event) => { event.preventDefault(); if (!rangeError) run(); }}>
+      <form className="panel report-form" onSubmit={(event) => { event.preventDefault(); if (!rangeError && !dates.any) run(); }}>
         <span className="report-label">集計の期間</span>
         <span className="report-range">
-          <DateInput aria-label="集計の開始日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, from: event.target.value })} value={range.from} />
+          <DateInput aria-label="集計の開始日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, from: event.target.value })} onInvalidChange={dates.track("from")} value={range.from} />
           <span aria-hidden="true">〜</span>
-          <DateInput aria-label="集計の終了日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, to: event.target.value })} value={range.to} />
+          <DateInput aria-label="集計の終了日" className="input input-date" max={today} onChange={(event) => setRange({ ...range, to: event.target.value })} onInvalidChange={dates.track("to")} value={range.to} />
         </span>
         <label className="field-check"><input checked={includeMemo} onChange={(event) => setIncludeMemo(event.target.checked)} type="checkbox" />受付メモを含める</label>
-        <button aria-busy={busy} className="btn btn-primary" disabled={busy || Boolean(rangeError)} type="submit">{busy ? "集計中…" : "集計する"}</button>
+        <button aria-busy={busy} className="btn btn-primary" disabled={busy || Boolean(rangeError) || dates.any} type="submit">{busy ? "集計中…" : "集計する"}</button>
         <small className={rangeError ? "report-hint is-error" : "report-hint muted"}>{rangeError || `最大${MAX_DAYS}日まで（いま ${days}日）。個人情報を含む一覧は院内で決めた場所に保管してください。`}</small>
       </form>
       {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}

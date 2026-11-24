@@ -43,6 +43,8 @@ import { displayDrugName } from "../lib/drug-name";
 import { ApprovalBar, ApprovalTag } from "./chart-approval";
 import { useBillingHandoff } from "./use-billing-handoff";
 import { DateInput } from "./date-input";
+import { usePaletteCommands } from "./command-palette";
+import { chartCommands, requestDo } from "../lib/command-palette";
 import { DocumentPickerDialog } from "./document-picker";
 import { clinicPresets } from "../lib/presets";
 
@@ -326,6 +328,13 @@ export function EncounterEditor({ encounterId }) {
     window.addEventListener(SHORTCUT_HELP_EVENT, onHelp);
     return () => window.removeEventListener(SHORTCUT_HELP_EVENT, onHelp);
   }, []);
+  // ⌘K の操作検索に、このカルテの操作を出す（Do は eye:open-do の合図。受け手が無ければ診療履歴のタブを開く）
+  usePaletteCommands("chart", () => chartCommands({
+    leftTabs: LEFT_TABS,
+    categories: ORDER_CATEGORIES,
+    can: context || {},
+    run: { ...keyActions.current, openLeft, openCategory, go: (href) => router.push(href), search: () => openPatientSearch(), do: () => requestDo(() => openLeft("history")) }
+  }));
 
   // 送信済みなら「送信済み 14:17」と出し、押すと再連携の確認になる（会計連携の一覧と同じ状態）
   const [sent, reloadSent] = useBillingHandoff(encounterId, meta?.encounterDate, Boolean(context?.canReceive) && encounter?.status === "finalized" && !encounter?.amendment);

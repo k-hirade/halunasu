@@ -7,7 +7,8 @@ import { Modal, useChangedSince } from "./modal";
 
 // 表示の設定（利用者メニューから開く）。この端末・この利用者だけに効く。
 // navItems は権限で出せるヘッダーの項目だけ（{ id, label }）。保存するまで画面は変わらない。
-export function DisplaySettingsDialog({ navItems, prefs, onClose, onSave }) {
+// defaults は「既定に戻す」の行き先（職種の既定。lib/display-prefs.js の defaultDisplayPrefs）。
+export function DisplaySettingsDialog({ navItems, prefs, defaults = DEFAULT_DISPLAY_PREFS, onClose, onSave }) {
   const [draft, setDraft] = useState(() => normalizeDisplayPrefs(prefs));
   const dirty = useChangedSince(draft);
 
@@ -23,7 +24,7 @@ export function DisplaySettingsDialog({ navItems, prefs, onClose, onSave }) {
       <p className="muted small">この端末で、ご自分の表示だけが変わります。</p>
       <div className="display-settings-lists">
         <OrderList
-          hint="検索・ヘルプ・利用者メニューはいつも出ます。"
+          hint="検索・ヘルプ・利用者メニューはいつも出ます。施設管理・暗室などは利用者メニューにあります。"
           items={navItems}
           list={draft.nav}
           onChange={(nav) => setDraft({ ...draft, nav })}
@@ -54,7 +55,7 @@ export function DisplaySettingsDialog({ navItems, prefs, onClose, onSave }) {
         </fieldset>
       </div>
       <div className="dialog-actions">
-        <button className="btn btn-ghost display-settings-reset" onClick={() => setDraft(normalizeDisplayPrefs(DEFAULT_DISPLAY_PREFS))} type="button">既定に戻す</button>
+        <button className="btn btn-ghost display-settings-reset" onClick={() => setDraft(normalizeDisplayPrefs(defaults))} type="button">既定に戻す</button>
         <button className="btn btn-ghost" onClick={onClose} type="button">キャンセル</button>
         <button className="btn btn-primary" type="submit">保存</button>
       </div>

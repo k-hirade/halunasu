@@ -1,5 +1,7 @@
 // 表示の設定（利用者メニュー →「表示の設定」）。端末ごと・利用者ごと（病院 + 利用者の ID）に覚える。
 // - ヘッダーのアイコン: 出す・隠す・並び順。検索・ヘルプ・利用者メニューはいつも出す。権限の無い項目は設定に関係なく出さない。
+//   右上は画面の移動（受付・患者リスト・予約状況・会計連携）だけ。施設管理・セット管理・操作記録・経営データ集計・暗室は利用者メニュー（#125）。
+//   まだ保存していない人の既定は職種で変える（医師は会計連携、事務は患者リストを隠す）。保存した設定があればそちらを使う。
 // - カルテ左の「患者の情報」のタブ: 出す・隠す・並び順（1 つは必ず出す）。
 //   Shift+数字のキーは並べ替えても元の割り当てのまま（ヘルプの一覧と同じ）。隠したタブもキーやボタンから開ける（開いている間だけタブの並びの最後に出す）。
 // - カルテガイドの表示、文字の大きさ（標準・大）。
@@ -9,11 +11,7 @@ export const NAV_ITEMS = Object.freeze([
   { id: "reception", label: "受付画面" },
   { id: "list", label: "患者リスト" },
   { id: "schedule", label: "予約状況" },
-  { id: "billing", label: "会計連携" },
-  { id: "settings", label: "施設管理・セット管理" },
-  { id: "audit", label: "操作記録" },
-  { id: "report", label: "経営データ集計" },
-  { id: "dark", label: "暗室" }
+  { id: "billing", label: "会計連携" }
 ]);
 export const NAV_IDS = Object.freeze(NAV_ITEMS.map((item) => item.id));
 // encounter-panels.js の LEFT_TABS と同じ並び（既定の並び）
@@ -26,6 +24,35 @@ export const DEFAULT_DISPLAY_PREFS = Object.freeze({
   guide: true,
   textSize: "standard"
 });
+
+// 職種（/v1/eye/context の eyeRoles）ごとの、上のアイコンの既定で隠す項目。
+// 医師（事務を兼ねない）は会計連携、医療事務（医師を兼ねない）は患者リスト（診察）を隠す。
+export function roleNavHidden(roles = []) {
+  const list = Array.isArray(roles) ? roles : [];
+  const doctor = list.includes("doctor");
+  const clerk = list.includes("medical_clerk");
+  if (doctor && !clerk) return ["billing"];
+  if (clerk && !doctor) return ["list"];
+  return [];
+}
+
+// 利用者メニューの行き先（施設管理の中の画面。#125 で右上のアイコンから移した。暗室・表示の設定などのボタンは画面側）。
+// 施設管理・操作記録・経営データ集計は管理者だけ。管理者でない医師はセットの管理だけ開ける（中身は設定画面が権限で絞る）
+export function userMenuLinks(context) {
+  if (!context) return [];
+  const admin = Boolean(context.canManageSettings);
+  const sets = admin || Boolean(context.canManageSets);
+  return [
+    ...(admin ? [{ id: "settings", href: "/settings", label: "施設管理" }] : []),
+    ...(sets ? [{ id: "sets", href: "/settings#sets", label: "セット管理" }] : []),
+    ...(admin ? [{ id: "audit", href: "/settings#audit", label: "操作記録" }, { id: "report", href: "/settings#report", label: "経営データ集計" }] : [])
+  ];
+}
+
+// 保存した設定が無いときの既定（職種で上のアイコンを変える）
+export function defaultDisplayPrefs(roles = []) {
+  return normalizeDisplayPrefs({ ...DEFAULT_DISPLAY_PREFS, nav: { order: NAV_IDS, hidden: roleNavHidden(roles) } });
+}
 
 export const DISPLAY_PREFS_EVENT = "halunasu-eye-display-prefs";
 const STORAGE_PREFIX = "halunasu-eye-display";
@@ -103,13 +130,14 @@ export function setItemHidden(list, id, hidden) {
   return { ...list, hidden: hidden ? [...rest, id] : rest };
 }
 
-export function readDisplayPrefs(key, storage = globalThis.localStorage) {
-  if (!key) return normalizeDisplayPrefs(null);
+// roles: 保存した設定が無いときの既定に使う職種（defaultDisplayPrefs）
+export function readDisplayPrefs(key, storage = globalThis.localStorage, roles = []) {
+  if (!key) return defaultDisplayPrefs(roles);
   try {
     const raw = storage?.getItem(key);
-    return normalizeDisplayPrefs(raw ? JSON.parse(raw) : null);
+    return raw ? normalizeDisplayPrefs(JSON.parse(raw)) : defaultDisplayPrefs(roles);
   } catch {
-    return normalizeDisplayPrefs(null);
+    return defaultDisplayPrefs(roles);
   }
 }
 

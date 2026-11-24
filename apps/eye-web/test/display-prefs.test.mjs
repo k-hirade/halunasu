@@ -6,8 +6,11 @@ import {
   displayPrefsKey,
   LEFT_TAB_IDS,
   moveItem,
+  defaultDisplayPrefs,
   NAV_IDS,
   normalizeDisplayPrefs,
+  roleNavHidden,
+  userMenuLinks,
   readDisplayPrefs,
   setItemHidden,
   TEXT_SIZE_BOOT_SCRIPT,
@@ -37,14 +40,15 @@ test("defaults keep the current order with everything shown", () => {
 });
 
 test("normalize drops unknown ids and re-adds missing ones near their default place", () => {
-  const prefs = normalizeDisplayPrefs({ nav: { order: ["billing", "ghost", "reception", "billing"], hidden: ["ghost", "dark", "dark"] }, textSize: "huge", guide: false });
+  const prefs = normalizeDisplayPrefs({ nav: { order: ["billing", "ghost", "reception", "billing"], hidden: ["ghost", "dark", "list", "list"] }, textSize: "huge", guide: false });
   assert.equal(prefs.nav.order.length, NAV_IDS.length);
   assert.equal(prefs.nav.order[0], "billing");
   assert.ok(prefs.nav.order.indexOf("billing") < prefs.nav.order.indexOf("reception"));
-  // 足りない項目は既定で前にある項目の後ろ（list は reception の後ろ、settings は billing の後ろ）
+  // 足りない項目は既定で前にある項目の後ろ（list は reception の後ろ、schedule は list の後ろ）
   assert.equal(prefs.nav.order.indexOf("list"), prefs.nav.order.indexOf("reception") + 1);
-  assert.equal(prefs.nav.order.indexOf("settings"), prefs.nav.order.indexOf("billing") + 1);
-  assert.deepEqual(prefs.nav.hidden, ["dark"]);
+  assert.equal(prefs.nav.order.indexOf("schedule"), prefs.nav.order.indexOf("list") + 1);
+  // 以前の設定にあった「暗室」などは利用者メニューへ移ったので捨てる
+  assert.deepEqual(prefs.nav.hidden, ["list"]);
   assert.equal(prefs.textSize, "standard");
   assert.equal(prefs.guide, false);
 });
@@ -96,4 +100,36 @@ test("the boot script sets the text size before paint and survives blocked stora
   assert.equal(run(() => "large"), "large");
   assert.equal(run(() => "standard"), undefined);
   assert.equal(run(() => { throw new Error("blocked"); }), undefined);
+});
+
+// #125: 右上は画面の移動（受付・患者リスト・予約状況・会計連携）だけ。管理の項目と暗室は利用者メニュー
+test("the header icons are the four destinations only", () => {
+  assert.deepEqual([...NAV_IDS], ["reception", "list", "schedule", "billing"]);
+});
+
+test("the first layout depends on the role; saved settings win", () => {
+  assert.deepEqual(roleNavHidden(["doctor"]), ["billing"]);
+  assert.deepEqual(roleNavHidden(["admin", "doctor"]), ["billing"]);
+  assert.deepEqual(roleNavHidden(["medical_clerk"]), ["list"]);
+  assert.deepEqual(roleNavHidden(["doctor", "medical_clerk"]), [], "someone doing both keeps both");
+  assert.deepEqual(roleNavHidden(["orthoptist"]), []);
+  assert.deepEqual(roleNavHidden(undefined), []);
+  const visible = (prefs) => arrangeItems(NAV_IDS.map((id) => ({ id })), prefs.nav).map((item) => item.id);
+  assert.deepEqual(visible(defaultDisplayPrefs(["doctor"])), ["reception", "list", "schedule"]);
+  assert.deepEqual(visible(defaultDisplayPrefs(["medical_clerk"])), ["reception", "schedule", "billing"]);
+  const key = displayPrefsKey("org1", "doctor1");
+  const storage = memoryStorage();
+  assert.deepEqual(visible(readDisplayPrefs(key, storage, ["doctor"])), ["reception", "list", "schedule"], "nothing saved: the role default");
+  // 医師が「表示の設定」で会計連携を出し直したら、それを使う（既に保存した設定は尊重する）
+  writeDisplayPrefs(key, { nav: { order: NAV_IDS, hidden: [] } }, storage);
+  assert.deepEqual(visible(readDisplayPrefs(key, storage, ["doctor"])), ["reception", "list", "schedule", "billing"]);
+});
+
+test("the user menu holds the management pages by permission", () => {
+  const ids = (context) => userMenuLinks(context).map((item) => item.id);
+  assert.deepEqual(ids({ canManageSettings: true }), ["settings", "sets", "audit", "report"]);
+  assert.deepEqual(ids({ canManageSets: true }), ["sets"]);
+  assert.deepEqual(ids({ eyeRoles: ["orthoptist"] }), []);
+  assert.deepEqual(ids(null), []);
+  assert.equal(userMenuLinks({ canManageSettings: true }).find((item) => item.id === "report").href, "/settings#report");
 });

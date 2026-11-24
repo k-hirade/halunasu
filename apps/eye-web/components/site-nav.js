@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import { BRAND_NAME, ORGANIZATION_STORAGE_KEY, PRODUCT_NAME } from "../lib/brand";
 import { countWaiting, WAITING_COUNT_EVENT, WAITING_REFRESH_EVENT } from "../lib/consult-flow";
 import { todayIso } from "../lib/format";
-import { arrangeItems, TEXT_SIZE_STORAGE_KEY } from "../lib/display-prefs";
+import { arrangeItems, defaultDisplayPrefs, TEXT_SIZE_STORAGE_KEY, userMenuLinks } from "../lib/display-prefs";
 import { THEME_STORAGE_KEY } from "../lib/theme";
 import { DisplaySettingsDialog } from "./display-settings-dialog";
 import { useEyeApi } from "./eye-api";
@@ -18,6 +18,8 @@ import { PatientSearchModal } from "./patient-search-modal";
 import { usePlatformAuth } from "./platform-auth";
 import { applyTextSize, useDisplayPrefs } from "./use-display-prefs";
 import { ChevronIcon } from "./chart-icons";
+import { CommandPalette } from "./command-palette";
+import { VOICE_INPUT_NOTE } from "../lib/command-palette";
 
 // 診察待ちの人数をほかの画面で取り直す間隔。診察画面（/）では画面側の 15 秒ごとの更新をそのまま使う。
 const BADGE_REFRESH_MS = 60000;
@@ -59,11 +61,6 @@ const DESTINATIONS = [
   { id: "schedule", href: "/reception/schedule", label: "予約状況", match: (path) => path.startsWith("/reception/schedule") },
   { id: "billing", href: "/billing", label: "会計連携", match: (path) => path.startsWith("/billing") }
 ];
-// 管理者だけの行き先（施設管理の中の画面）
-const ADMIN_DESTINATIONS = [
-  { id: "audit", href: "/settings#audit", label: "操作記録", match: () => false },
-  { id: "report", href: "/settings#report", label: "経営データ集計", match: () => false }
-];
 
 function Icon({ name }) {
   const common = { "aria-hidden": "true", fill: "none", height: 18, stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 1.8, viewBox: "0 0 24 24", width: 18 };
@@ -88,22 +85,6 @@ function Icon({ name }) {
   if (name === "schedule") {
     // 予定表（升目と時計の針）
     return <svg {...common}><rect height="15" rx="2" width="17" x="3.5" y="5" /><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3" /><path d="M12 12.5v3l2 1.2" /></svg>;
-  }
-  if (name === "settings") {
-    // 歯車（8 枚の歯の輪郭と軸の穴。放射線だけだと太陽に見えるので輪郭で描く）
-    return <svg {...common}><path d="M18.3 10L20.4 10.3V13.7L18.3 14L17.8 15.1L19.2 16.8L16.8 19.2L15.1 17.8L14 18.3L13.7 20.4H10.3L10 18.3L8.9 17.8L7.2 19.2L4.8 16.8L6.2 15.1L5.7 14L3.6 13.7V10.3L5.7 10L6.2 8.9L4.8 7.2L7.2 4.8L8.9 6.2L10 5.7L10.3 3.6H13.7L14 5.7L15.1 6.2L16.8 4.8L19.2 7.2L17.8 8.9Z" /><circle cx="12" cy="12" r="2.8" /></svg>;
-  }
-  if (name === "audit") {
-    // 記録の帳面と虫めがね
-    return <svg {...common}><path d="M5 3.5h10l3 3v6" /><path d="M5 3.5v17h7" /><path d="M8 9h7M8 12.5h4" /><circle cx="16.5" cy="17" r="2.8" /><path d="m18.6 19.1 1.9 1.9" /></svg>;
-  }
-  if (name === "report") {
-    // 棒グラフと下向きの矢印（集計を出力）
-    return <svg {...common}><path d="M4 20.5h16" /><path d="M6.5 17V12M10.5 17V8M14.5 17v-3" /><path d="M18.5 4v8M16.5 10l2 2 2-2" /></svg>;
-  }
-  if (name === "dark") {
-    // 三日月（暗室表示）
-    return <svg {...common}><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" /></svg>;
   }
   if (name === "menu") {
     return <svg {...common}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
@@ -297,30 +278,21 @@ export function SiteNav() {
   // 表示名に役割がすでに含まれている（「院長（管理者・医師）」など）ときは重ねて出さない
   const roles = roleText && !userName.includes(roleText) ? roleText : "";
   const settingsOnPage = pathname.startsWith("/settings");
-  // 施設管理は管理者だけ。管理者でない医師はセットの管理だけ開ける（中身は設定画面が権限で絞る）
-  const settingsItem = view?.canManageSettings
-    ? { href: "/settings", label: "施設管理" }
-    : view?.canManageSets ? { href: "/settings#sets", label: "セット管理" } : null;
+  const menuLinks = userMenuLinks(view);
   const badgeLabel = waiting ? `診察待 ${waiting}人` : "";
-  // 施設管理（管理者）またはセット管理（管理者でない医師）のアイコン。管理者は操作記録・経営データ集計も並べる。
-  // 並びと出す・隠すは「表示の設定」（権限の無い項目は設定に関係なく出さない）。最初の 2 つの後ろに検索を置く
-  const allowedTools = [
-    ...DESTINATIONS,
-    ...(settingsItem ? [{ id: "settings", href: settingsItem.href, label: settingsItem.label, match: (path) => path.startsWith("/settings") }] : []),
-    ...(view?.canManageSettings ? ADMIN_DESTINATIONS : []),
-    { id: "dark", label: "暗室" }
-  ];
-  const tools = arrangeItems(allowedTools, display.prefs.nav);
-  const destinations = tools.filter((item) => item.href);
+  // 右上は画面の移動だけ（受付・患者リスト・予約状況・会計連携）。並びと出す・隠すは「表示の設定」。最初の 2 つの後ろに検索を置く。
+  // 設定を読み終える前は、前回読んだ職種の既定で場所を取る（医師に会計連携が一瞬出ないように）
+  const allowedTools = DESTINATIONS;
+  const tools = arrangeItems(allowedTools, display.ready ? display.prefs.nav : defaultDisplayPrefs(view?.eyeRoles).nav);
+  const destinations = tools;
 
   function toolButton(item) {
-    if (item.href) return destinationLink(item, "bar");
-    return (
-      <button aria-label={dark ? "画面を明るく戻す（暗室）" : "画面を暗くする（暗室）"} aria-pressed={dark} className="eh-tool eh-tool-dark" data-tip={dark ? "画面を明るく戻す（暗室）" : "画面を暗くする（暗室）"} key={item.id} onClick={toggleDark} type="button">
-        <Icon name="dark" />
-        <span className="eh-tool-label">暗室</span>
-      </button>
-    );
+    return destinationLink(item, "bar");
+  }
+
+  function closeUserMenu() {
+    setMenuOpen(false);
+    userMenuRef.current?.removeAttribute("open");
   }
 
   function destinationLink(item, variant) {
@@ -382,11 +354,15 @@ export function SiteNav() {
                 {roles ? <span>{roles}</span> : null}
                 {session?.loginId ? <span className="muted">ログインID: {session.loginId}</span> : null}
               </p>
-              {settingsItem ? (
-                <Link aria-current={settingsOnPage ? "page" : undefined} className="eh-user-item" href={settingsItem.href} onClick={() => userMenuRef.current?.removeAttribute("open")}>
-                  {settingsItem.label}
-                </Link>
-              ) : null}
+              {menuLinks.map((item) => {
+                // 施設管理の中の項目（#audit など）は、同じ画面にいても切り替わるよう普通のリンクにする
+                const Anchor = item.href.includes("#") ? "a" : Link;
+                return (
+                  <Anchor aria-current={settingsOnPage && item.id === "settings" ? "page" : undefined} className="eh-user-item" href={item.href} key={item.id} onClick={closeUserMenu}>
+                    {item.label}
+                  </Anchor>
+                );
+              })}
               <button aria-pressed={dark} className="eh-user-item" onClick={toggleDark} type="button">
                 暗室表示<span className="eh-user-state">{dark ? "オン" : "オフ"}</span>
               </button>
@@ -411,6 +387,10 @@ export function SiteNav() {
           </nav>
           <div className="eh-menu-user">
             <p className="eh-menu-user-name">{userName}{roles ? <span className="muted">（{roles}）</span> : null}{clinicName ? <span className="muted eh-menu-clinic">{clinicName}</span> : null}</p>
+            {menuLinks.map((item) => {
+              const Anchor = item.href.includes("#") ? "a" : Link;
+              return <Anchor className="eh-command" href={item.href} key={item.id} onClick={closeUserMenu}>{item.label}</Anchor>;
+            })}
             <button aria-pressed={dark} className="eh-command" onClick={toggleDark} type="button">{dark ? "暗室表示をやめる" : "暗室表示にする"}</button>
             <button aria-haspopup="dialog" className="eh-command" disabled={!display.ready} onClick={openDisplaySettings} type="button">表示の設定</button>
             <button aria-haspopup="dialog" className="eh-command" onClick={openPasswordChange} type="button">パスワード変更</button>
@@ -421,10 +401,11 @@ export function SiteNav() {
       {search ? <PatientSearchModal initialQuery={search.query} onClose={() => setSearch(null)} /> : null}
       {help && typeof document !== "undefined" ? createPortal(<GlobalHelpDialog onClose={() => setHelp(false)} />, document.body) : null}
       {displayOpen && typeof document !== "undefined" ? createPortal(
-        <DisplaySettingsDialog navItems={allowedTools.map((item) => ({ id: item.id, label: item.label }))} onClose={() => setDisplayOpen(false)} onSave={display.save} prefs={display.prefs} />,
+        <DisplaySettingsDialog defaults={display.defaults} navItems={allowedTools.map((item) => ({ id: item.id, label: item.label }))} onClose={() => setDisplayOpen(false)} onSave={display.save} prefs={display.prefs} />,
         document.body
       ) : null}
       {passwordOpen && typeof document !== "undefined" ? createPortal(<PasswordChangeDialog onClose={() => setPasswordOpen(false)} />, document.body) : null}
+      <CommandPalette context={view} />
     </header>
   );
 }
@@ -434,9 +415,10 @@ function GlobalHelpDialog({ onClose }) {
   // タッチ端末（キーボードがないことが多い）では、指での操作の案内を先に出し、キーの一覧はたたむ
   const [touch, setTouch] = useState(false);
   useEffect(() => { setTouch(window.matchMedia?.("(pointer: coarse)").matches || false); }, []);
-  const keys = [["/", "患者検索を開く"], ["↑ ↓", "検索結果の行を選ぶ"], ["Enter", "選んだ患者のページを開く"], ["Esc", "検索・ダイアログを閉じる"], ["?", "カルテの画面のショートカット一覧"]];
+  const keys = [["⌘K / Ctrl+K", "操作を名前で探す（例：受付・予約）"], ["/", "患者検索を開く"], ["↑ ↓", "検索結果の行を選ぶ"], ["Enter", "選んだ患者のページを開く"], ["Esc", "検索・ダイアログを閉じる"], ["?", "カルテの画面のショートカット一覧"]];
   const keyList = <dl className="shortcut-list">{keys.map(([key, label]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>;
   const keyNote = <p className="muted small">文字のキーは、入力欄にカーソルが無いときに効きます。カルテの画面では ? でその画面の一覧が出ます。</p>;
+  const voiceNote = <p className="muted small">{VOICE_INPUT_NOTE}</p>;
   return (
     <Modal className="dialog eh-help" labelledBy="eh-help-heading" onClose={onClose}>
       <h2 id="eh-help-heading">{touch ? "操作のヘルプ・ショートカット" : "ショートカット"}</h2>
@@ -459,6 +441,7 @@ function GlobalHelpDialog({ onClose }) {
           {keyNote}
         </>
       )}
+      {voiceNote}
       <div className="dialog-actions">
         <button autoFocus className="btn btn-primary" onClick={onClose} type="button">閉じる</button>
       </div>

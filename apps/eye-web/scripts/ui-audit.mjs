@@ -56,6 +56,20 @@ const openUserMenu = (page, view) => page.locator(view.width < 768 ? ".eh-menu-b
 // カルテの左「患者の情報」は 768px 未満で引き出し、右「オーダー」は 1280px 未満で引き出し
 const openLeftPane = async (page, view) => { if (view.width < 768) await page.locator(".encounter-actions").getByRole("button", { name: "患者の情報", exact: true }).click(); };
 const openRightPane = async (page, view) => { if (view.width < 1280) await page.locator(".encounter-actions").getByRole("button", { name: "オーダー", exact: true }).click(); };
+// 受付の状態の札に「過去の日」の印を付ける（会計待・診察中 → 未会計、予約済 → 未来院。components/reception-dialogs.js と同じ形）
+const markPastOpen = async (page) => {
+  await page.locator(".rc-status").first().waitFor();
+  await page.evaluate(() => {
+    const plan = [["checkout", "未会計"], ["in_consult", "未会計"], ["booked", "未来院"]];
+    const buttons = [...document.querySelectorAll("button.rc-status")];
+    plan.forEach(([status, label], index) => {
+      const button = buttons[index];
+      if (!button) return;
+      button.className = `rc-status is-${status} is-past-open`;
+      button.firstChild.textContent = label;
+    });
+  });
+};
 // カルテ上の「…」（その他の操作）から項目を選ぶ（版履歴・定期登録・セット登録はここ）
 const chartMenuItem = async (page, name) => {
   await page.locator(".actionbar-more > summary").click();
@@ -831,7 +845,26 @@ Object.assign(STATES, {
   "settings-other": { path: "settingsOther" },
   "settings-report": { path: "settingsReport" },
   "settings-report-result": { path: "settingsReport", run: async (page) => { await page.getByRole("button", { name: "集計する" }).click(); await page.getByRole("region", { name: "集計の結果" }).waitFor(); } },
+  // #114: 今日より後の日付を打って欄を離れた（打った文字が残り、欄の下に理由、集計は押せない）
+  "settings-report-invalid": { path: "settingsReport", run: async (page) => { const field = page.getByLabel("集計の開始日"); await field.fill("2099/01/01"); await field.press("Tab"); await page.locator(".date-input-error").waitFor(); } },
+  // #117: 下までスクロールしてから左のメニュー（狭い幅は上のメニュー）で切り替える → 見出しが上に出てカーソルが乗る
+  "settings-nav-switch": {
+    path: "settingsAudit",
+    run: async (page, view) => {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      if (view.width <= 640) await page.getByLabel("設定の項目を選ぶ").selectOption("report");
+      else await page.locator(".settings-nav-item", { hasText: "経営データ集計" }).click();
+      await page.waitForFunction(() => document.activeElement?.tagName === "H2");
+      await page.waitForTimeout(200);
+    }
+  },
   "settings-audit-day": { path: "settingsAudit", run: async (page) => { await page.getByLabel("期間").selectOption("day"); await page.waitForTimeout(600); } },
+  // #116: 過去の日に残った受付（未会計・未来院）の見え方。デモデータに過去の日が無いので、今日の行の札に過去の日の印を付けて CSS を見る
+  "reception-past-open": { path: "reception", run: markPastOpen },
+  "reception-past-open-dark": { path: "reception", run: markPastOpen },
+  // #126: 操作検索（⌘K / Ctrl+K）
+  "command-palette": { path: "reception", run: async (page) => { await page.keyboard.press("Control+k"); await page.getByRole("dialog", { name: "操作を探す" }).getByRole("combobox").fill("受付"); } },
+  "command-palette-editor": { path: editorPath, run: async (page) => { await page.keyboard.press("Control+k"); await page.getByRole("dialog", { name: "操作を探す" }).getByRole("combobox").fill("眼圧"); } },
   "header-tooltip": { path: "reception", run: async (page, view) => { if (view.width >= 768) { await page.locator(".eh-tool-schedule").hover(); await page.waitForTimeout(300); } } },
   "billing-preview": { path: "billing", run: async (page) => { await page.locator("summary[aria-label='会計連携のその他の操作']").click(); await page.getByRole("button", { name: "この日の全員の連絡票を印刷" }).click(); await page.getByRole("dialog", { name: "会計連絡票" }).waitFor(); } },
   "document-fields": { path: "document", run: async (page) => { await page.getByRole("button", { name: "項目ごと", exact: true }).click(); await page.waitForTimeout(300); } },

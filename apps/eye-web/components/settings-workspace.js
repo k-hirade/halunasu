@@ -18,29 +18,9 @@ import { COMMON_USAGES, downloadJson, formatDateTime, PHRASE_TARGET_LABELS, PHRA
 import { daysPerBottle, drugBottleText, drugDefaultText, drugSearchValues, matchesSearch, normalizeSearch, phraseSearchValues } from "../lib/settings";
 import { RequiredMark } from "./field-label";
 import { PlusIcon } from "./chart-icons";
+// 左のメニューの項目（デジカルの施設管理の並び）は lib/settings-sections.js
+import { SETTINGS_SECTIONS as SECTIONS } from "../lib/settings-sections";
 
-// デジカルの施設管理と同じく、左にメニュー・右に「見出し + 内容」。医院の情報を先頭に、受付・カルテの候補、帳票、記録・出力の順。
-// 項目はデジカルのメニュー（約 20）のうち、眼科カルテで本当に使えるものだけ（保険・労災・電子処方箋などはレセコン側）。
-const SECTIONS = [
-  { key: "facility", label: "医療機関情報", group: "clinic" },
-  { key: "users", label: "利用者管理", group: "clinic", admin: true },
-  { key: "hours", label: "診療時間・予約枠", group: "clinic" },
-  { key: "approval", label: "カルテの承認", group: "clinic" },
-  { key: "labels", label: "受付ラベル・患者マーク", group: "input" },
-  { key: "sets", label: "セット", group: "input" },
-  { key: "phrases", label: "定型文", group: "input" },
-  { key: "chart-templates", label: "記載の型", group: "input" },
-  { key: "drugs", label: "よく使う薬剤", group: "input" },
-  { key: "lab", label: "検査会社・院内検査項目", group: "input" },
-  { key: "presets", label: "検査の組み合わせ", group: "input" },
-  { key: "ranges", label: "基準値（バイタル・検査）", group: "input" },
-  { key: "templates", label: "文書雛形", group: "paper" },
-  { key: "print", label: "帳票設定", group: "paper" },
-  { key: "other", label: "その他設定", group: "paper" },
-  { key: "audit", label: "操作記録", group: "records", admin: true },
-  { key: "report", label: "経営データ集計", group: "records", admin: true },
-  { key: "export", label: "データ出力", group: "records", admin: true }
-];
 const NAV_GROUPS = [["clinic", "医院"], ["input", "受付・カルテの候補"], ["paper", "文書・帳票"], ["records", "記録・出力"]];
 // 以前のリンク（#staff = 印刷用の氏名）を新しい項目へ
 const HASH_ALIASES = { staff: "users" };
@@ -68,6 +48,8 @@ export function SettingsWorkspace() {
   const [hash, setHash] = useState("");
   const [pendingSection, setPendingSection] = useState(null);
   const dirtyRef = useRef(false);
+  const mainRef = useRef(null);
+  const movedRef = useRef(false);
   const onDirtyChange = useCallback((dirty) => { dirtyRef.current = dirty; }, []);
 
   useEffect(() => {
@@ -87,7 +69,8 @@ export function SettingsWorkspace() {
 
   useEffect(() => {
     setHash(readHash());
-    const onHashChange = () => setHash(readHash());
+    // 利用者メニュー・操作検索（⌘K）から項目を移ったときも、見出しへカーソルを移す
+    const onHashChange = () => { movedRef.current = true; setHash(readHash()); };
     // 保存していない変更があるときは、画面を離れる前にブラウザの確認を出す
     const onBeforeUnload = (event) => {
       if (!dirtyRef.current) return;
@@ -114,9 +97,31 @@ export function SettingsWorkspace() {
     setPendingSection(null);
     dirtyRef.current = false;
     if (key === section) return;
+    movedRef.current = true;
     window.location.hash = key;
     setHash(key);
   }
+
+  // メニューで切り替えたら、ページを上に戻して見出しへカーソルを移す（#117。上のヘッダーの裏に隠さない・次の Tab で中の欄へ入る）。
+  // 項目によっては見出しが読み込みの後に出るので、出るまで数フレーム待つ。
+  useEffect(() => {
+    if (!movedRef.current) return undefined;
+    movedRef.current = false;
+    window.scrollTo({ top: 0 });
+    let frame = 0;
+    let tries = 0;
+    const focusHeading = () => {
+      const heading = mainRef.current?.querySelector(".settings-section-head h2, h2");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+        return;
+      }
+      if ((tries += 1) < 120) frame = requestAnimationFrame(focusHeading);
+    };
+    frame = requestAnimationFrame(focusHeading);
+    return () => cancelAnimationFrame(frame);
+  }, [section]);
 
   function requestSection(event, key) {
     if (dirtyRef.current && key !== section) {
@@ -170,7 +175,7 @@ export function SettingsWorkspace() {
           })}
         </nav>
 
-        <div className="settings-main">
+        <div className="settings-main" ref={mainRef}>
           {pendingSection ? (
             <div className="master-guard settings-guard" role="alert">
               <span>「{current.label}」に保存していない変更があります。</span>
