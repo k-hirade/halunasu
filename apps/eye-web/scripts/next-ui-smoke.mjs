@@ -360,13 +360,61 @@ async function runDoctorFlow(browser) {
   await page.getByRole("button", { name: /本日のカルテを作成/ }).click();
   await page.locator(".history-card").first().waitFor();
   const revisitId = page.url().split("/").at(-1);
-  // 再診: 測定値は写らない。所見の自由記載・眼別の所見は写り、C/D 比は写さず前回値をヒントに出す。説明・同意も写さない
+  // 再診（#111）: 測定値・所見の自由記載・眼別の所見・シェーマは写らない。説明・同意も写さない。
+  // 各欄の横に前回の内容が薄く出て（今日の記載と別の見た目）、欄ごとの［前回と同じ］で入る
   await page.locator(".exam-band").getByText("検査値はまだありません。").waitFor();
-  assert.equal(await page.getByRole("textbox", { name: "主訴・所見", exact: true }).inputValue(), "右眼の霧視。前房清明。");
+  const revisitText = page.getByRole("textbox", { name: "主訴・所見", exact: true });
+  assert.equal(await revisitText.inputValue(), "", "the findings text is not copied into a revisit");
+  assert.equal(await page.locator(".sketch-strip .sketch-thumb").count(), 0, "sketches are not copied into a revisit");
+  assert.equal(await page.locator("#field-eyes").count(), 0, "eye findings are not copied (the section stays behind its ＋ chip)");
+  await page.getByRole("button", { name: "説明・同意", exact: true }).waitFor();
+  await page.locator('.prev-ref[data-prev="prev-text"]').getByText("右眼の霧視。前房清明。").waitFor();
+  await page.locator('.prev-ref[data-prev="prev-findings"]').getByText(/その他 R 眼瞼腫脹なし/u).waitFor();
+  assert.ok(await page.locator('.prev-ref[data-prev="prev-sketches"] .sketch-thumb').count() >= 1, "the previous sketches show as small thumbnails");
+  // 「前回から」は上部の 1 本だけ（各欄の［このまま］・処方の［このまま継続］の帯は無い）
+  const carriedBar = page.locator(".carried-bar");
+  await carriedBar.waitFor();
+  assert.equal(await page.getByRole("button", { name: /^このまま/u }).count(), 0, "no per-field keep buttons");
+  const carriedCount = async () => Number((await carriedBar.locator("strong").innerText()).replace(/\D/gu, ""));
+  const carriedBefore = await carriedCount();
+  assert.match(await carriedBar.innerText(), /評価・方針[\s\S]*処方/u);
+  await carriedBar.getByRole("button", { name: "確認" }).click();
+  await page.getByText(/評価・方針を前回のまま確認しました/u).waitFor();
+  assert.equal(await carriedCount(), carriedBefore - 1, "confirming moves on to the next carried field");
+  await page.locator(".chart-toast").getByRole("button", { name: "元に戻す" }).click();
+  await page.waitForFunction((count) => Number(document.querySelector(".carried-bar strong")?.textContent.replace(/\D/gu, "")) === count, carriedBefore);
+  // ［前回と同じ］: 主訴・所見は前回の文が入り、元に戻すで空へ戻る。眼別の所見は前回の部位が入る（C/D 比は測り直すのでヒントだけ）
+  await page.locator('.prev-ref[data-prev="prev-text"]').getByRole("button", { name: "前回と同じ" }).click();
+  assert.equal(await revisitText.inputValue(), "右眼の霧視。前房清明。");
+  await page.locator(".is-copy-flash").first().waitFor();
+  assert.equal(await page.locator('.prev-ref[data-prev="prev-text"]').count(), 0, "the reference hides once today's text has it");
+  await page.locator(".chart-toast").getByRole("button", { name: "元に戻す" }).click();
+  assert.equal(await revisitText.inputValue(), "", "undo puts back the exact previous content");
+  await page.locator('.prev-ref[data-prev="prev-findings"]').getByRole("button", { name: "前回と同じ" }).click();
   assert.equal(await page.getByLabel("右眼 その他", { exact: true }).inputValue(), "眼瞼腫脹なし");
   assert.equal(await page.getByLabel("右眼 C/D 比").inputValue(), "", "C/D is re-measured");
   assert.equal(await page.locator(".findings-hint").filter({ hasText: "前回 0.7" }).count(), 1);
-  await page.getByRole("button", { name: "説明・同意", exact: true }).waitFor();
+  // シェーマも［前回と同じ］で書き込みごと入る（印刷で確かめる）
+  await page.locator('.prev-ref[data-prev="prev-sketches"]').getByRole("button", { name: "前回と同じ" }).click();
+  await page.locator(".sketch-strip .sketch-thumb polyline").first().waitFor();
+  assert.equal(await page.locator('.prev-ref[data-prev="prev-sketches"]').count(), 0);
+  // Do（#112・#113・#127）: D で最新の前回カルテの［Do］が開く。文章は入力済みの欄の末尾に足し、元に戻せる
+  await page.getByRole("textbox", { name: "方針", exact: true }).fill("眼圧再検");
+  await page.getByText("保存済み").waitFor({ timeout: 15_000 });
+  await page.locator(".chart-head").click();
+  await page.keyboard.press("d");
+  const doMenu = page.locator(".history-card").first().locator(".history-do");
+  await doMenu.locator(".more-menu-list").waitFor();
+  assert.deepEqual(await doMenu.locator(".more-menu-list button").allInnerTexts(), ["文章と処方", "文章だけ", "処方だけ"]);
+  assert.equal(await doMenu.getByRole("button", { name: "文章と処方" }).evaluate((node) => node === document.activeElement), true, "D focuses the first Do choice");
+  assert.equal(await page.locator(".history-col-head .btn").count(), 0, "the column headings have no copy buttons");
+  await doMenu.getByRole("button", { name: "文章だけ" }).click();
+  await page.getByText(/のカルテから主訴・現病歴・評価方針・説明を写しました。入力済みの\d欄には末尾に足しました。/u).waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "方針", exact: true }).inputValue(), "眼圧再検\n点眼継続。");
+  assert.equal(await revisitText.inputValue(), "", "Do does not bring the findings text");
+  await page.locator(".chart-toast").getByRole("button", { name: "元に戻す" }).click();
+  assert.equal(await page.getByRole("textbox", { name: "方針", exact: true }).inputValue(), "眼圧再検");
+  await page.getByRole("textbox", { name: "方針", exact: true }).fill("点眼継続。");
   // 引き継いだ処方は Rp ごと「引継」（未確認）。次回予定はオーダーの「前回予定」として入る
   assert.equal(await page.locator(".rp-group.is-rx.is-carried").count(), 1);
   await page.locator(".rp-group.is-order").getByText("前回予定").first().waitFor();
@@ -449,7 +497,7 @@ async function runDoctorFlow(browser) {
   const printPage = await context.newPage();
   await printPage.goto(`${encounterUrl}/print`);
   await printPage.getByRole("button", { name: "印刷", exact: true }).waitFor();
-  assert.equal(await printPage.locator(".print-sketches polyline").count() > 0, true, "copied sketch strokes are printed");
+  assert.equal(await printPage.locator(".print-sketches polyline").count() > 0, true, "sketch strokes brought in with 前回と同じ are printed");
   assert.equal(await printPage.locator(".print-watermark").count(), 0, "a finalized chart prints without the draft watermark");
   assert.match(await printPage.locator(".cs-table").innerText(), /0\.8/u);
   await printPage.getByRole("link", { name: "カルテに戻る", exact: true }).waitFor();

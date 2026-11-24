@@ -403,10 +403,18 @@
   min-height: 28px;
 }
 
-.btn.btn-chip.history-col-copy {
+/* 履歴カードの［Do］（日付の横） */
+.btn.btn-chip.history-do-button {
   font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   min-height: 26px;
-  padding: 0 8px;
+  padding: 0 10px;
+}
+
+.history-do .more-menu-list {
+  left: 0;
+  min-width: 140px;
+  right: auto;
 }
 
 .chart-page .history-line {
@@ -2410,14 +2418,77 @@
   margin: 2px 0 4px;
 }
 
-.rx-carried {
+/* カルテ上部の「前回から N件［確認］」（各欄の印をまとめた 1 本） */
+.carried-bar {
   align-items: center;
   color: var(--amber);
   display: flex;
   flex-wrap: wrap;
   font-size: var(--fs-sm);
-  gap: 8px;
-  margin: 0 0 6px;
+  gap: 4px 8px;
+  margin: 4px 0;
+  min-width: 0;
+}
+
+.carried-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 前回の内容（再診で写さない 所見の文・眼別所見・シェーマ）。今日の記載と見分けられるよう、枠なし・薄い字・左の細い線 */
+.prev-ref {
+  align-items: flex-start;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  display: flex;
+  font-size: var(--fs-xs);
+  gap: 4px 8px;
+  margin: 2px 0 4px;
+  padding: 0 0 0 8px;
+}
+
+.prev-ref-label {
+  flex: 0 0 auto;
+  font-weight: var(--fw-medium);
+  padding-top: 3px;
+}
+
+.prev-ref-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 3px;
+}
+
+.prev-ref-text {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.prev-ref-sketches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  opacity: 0.75;
+}
+
+.prev-ref-sketches .sketch-thumb {
+  width: 48px;
+}
+
+.prev-ref-sketches .sketch-thumb figcaption {
+  display: none;
+}
+
+.btn.btn-chip.prev-ref-same {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  min-height: 26px;
+  padding: 0 8px;
 }
 
 .rx-line {

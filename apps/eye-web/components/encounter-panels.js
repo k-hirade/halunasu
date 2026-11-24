@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { adherenceLabel, counsellingLabel, diagnosisName, groupRps, pupilLabel } from "@halunasu/eye-core";
 import { ALIGNMENT_LABELS, MOTILITY_LABELS, PLAN_ITEM_EYE_LABELS, RAPD_LABELS } from "@halunasu/eye-contracts";
-import { COPY_DRAG_TYPE, dateWithWeekday, ORDER_BADGES, RX_BADGES } from "./chart-shared";
+import { closeMenu, COPY_DRAG_TYPE, dateWithWeekday, ORDER_BADGES, RX_BADGES } from "./chart-shared";
 import { SketchThumb } from "./sketch-pad";
 import { formatTime } from "./encounter-sections";
 import { EYE_LABELS, formatDate, formatDateTime, formatShortDate, formatVisualAcuityLine, VISIT_TYPE_LABELS } from "../lib/format";
 import { copyDragProps, findingDragText } from "../lib/chart-dnd";
+import { DO_MODES } from "../lib/chart-copy";
 import { encounterImages, HistoryImages, usePatientImages } from "./chart-left-files";
 import { EditIcon } from "./chart-icons";
 
@@ -214,6 +215,28 @@ export function HistoryMatrix({ history, pickedId, onPick }) {
   );
 }
 
+// 履歴カードの［Do］（日付の横に 1 つ）。「文章と処方」「文章だけ」「処方だけ」を選ぶ。カルテで D キーでも開く。
+// 文章は 主訴・現病歴・評価方針・説明同意（所見の文・眼別所見・シェーマは診察してから各欄の「前回と同じ」で入れる）。
+function DoMenu({ encounter, onCopy }) {
+  const content = encounter.content || {};
+  const counselling = content.counselling || {};
+  const has = {
+    text: Boolean(content.chiefComplaint || content.history || content.assessment || content.plan || counselling.note || counselling.topics?.length || counselling.consent || counselling.recipient),
+    rx: (content.prescriptions || []).some((row) => row.kind !== "comment" && String(row.name || "").trim())
+  };
+  const enabled = { "do-all": has.text || has.rx, "do-text": has.text, "do-rx": has.rx };
+  return (
+    <details className="more-menu history-do">
+      <summary aria-label={`${formatDate(encounter.encounterDate)} のカルテを Do（D）`} className="btn btn-chip history-do-button" title="このカルテの文章・処方を今日のカルテへ写す（D）">Do</summary>
+      <div className="more-menu-list">
+        {DO_MODES.map((mode) => (
+          <button className="btn btn-ghost" disabled={!enabled[mode.kind]} key={mode.kind} onClick={(event) => { closeMenu(event); onCopy(mode.kind, encounter); }} type="button">{mode.label}</button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function HistoryCard({ encounter, editable, onCopy, highlighted, images = null }) {
   const content = encounter.content || {};
   const rxGroups = groupRps(content.prescriptions || []);
@@ -237,12 +260,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted, images = null }
   const adherence = adherenceLabel(content.adherence);
   const exam = content.exam || {};
   const hasExam = ["od", "os"].some((side) => formatVisualAcuityLine(exam[side] || {}) || Number.isFinite(exam[side]?.iop));
-  const leftHas = Boolean(content.chiefComplaint || content.history || content.findingsText || findings.length || content.findings?.general || content.plan || content.assessment || content.sketches?.length);
   const rightHas = rxGroups.length > 0 || orderGroups.some((group) => group.items.some(({ row }) => row.status !== "cancelled"));
-  // 写すボタンは何が写るかを名前で言う（「所見を写す」は主訴・現病歴・所見・方針・シェーマ、「処方・オーダーを写す」は Do）
-  const copyButton = (kind, label, title, has) => (editable && has ? (
-    <button aria-label={`${formatDate(encounter.encounterDate)} の${label}`} className="btn btn-chip history-col-copy" onClick={() => onCopy(kind, encounter)} title={`${title}を今日のカルテへ写す（入力済みの欄はそのまま）`} type="button">{label}</button>
-  ) : null);
   const primary = (content.diagnoses || []).find((item) => item.primary) || content.diagnoses?.[0];
 
   return (
@@ -250,6 +268,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted, images = null }
       <div className="history-card-head">
         <div className="history-card-title">
           <strong>{dateWithWeekday(encounter.encounterDate)}</strong>
+          {editable ? <DoMenu encounter={encounter} onCopy={onCopy} /> : null}
           <span className="tag">{VISIT_TYPE_LABELS[encounter.visitType] || "受診"}</span>
           <span className="history-meta">
             <span>眼科</span>
@@ -266,7 +285,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted, images = null }
       {primary ? <p className="history-dx-line"><span className="history-label">病名</span>{(content.diagnoses || []).map((item) => diagnosisName(item)).join("、")}</p> : null}
       <div className="history-cols">
         <div className="history-col">
-          <div className="history-col-head"><span>主訴・所見</span>{copyButton("left", "所見を写す", "主訴・現病歴・所見・方針・シェーマ", leftHas)}</div>
+          <div className="history-col-head"><span>主訴・所見</span></div>
           {hasExam ? (
             <p className="history-line history-exam">
               <span className="history-label">検査</span>
@@ -319,7 +338,7 @@ function HistoryCard({ encounter, editable, onCopy, highlighted, images = null }
           ) : null}
         </div>
         <div className="history-col">
-          <div className="history-col-head"><span>処置・行為</span>{copyButton("right", "処方・オーダーを写す", "処方・検査処置をまとめて（Do）", rightHas)}</div>
+          <div className="history-col-head"><span>処置・行為</span></div>
           {rxGroups.map((group) => {
             const rows = group.rows.map(({ row }) => row);
             const head = group.head || {};

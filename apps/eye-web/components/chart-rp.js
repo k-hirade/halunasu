@@ -73,7 +73,6 @@ export function ActsColumn({
   }, [opticalType]);
   const rxGroups = groupRps(content.prescriptions || []);
   const orderGroups = groupRps(content.orders || []);
-  const carried = (content.prescriptions || []).filter((row) => row.carriedOver && row.kind !== "comment").length;
   const empty = !rxGroups.length && !orderGroups.length && !content.optical?.type;
   // 診療行為マスターのコードのある行に点数を出す（デジカルの処置・行為の「75点」）
   const pointsOf = useMasterLookup("procedure", (content.orders || []).map((row) => row.procedureCode).filter(Boolean));
@@ -110,14 +109,6 @@ export function ActsColumn({
         ) : null}
       </div>
       <div className="chart-col-body">
-        {carried ? (
-          <p className="rx-carried">
-            <span>前回からの引き継ぎ <strong>{carried}件</strong>（未確認）</span>
-            {editable ? (
-              <button className="btn btn-chip" onClick={() => update(["prescriptions"], content.prescriptions.map((row) => ({ ...row, carriedOver: false })))} title="引き継いだ処方を、今回の処方として確認します（次へ・確定のときにも確認できます）" type="button">このまま継続</button>
-            ) : null}
-          </p>
-        ) : null}
         {empty ? <p className="acts-empty">{editable ? "右のオーダー欄から選ぶか、診療履歴の束を押す・ドラッグすると入ります。" : "処置・行為はありません。"}</p> : null}
         {rxGroups.map((group, index) => (
           <RxGroup
