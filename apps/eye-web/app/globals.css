@@ -485,9 +485,28 @@ fieldset:disabled .input {
   width: 100%;
 }
 
+/* 日付 10 文字（2026/11/24）＋左の余白 10px・右の印の 32px・枠 2px が入る幅（#115。12ch では末尾が切れた） */
 .date-input .input-date.date-input-text,
 .date-input .date-input-text.input-date {
-  width: 12ch;
+  width: calc(10.5ch + 44px);
+}
+
+/* 読めない・範囲外の日付（#114）: 打った文字を残して赤枠、欄の下に直し方 */
+.date-input {
+  flex-wrap: wrap;
+}
+
+.date-input.is-invalid .date-input-text {
+  border-color: var(--red);
+}
+
+/* 文の長さで欄の幅が変わらないように、幅は欄に合わせて折り返す */
+.date-input-error {
+  color: var(--red);
+  contain: inline-size;
+  flex-basis: 100%;
+  font-size: var(--fs-sm);
+  margin-top: 2px;
 }
 
 .date-input-button {

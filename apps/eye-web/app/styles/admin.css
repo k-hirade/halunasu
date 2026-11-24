@@ -29,11 +29,6 @@
   width: 1px;
 }
 
-.eh-tool-dark[aria-pressed="true"] {
-  background: var(--teal-soft);
-  color: var(--teal-dark);
-}
-
 /* ツールチップ（マウスを載せたとき・キーボードで選んだとき） */
 .eh-tool[data-tip]::after {
   background: var(--text);

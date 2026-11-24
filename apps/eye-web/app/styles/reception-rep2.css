@@ -1167,10 +1167,14 @@ button.rc-status:disabled .rc-status-caret {
   line-height: 1.2;
 }
 
-/* 過去の日に残った予約・受付（未来院・未会計）。記録はそのままで、見せ方だけ */
-.rc-status.is-past-open {
+/* 過去の日に残った予約・受付（未来院・未会計）。記録はそのままで、見せ方だけ。
+   元の状態の塗り（会計待の濃い青・診察中の teal）は外し、点線の枠＋読める文字色にする（#116。ダークも同じ token） */
+.rc-status.is-past-open,
+.rc-status.is-past-open:disabled {
+  background: transparent;
+  border-color: var(--line-strong);
   border-style: dashed;
-  color: var(--muted);
+  color: var(--text-soft);
 }
 
 /* 行の「…」: 枠のない項目を縦に並べる普通のメニュー */

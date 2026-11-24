@@ -289,7 +289,20 @@ async function runDoctorFlow(browser) {
   await page.locator(".chart-head").click();
   await page.keyboard.press("Shift+Slash");
   await page.getByRole("dialog", { name: "ショートカット" }).getByText("次へ（確定 → 受付の状態 → 次の患者）").waitFor();
+  await page.getByRole("dialog", { name: "ショートカット" }).getByText(/OS 標準の音声入力/u).waitFor();
   await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();
+  // 操作検索（⌘K / Ctrl+K。#126）: 入力欄の中からでも開き、カルテの操作がキー付きで出る。Esc で元の欄へ戻る
+  await page.getByRole("textbox", { name: "主訴・所見", exact: true }).focus();
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "操作を探す" });
+  await palette.getByRole("combobox").fill("前回");
+  assert.match(await palette.getByRole("option").first().innerText(), /Do（前回のカルテを写す）[\s\S]*D/u);
+  await palette.getByRole("combobox").fill("眼圧");
+  await palette.getByRole("option", { name: /左のタブ：検査結果.*Shift\+6/u }).waitFor();
+  await palette.getByRole("option", { name: /検査依頼.*R/u }).waitFor();
+  await page.keyboard.press("Escape");
+  await palette.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "主訴・所見", "Esc returns to the field");
   await assertEditorPopoversFit(page);
   await assertEditorResponsiveB(page);
   await assertChartMainRep2(page);
@@ -422,6 +435,14 @@ async function runDoctorFlow(browser) {
   await page.locator(".chart-toast").getByRole("button", { name: "元に戻す" }).click();
   assert.equal(await page.getByRole("textbox", { name: "方針", exact: true }).inputValue(), "眼圧再検");
   await page.getByRole("textbox", { name: "方針", exact: true }).fill("点眼継続。");
+  // ⌘K の「Do」も D と同じ［Do］を開く
+  await page.locator(".chart-head").click();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog", { name: "操作を探す" }).getByRole("combobox").fill("前回");
+  await page.keyboard.press("Enter");
+  await doMenu.locator(".more-menu-list").waitFor();
+  assert.equal(await doMenu.getByRole("button", { name: "文章と処方" }).evaluate((node) => node === document.activeElement), true, "the palette Do focuses the first Do choice");
+  await page.keyboard.press("Escape");
   // 引き継いだ処方は Rp ごと「引継」（未確認）。次回予定はオーダーの「前回予定」として入る
   assert.equal(await page.locator(".rp-group.is-rx.is-carried").count(), 1);
   await page.locator(".rp-group.is-order").getByText("前回予定").first().waitFor();
@@ -644,6 +665,43 @@ async function runDoctorFlow(browser) {
   await page.getByRole("link", { name: "見本 花子" }).first().waitFor();
   await page.waitForFunction(() => !document.querySelector(".audit-range-line")?.textContent.includes("読み込み中"));
   assert.equal(await page.getByRole("cell", { name: "薬剤設定を保存" }).count(), 0, "the patient filter hides settings changes");
+
+  // #117: 左のメニューで切り替えると、ページの上に戻って見出しにカーソルが来る（ヘッダーの裏に隠れない）
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.locator(".settings-nav-item", { hasText: "経営データ集計" }).click();
+  await page.waitForURL(/#report$/u);
+  await page.waitForFunction(() => document.activeElement?.tagName === "H2" && document.activeElement.textContent.includes("経営データ集計"));
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  // #114: 今日より後・読めない日付は、打った文字を残して欄の下に理由を出し、直すまで集計を押せない
+  const reportFrom = page.getByLabel("集計の開始日");
+  const runReport = page.getByRole("button", { name: "集計する" });
+  const originalFrom = await reportFrom.inputValue();
+  await reportFrom.fill("2099/01/01");
+  await reportFrom.press("Tab");
+  assert.equal(await reportFrom.inputValue(), "2099/01/01", "the typed date is kept");
+  await page.locator(".date-input-error").filter({ hasText: "今日までの日付にしてください" }).waitFor();
+  assert.equal(await reportFrom.getAttribute("aria-invalid"), "true");
+  assert.equal(await runReport.isDisabled(), true, "the report cannot run with a wrong date");
+  await reportFrom.fill("2026/11/0x");
+  await reportFrom.press("Tab");
+  await page.locator(".date-input-error").filter({ hasText: /日付を読めません（例：\d{4}\/\d{2}\/\d{2}）/u }).waitFor();
+  assert.equal(await runReport.isDisabled(), true);
+  await reportFrom.fill(originalFrom);
+  await reportFrom.press("Tab");
+  await page.locator(".date-input-error").waitFor({ state: "detached" });
+  assert.equal(await runReport.isDisabled(), false);
+  // #125: 右上は画面の移動だけ。施設管理・操作記録・経営データ集計・暗室は利用者メニュー
+  assert.equal(await page.locator(".eh-tool-settings, .eh-tool-audit, .eh-tool-report, .eh-tool-dark").count(), 0);
+  await page.locator(".eh-user-button").click();
+  for (const name of ["施設管理", "セット管理", "操作記録", "経営データ集計"]) await page.locator(".eh-user-list").getByRole("link", { name, exact: true }).waitFor();
+  await page.locator(".eh-user-button").click();
+  // #126: どの画面でも Ctrl+K で画面移動を名前で探せる（Enter で実行）
+  await page.keyboard.press("Control+k");
+  const globalPalette = page.getByRole("dialog", { name: "操作を探す" });
+  await globalPalette.getByRole("combobox").fill("受付");
+  assert.match(await globalPalette.getByRole("option").first().innerText(), /受付画面/u);
+  await globalPalette.getByRole("combobox").press("Enter");
+  await page.waitForURL(/\/reception$/u);
 
   // 画像・紙カルテの取り込み（開発用のメモリ保管で同じ流れを通す）
   const fixtures = mkdtempSync(join(tmpdir(), "eye-smoke-"));
@@ -985,7 +1043,7 @@ async function runReceptionFlow(browser) {
   const page = await context.newPage();
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await login(page, "clerk");
+  await loginWithRetry(page, "clerk");
   await page.goto(`${baseUrl}/reception`);
   await page.getByRole("heading", { name: "受付", exact: true }).waitFor();
 

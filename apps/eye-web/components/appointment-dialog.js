@@ -14,7 +14,7 @@ import { birthWithEra } from "../lib/reception-table";
 import { countBySlot, outsideHoursNotice, slotsOfDay } from "../lib/booking-hours";
 import { pastDayLabel, sameDayBooking, shortDayLabel, splitBookings } from "../lib/reception-flow";
 import { RequiredMark } from "./field-label";
-import { DateInput } from "./date-input";
+import { DateInput, useDateErrors } from "./date-input";
 import { isImeKey } from "../lib/modal";
 import { receptionPrintHref, registerInitialFromQuery } from "../lib/reception-extras";
 import { ChevronIcon, EditIcon, PlusIcon } from "./chart-icons";
@@ -52,6 +52,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
   const [confirmCancel, setConfirmCancel] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const dates = useDateErrors(); // 予約日の欄が読めない・範囲外のあいだは登録しない（#114）
   // 当日受付で、API が「この日の予約があります」と返したときの予約（画面の一覧より新しい）
   const [conflictBooking, setConflictBooking] = useState(null);
   // 未登録の氏名だけの当日受付: 初診か再診か（選ぶまで受付できない）
@@ -167,6 +168,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
 
   async function submit(event) {
     event.preventDefault();
+    if (dates.any) return;
     setBusy(true);
     setError("");
     // 印刷のタブは押した直後に開いておく（保存を待ってから開くとポップアップとして止められる）
@@ -267,7 +269,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
         <div className="ap-row">
           <label className="ap-label" htmlFor="ap-date">予約日<RequiredMark /></label>
           <div className="ap-value ap-date">
-            <DateInput className="input" id="ap-date" onChange={(event) => setForm({ ...form, date: event.target.value })} required value={form.date} />
+            <DateInput className="input" id="ap-date" onChange={(event) => setForm({ ...form, date: event.target.value })} onInvalidChange={dates.track("date")} required value={form.date} />
             <button aria-expanded={calendarOpen} className="btn btn-ghost btn-sm" onClick={() => setCalendarOpen(true)} type="button">予約状況</button>
             {otherBooking ? (
               <span className="ap-same-day" role="status">
@@ -490,7 +492,7 @@ export function AppointmentDialog({ title, initial = {}, fixedPatient = null, ap
       </div>
       <div className="dialog-actions">
         <button className="btn btn-ghost" onClick={onCancel} type="button">キャンセル</button>
-        <button className="btn btn-primary" disabled={busy || (!patient && !editingItem && !(walkIn && unregisteredReady)) || !form.date || Boolean(dayBooking) || checkingBooking || (provisional && !visitKind)} title={submitHint} type="submit">{submitLabel}</button>
+        <button className="btn btn-primary" disabled={busy || (!patient && !editingItem && !(walkIn && unregisteredReady)) || !form.date || dates.any || Boolean(dayBooking) || checkingBooking || (provisional && !visitKind)} title={submitHint} type="submit">{submitLabel}</button>
       </div>
 
       {calendarOpen ? (

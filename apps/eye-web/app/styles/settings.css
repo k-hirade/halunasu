@@ -104,6 +104,20 @@
   margin: 4px 0 2px;
 }
 
+/* メニューで切り替えたときにカーソルを置く（#117）。上のヘッダーの裏に入らない */
+.settings-section-head h2 {
+  scroll-margin-top: calc(var(--nav-h) + 16px);
+}
+
+.settings-section-head h2:focus {
+  outline: none;
+}
+
+.settings-section-head h2:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .settings-section-head h2 {
   align-items: baseline;
   display: flex;
