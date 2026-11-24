@@ -75,6 +75,13 @@ const printMedia = (path) => ({ path, run: async (page) => { await page.emulateM
 const settingsRow = (path, index = 0) => ({ path, run: async (page) => { await page.locator(".master-row-open").nth(index).click(); await page.waitForTimeout(400); } });
 const settingsButton = (path, name) => ({ path, run: async (page) => { await page.getByRole("button", { name, exact: true }).click(); await page.waitForTimeout(400); } });
 const firstRp = (page) => page.locator(".rp-block, [aria-label^='処方 Rp']").first();
+// 確認が済んだ Rp は 1 行で出る（UX 3 の 122）。入力欄を撮るときは押して開く
+const openRp = async (page) => {
+  const rp = firstRp(page);
+  await rp.scrollIntoViewIfNeeded();
+  if (await rp.locator(".rp-compact").count()) await rp.locator(".rp-compact").click();
+  return rp;
+};
 
 const STATES = {
   // ログイン
@@ -277,8 +284,7 @@ const STATES = {
   "editor-rp": {
     path: editorPath,
     run: async (page) => {
-      const rp = firstRp(page);
-      await rp.scrollIntoViewIfNeeded();
+      const rp = await openRp(page);
       await rp.locator('summary[aria-label="用法"]').first().click();
       await page.waitForTimeout(300);
     }
@@ -286,9 +292,43 @@ const STATES = {
   "editor-rp-menu": {
     path: editorPath,
     run: async (page) => {
-      const rp = firstRp(page);
-      await rp.scrollIntoViewIfNeeded();
+      const rp = await openRp(page);
       await rp.locator("summary.rp-badge").first().click();
+      await page.waitForTimeout(300);
+    }
+  },
+  // UX 3 の 122: 確認が済んだ Rp の 1 行（数量・用法を入れてから畳む）
+  "editor-rp-compact": {
+    path: editorPath,
+    run: async (page) => {
+      const rp = await openRp(page);
+      // 引継の束は先に「継続」で確認する
+      if (await rp.getByRole("button", { name: "継続", exact: true }).count()) await rp.getByRole("button", { name: "継続", exact: true }).click();
+      if (await rp.locator(".rp-compact").count()) await rp.locator(".rp-compact").click();
+      const quantities = rp.getByLabel("数量", { exact: true });
+      for (let index = 0; index < await quantities.count(); index += 1) {
+        if (!(await quantities.nth(index).inputValue())) await quantities.nth(index).fill("1");
+      }
+      const usage = rp.locator("summary.usage-pill.is-missing");
+      if (await usage.count()) {
+        await usage.first().click();
+        await rp.getByRole("group", { name: "1日の回数" }).getByRole("button", { name: "2回" }).click();
+      }
+      await page.locator(".chart-head").click();
+      await rp.locator(".rp-collapse").click();
+      await rp.locator(".rp-compact").waitFor();
+      await page.waitForTimeout(300);
+    }
+  },
+  // UX 3 の 124: 次回の［検査▾］を開いた状態
+  "editor-next-exams": {
+    path: editorPath,
+    run: async (page) => {
+      const plan = page.locator("#sec-next-visit");
+      await plan.scrollIntoViewIfNeeded();
+      await plan.locator(".plan-exam-toggle").click();
+      await plan.locator(".plan-exam-panel").waitFor();
+      await page.locator(".plan-exam-panel").scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
     }
   },
@@ -989,6 +1029,12 @@ async function runJob(browser, storageState, paths, { name, state, width, height
   }
 }
 
+// 主訴・所見の「＋欄を追加」のメニューから欄を開く
+async function addChartField(page, name) {
+  await page.locator(".add-field-menu > summary").click();
+  await page.locator(".add-field-menu").getByRole("button", { name, exact: true }).click();
+}
+
 async function openDisplaySettings(page, view) {
   await openUserMenu(page, view);
   await page.getByRole("button", { name: "表示の設定" }).click();
@@ -1111,15 +1157,15 @@ async function prepare(browser) {
   }
   await page.getByRole("tab", { name: /^診療履歴/u }).click();
   // 眼別の所見（従来の欄）・説明・同意。撮影で見えるように入れておく
-  // 前回から写った所見があれば眼別の所見は畳んだまま出ている（空なら＋チップ）
-  if (await page.getByRole("button", { name: "眼別の所見", exact: true }).count()) await page.getByRole("button", { name: "眼別の所見", exact: true }).click();
+  // 前回から写った所見があれば眼別の所見は畳んだまま出ている（空なら「＋欄を追加」の中）
+  if (await page.locator('.add-field-menu [data-open="eyes"]').count()) await addChartField(page, "眼別の所見");
   else await page.locator("#field-eyes > summary").click();
   if (await page.getByRole("button", { name: "C/D 比", exact: true }).count()) await page.getByRole("button", { name: "C/D 比", exact: true }).click();
   await page.getByLabel("右眼 C/D 比").fill("0.6");
   await page.getByLabel("左眼 C/D 比").fill("0.7");
   if (await page.getByRole("button", { name: "その他", exact: true }).count()) await page.getByRole("button", { name: "その他", exact: true }).click();
   await page.getByLabel("右眼 その他", { exact: true }).fill("眼瞼・涙器 異常なし");
-  await page.getByRole("button", { name: "説明・同意", exact: true }).click();
+  await addChartField(page, "説明・同意");
   await page.getByRole("button", { name: "散瞳後の注意" }).click();
   await page.getByLabel("説明した相手").selectOption("patient");
   await page.getByLabel("同意", { exact: true }).selectOption("not_required");

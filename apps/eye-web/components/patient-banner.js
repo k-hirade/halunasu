@@ -19,21 +19,28 @@ const OUTCOME_LABELS = { "": "—", cured: "治癒", discontinued: "中止", tra
 // 患者の帯。アレルギーはどの画面でも必ず見える位置に出す。compact はカルテ・検査画面用の 1 行表示（病名は主病名 1 つ + 「ほか n件」）。
 // nameLink: 氏名を押すと患者ページを開く（カルテ画面）。compact では患者番号を氏名の横に必ず出す（狭い幅で 2 行目を隠しても残す）。
 // onOpenDiagnoses: 「アレルギー・病名・既往」の窓から病名タブを開く（病名の編集は病名タブだけ）。
-export function PatientBanner({ patient, profile, context, onProfileSaved, actions = null, sub = null, compact = false, leading = null, nameLink = false, onOpenDiagnoses = null }) {
+// onOpenLeft: カルテの左のタブを開く（カルテ画面）。渡すと「アレルギー未確認」は副作用等タブ、病名は病名タブを開くボタンになる。
+export function PatientBanner({ patient, profile, context, onProfileSaved, actions = null, sub = null, compact = false, leading = null, nameLink = false, onOpenDiagnoses = null, onOpenLeft = null }) {
   const [editing, setEditing] = useState(false);
   const active = (profile?.diagnoses || []).filter((item) => item.status !== "resolved");
   if (compact) active.sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
   const shown = compact ? 1 : 4;
   const flags = (
     <div className="patient-banner-flags">
-      <AllergyBadge collapsible={compact} profile={profile} />
+      <AllergyBadge collapsible={compact} onOpenUnknown={onOpenLeft ? () => onOpenLeft("allergy") : null} profile={profile} />
       <AdverseDrugBadge profile={profile} />
-      {active.slice(0, shown).map((item) => (
-        <span className={`tag ${isSuspectedDiagnosis(item) ? "tag-warn" : ""}`} key={item.diagnosisId || item.name}>
-          {item.primary ? "★" : ""}{EYE_LABELS[item.eye]} {item.name}{isSuspectedDiagnosis(item) ? "（疑い）" : ""}
-        </span>
-      ))}
-      {active.length > shown ? <span className="muted small" title={active.slice(shown).map((item) => item.name).join("、")}>ほか{active.length - shown}件</span> : null}
+      {active.slice(0, shown).map((item) => {
+        const className = `tag ${isSuspectedDiagnosis(item) ? "tag-warn" : ""}`;
+        const text = <>{item.primary ? "★" : ""}{EYE_LABELS[item.eye]} {item.name}{isSuspectedDiagnosis(item) ? "（疑い）" : ""}</>;
+        return onOpenLeft ? (
+          <button className={`${className} banner-dx-link`} key={item.diagnosisId || item.name} onClick={() => onOpenLeft("diagnoses")} title="病名タブを開く" type="button">{text}</button>
+        ) : <span className={className} key={item.diagnosisId || item.name}>{text}</span>;
+      })}
+      {active.length > shown ? (
+        onOpenLeft ? (
+          <button className="link-button muted small banner-dx-more" onClick={() => onOpenLeft("diagnoses")} title={active.slice(shown).map((item) => item.name).join("、")} type="button">ほか{active.length - shown}件</button>
+        ) : <span className="muted small" title={active.slice(shown).map((item) => item.name).join("、")}>ほか{active.length - shown}件</span>
+      ) : null}
       {context?.canEditProfile ? (
         <button aria-label="アレルギー・病名" className="btn btn-chip" onClick={() => setEditing(true)} title="アレルギー・病名・既往を編集" type="button">{compact ? "編集" : "アレルギー・病名"}</button>
       ) : null}
@@ -75,7 +82,8 @@ export function PatientBanner({ patient, profile, context, onProfileSaved, actio
 }
 
 // collapsible: カルテ・検査の 1 行の帯用。長いときは省略して 1 行に収め、押すと全文を出す（もう一度押すと戻す）
-export function AllergyBadge({ profile, collapsible = false }) {
+// onOpenUnknown: 渡すと「アレルギー未確認」を押せるようにする（カルテでは左の副作用等タブを開く）
+export function AllergyBadge({ profile, collapsible = false, onOpenUnknown = null }) {
   const [open, setOpen] = useState(false);
   if (!profile) return null;
   if (profile.allergies?.length) {
@@ -101,6 +109,7 @@ export function AllergyBadge({ profile, collapsible = false }) {
     );
   }
   if (profile.noKnownAllergies) return <span className="allergy-badge is-none">アレルギーなし（確認済み）</span>;
+  if (onOpenUnknown) return <button className="allergy-badge is-unknown is-link" onClick={onOpenUnknown} title="副作用等タブで確認する" type="button">アレルギー未確認</button>;
   return <span className="allergy-badge is-unknown">アレルギー未確認</span>;
 }
 

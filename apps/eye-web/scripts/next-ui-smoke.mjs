@@ -137,8 +137,12 @@ async function runDoctorFlow(browser) {
   await page.getByRole("dialog").getByLabel("診療日", { exact: true }).fill("2026-07-28");
   await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();
   await page.locator(".chart-date").filter({ hasText: "2026/07/28" }).waitFor();
-  await page.getByRole("button", { name: "主訴", exact: true }).click();
+  await addChartField(page, "主訴");
   await page.getByRole("textbox", { name: "主訴", exact: true }).fill("緑内障の定期検査");
+  // UX 3 の 119: 患者バーの「アレルギー未確認」を押すと左の副作用等タブが開く
+  await page.locator(".patient-banner").getByRole("button", { name: "アレルギー未確認" }).click();
+  assert.equal(await page.getByRole("tab", { name: "副作用等" }).getAttribute("aria-selected"), "true", "the unknown-allergy flag opens the 副作用等 tab");
+  await page.getByRole("tab", { name: /^診療履歴/u }).click();
   // 検査値は検査ページで入る（ここでは記録を API で入れる）。カルテには読み取りの帯で出る
   await page.getByText("保存済み").waitFor({ timeout: 15_000 });
   await addExamRecord(page, firstEncounterId, {
@@ -187,6 +191,9 @@ async function runDoctorFlow(browser) {
   await page.locator(".chart-head-dx").getByText(/原発開放隅角緑内障/u).waitFor();
   // 次回（週）と次回予定（トプコン: 項目 × 部位、すべて右）
   await page.getByLabel("次回まで（週）").fill("12");
+  // 次回は 1 行。検査の表・プリセットは［検査▾］の中
+  assert.equal(await page.getByRole("group", { name: "予定のプリセット" }).count(), 0, "presets are behind the 検査 menu");
+  await page.locator(".plan-exam-toggle").click();
   await page.getByRole("group", { name: "予定のプリセット" }).getByRole("button", { name: "視・圧", exact: true }).click();
   await page.getByRole("group", { name: "部位を一括で変える" }).getByRole("button", { name: "すべて右" }).click();
   assert.equal(await page.getByRole("group", { name: "視力検査の部位" }).getByRole("button", { name: "右" }).getAttribute("aria-pressed"), "true");
@@ -233,7 +240,7 @@ async function runDoctorFlow(browser) {
   assert.equal(await page.getByRole("tab", { name: "セット" }).getAttribute("aria-selected"), "false", "digit keys do nothing while typing");
   await findingsText.press("Backspace");
   // 眼別の所見（従来の欄。空なら＋チップ）。「空欄を異常なし」は追加の欄を埋めない
-  await page.getByRole("button", { name: "眼別の所見", exact: true }).click();
+  await addChartField(page, "眼別の所見");
   await page.getByRole("button", { name: "C/D 比", exact: true }).click();
   await page.getByLabel("右眼 C/D 比").fill("0.7");
   await page.getByRole("button", { name: "その他", exact: true }).click();
@@ -243,9 +250,9 @@ async function runDoctorFlow(browser) {
   assert.equal(await page.getByLabel("左眼 前眼部").inputValue(), "異常なし");
   assert.equal(await page.getByLabel("左眼 その他", { exact: true }).inputValue(), "", "normal-fill must not touch the added findings");
   // 方針・説明・同意（＋チップ）と点眼アドヒアランス（処方の下）
-  await page.getByRole("button", { name: "評価・方針", exact: true }).click();
+  await addChartField(page, "評価・方針");
   await page.getByRole("textbox", { name: "方針", exact: true }).fill("点眼継続");
-  await page.getByRole("button", { name: "説明・同意", exact: true }).click();
+  await addChartField(page, "説明・同意");
   await page.getByRole("button", { name: "散瞳後の注意" }).click();
   await page.getByLabel("同意", { exact: true }).selectOption("not_required");
   await page.getByRole("group", { name: "点眼アドヒアランス" }).getByRole("button", { name: "時々忘れる" }).click();
@@ -366,7 +373,7 @@ async function runDoctorFlow(browser) {
   assert.equal(await page.getByLabel("右眼 その他", { exact: true }).inputValue(), "眼瞼腫脹なし");
   assert.equal(await page.getByLabel("右眼 C/D 比").inputValue(), "", "C/D is re-measured");
   assert.equal(await page.locator(".findings-hint").filter({ hasText: "前回 0.7" }).count(), 1);
-  await page.getByRole("button", { name: "説明・同意", exact: true }).waitFor();
+  await page.locator('.add-field-menu [data-open="counselling"]').waitFor({ state: "attached" });
   // 引き継いだ処方は Rp ごと「引継」（未確認）。次回予定はオーダーの「前回予定」として入る
   assert.equal(await page.locator(".rp-group.is-rx.is-carried").count(), 1);
   await page.locator(".rp-group.is-order").getByText("前回予定").first().waitFor();
@@ -2169,6 +2176,12 @@ async function addExamRecord(page, encounterId, values) {
   }, { encounterId, values });
 }
 
+// 主訴・所見の「＋欄を追加」のメニューから欄を開く
+async function addChartField(page, name) {
+  await page.locator(".add-field-menu > summary").click();
+  await page.locator(".add-field-menu").getByRole("button", { name, exact: true }).click();
+}
+
 async function drawStroke(page) {
   const canvas = page.locator(".sketch-dialog .sketch-canvas").first();
   // hover で画面内に入れてから座標を取り直す（固定ヘッダーの下に隠れないよう中央付近を使う）。
@@ -2492,6 +2505,36 @@ async function assertChartMainRep2(page) {
   assert.equal(await bar.getByRole("button", { name: "送信", exact: true }).isDisabled(), true, "send waits for a finalized chart");
   // カルテガイド: 主訴（自由記載あり）は入力済み
   assert.match(await page.getByRole("navigation", { name: "カルテガイド" }).getByRole("button", { name: /^主訴/u }).getAttribute("class"), /is-done/u);
+  // UX 3 の 118: チップを押すと欄を開いてカーソルが入り、右のオーダー欄の区分も合う。チップは中央の上に固定
+  {
+    const guideNav = page.getByRole("navigation", { name: "カルテガイド" });
+    const focused = (label) => page.waitForFunction((name) => document.activeElement?.getAttribute("aria-label") === name, label);
+    const rightTab = (name) => page.locator(".chart-right").getByRole("tab", { name, exact: true }).getAttribute("aria-selected");
+    await guideNav.getByRole("button", { name: /^方針/u }).click();
+    await focused("評価");
+    await guideNav.getByRole("button", { name: /^主訴/u }).click();
+    await focused("主訴");
+    await guideNav.getByRole("button", { name: /^所見/u }).click();
+    await focused("主訴・所見");
+    await guideNav.getByRole("button", { name: /^処方/u }).click();
+    await focused("オーダーを検索");
+    assert.equal(await rightTab("投薬"), "true", "処方 → 投薬");
+    await guideNav.getByRole("button", { name: /^処置/u }).click();
+    await page.waitForFunction(() => document.querySelector(".chart-right [role='tab'][aria-selected='true']")?.textContent.trim() === "処置");
+    assert.equal(await rightTab("処置"), "true", "処置 → 処置");
+    await guideNav.getByRole("button", { name: /^次回/u }).click();
+    await focused("次回まで（週）");
+    await page.locator(".chart-center").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await page.waitForTimeout(200);
+    const [navBox, centerBox] = [await guideNav.boundingBox(), await page.locator(".chart-center").boundingBox()];
+    assert.ok(Math.abs(navBox.y - centerBox.y) < 4, `the guide stays at the top of the chart (${navBox.y} vs ${centerBox.y})`);
+    await page.locator(".chart-center").evaluate((element) => { element.scrollTop = 0; });
+    // UX 3 の 119: 患者バーの病名を押すと病名タブ（見たあとは元のタブに戻す）
+    const leftBefore = await page.locator(".chart-left .pane-tab[aria-selected='true']").innerText();
+    await page.locator(".patient-banner .banner-dx-link").first().click();
+    assert.equal(await page.getByRole("tab", { name: "病名" }).getAttribute("aria-selected"), "true", "a banner diagnosis opens the 病名 tab");
+    await page.locator(".chart-left .pane-tab").filter({ hasText: leftBefore.trim().split(/\s/u)[0].replace(/\d+$/u, "") }).first().click();
+  }
   // 検査の帯は畳める（もう一度押すと開く）
   await page.getByRole("button", { name: "検査の欄を畳む" }).click();
   await page.locator(".exam-band.is-collapsed").waitFor();

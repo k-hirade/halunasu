@@ -7,17 +7,15 @@ import { CounsellingFields, PatientHistoryLine, previousCdHint } from "./encount
 import { NumberField } from "./exam-inputs";
 import { SketchEditDialog, SketchTemplateDialog, SketchThumb } from "./sketch-pad";
 import { EYE_LABELS } from "../lib/format";
-import { ChevronIcon, PlusIcon, TrashIcon } from "./chart-icons";
+import { ChevronIcon, MoreIcon, PlusIcon, TrashIcon } from "./chart-icons";
 
 const SIDES = ["od", "os"];
-const FONT_KEY = "halunasu-eye-findings-font";
-const FONT_SIZES = [13, 14, 16, 18, 20];
 const MAX_SKETCHES = 8;
 // 「空欄を異常なし」の対象（追加の欄 その他・C/D・隅角・両眼全体は対象にしない）
 const NORMAL_PARTS = ["anterior", "lens", "fundus"];
 const SHAFFER_GRADES = ["0", "1", "2", "3", "4"];
 
-// 空なら「＋」チップに畳む追加の欄（値が 1 つでもあれば開いたまま。一度開いたらこの画面のあいだは閉じない）
+// 空なら「＋欄を追加」のメニューに畳む追加の欄（値が 1 つでもあれば開いたまま。一度開いたらこの画面のあいだは閉じない）
 const OPTIONAL = [
   ["chief", "主訴"],
   ["history", "現病歴・経過"],
@@ -27,13 +25,20 @@ const OPTIONAL = [
   ["staff-note", "スタッフメモ"]
 ];
 
-function readFontSize() {
-  try {
-    const value = Number(window.localStorage.getItem(FONT_KEY));
-    return FONT_SIZES.includes(value) ? value : 14;
-  } catch {
-    return 14;
-  }
+// 外から追加の欄を開いてカーソルを入れる（カルテガイドの「方針」など）
+const OPEN_FIELD_EVENT = "halunasu-chart-open-field";
+export function openFindingsField(key) {
+  window.dispatchEvent(new CustomEvent(OPEN_FIELD_EVENT, { detail: { key } }));
+}
+
+// 列の見出しの「…」メニュー（全消去など、たまにしか使わない操作をまとめる）
+export function ColumnMoreMenu({ label, children }) {
+  return (
+    <details className="more-menu col-more-menu">
+      <summary aria-label={label} className="col-tool" title={label}><MoreIcon /></summary>
+      <div className="more-menu-list">{children}</div>
+    </details>
+  );
 }
 
 function findingsFilled(findings = {}) {
@@ -60,16 +65,9 @@ export function CarriedMark({ content, keys, label, editable, update }) {
 export function FindingsColumn({
   content, update, replaceContent, editable, previous, profile, onEditHistory, textareaRef, onDropCopy, onClearText, templates = []
 }) {
-  const [fontSize, setFontSize] = useState(14);
   const [opened, setOpened] = useState(() => new Set());
   const [sketchDialog, setSketchDialog] = useState(null);
   const [dropping, setDropping] = useState(false);
-  useEffect(() => { setFontSize(readFontSize()); }, []);
-  const changeFont = (delta) => {
-    const index = Math.min(FONT_SIZES.length - 1, Math.max(0, FONT_SIZES.indexOf(fontSize) + delta));
-    setFontSize(FONT_SIZES[index]);
-    try { window.localStorage.setItem(FONT_KEY, String(FONT_SIZES[index])); } catch { /* 覚えられない環境では毎回 14 */ }
-  };
 
   const filled = useMemo(() => ({
     chief: Boolean(content.chiefComplaint),
@@ -88,6 +86,11 @@ export function FindingsColumn({
     setOpened((current) => new Set([...current, key]));
     requestAnimationFrame(() => document.getElementById(`field-${key}`)?.querySelector("textarea, input, select")?.focus());
   };
+  useEffect(() => {
+    const onOpen = (event) => { if (OPTIONAL.some(([key]) => key === event.detail?.key)) open(event.detail.key); };
+    window.addEventListener(OPEN_FIELD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_FIELD_EVENT, onOpen);
+  }, []);
 
   function onDrop(event) {
     const raw = event.dataTransfer.getData(COPY_DRAG_TYPE);
@@ -120,16 +123,17 @@ export function FindingsColumn({
         setDropping(true);
       }}
       onDrop={onDrop}
-      style={{ "--findings-fs": `${fontSize}px` }}
     >
       <div className="chart-col-head">
         <h2 id="findings-col-heading">主訴・所見</h2>
-        <span className="col-tools" role="toolbar" aria-label="主訴・所見の表示">
-          <button aria-label="文字を小さく" className="col-tool" disabled={fontSize === FONT_SIZES[0]} onClick={() => changeFont(-1)} type="button">A−</button>
-          <span className="col-tool-value" aria-label="文字の大きさ">{fontSize}</span>
-          <button aria-label="文字を大きく" className="col-tool" disabled={fontSize === FONT_SIZES.at(-1)} onClick={() => changeFont(1)} type="button">A＋</button>
+        {/* 文字の大きさは「表示の設定」で変える。全消去は「…」の中 */}
+        <span className="col-tools" role="toolbar" aria-label="主訴・所見の操作">
           {editable && templates.length ? <TemplateMenu onInsert={(text) => update(["findingsText"], insertAtCursor(textareaRef?.current, content.findingsText, text))} templates={templates} /> : null}
-          {editable && content.findingsText ? <button aria-label="主訴・所見の自由記載を消す" className="col-tool" onClick={onClearText} type="button"><TrashIcon /></button> : null}
+          {editable && content.findingsText ? (
+            <ColumnMoreMenu label="主訴・所見のその他の操作">
+              <button className="btn btn-ghost danger-text" onClick={(event) => { closeMenu(event); onClearText(); }} type="button"><TrashIcon />自由記載を消す</button>
+            </ColumnMoreMenu>
+          ) : null}
         </span>
       </div>
       <div className="chart-col-body">
@@ -198,9 +202,14 @@ export function FindingsColumn({
         ) : null}
         {editable && OPTIONAL.some(([key]) => !isOpen(key)) ? (
           <div className="add-chips">
-            {OPTIONAL.filter(([key]) => !isOpen(key)).map(([key, label]) => (
-              <button className="add-chip" data-open={key} key={key} onClick={() => open(key)} type="button"><PlusIcon />{label}</button>
-            ))}
+            <details className="more-menu add-field-menu">
+              <summary className="add-chip"><PlusIcon />欄を追加</summary>
+              <div className="more-menu-list">
+                {OPTIONAL.filter(([key]) => !isOpen(key)).map(([key, label]) => (
+                  <button className="btn btn-ghost" data-open={key} key={key} onClick={(event) => { closeMenu(event); open(key); }} type="button">{label}</button>
+                ))}
+              </div>
+            </details>
           </div>
         ) : null}
       </div>

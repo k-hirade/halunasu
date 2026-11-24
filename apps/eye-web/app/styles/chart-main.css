@@ -909,3 +909,194 @@ button.phrase-tile:hover:not(:disabled) {
     box-shadow: 0 0 0 2px var(--amber-line);
   }
 }
+
+/* ---- UX 3 の 118: カルテガイドは中央の上に固定する（スクロールしても押せる） ---- */
+@media (min-width: 768px) and (min-height: 501px) {
+  .chart-head:has(+ .chart-guide) {
+    border-bottom: 0;
+    margin-bottom: 0;
+  }
+
+  .chart-guide {
+    background: var(--page);
+    border-bottom: 1px solid var(--line);
+    margin: 0 -12px 8px;
+    padding: 4px 12px 6px;
+    position: sticky;
+    top: -8px;
+    z-index: 6;
+  }
+}
+
+/* ---- UX 3 の 120: 押せない表示（外来 再診・保存済み・未確定・前回から・引継・予定）は枠と塗りを外す。押せるものだけ枠付き ---- */
+.chart-head .chart-tab,
+.chart-head .save-state,
+.chart-head .tag,
+.carried-mark .tag,
+.rp-row .rx-carried-tag,
+.rp-row .rp-plan-tag,
+.rp-row .rp-status .tag {
+  background: none;
+  border-color: transparent;
+  border-radius: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* 患者の帯の病名は押すと病名タブ（押せるので枠付きのまま） */
+.tag.banner-dx-link,
+.allergy-badge.is-link {
+  cursor: pointer;
+  font-family: inherit;
+  line-height: inherit;
+}
+
+.tag.banner-dx-link:hover,
+.allergy-badge.is-link:hover {
+  border-color: currentColor;
+}
+
+/* ---- UX 3 の 123: 列の見出しの「…」と「＋欄を追加」のメニュー ---- */
+.col-more-menu > summary.col-tool,
+.add-field-menu > summary {
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
+  list-style: none;
+}
+
+.col-more-menu > summary::-webkit-details-marker,
+.add-field-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.col-more-menu .more-menu-list .btn,
+.add-field-menu .more-menu-list .btn {
+  gap: 6px;
+  justify-content: flex-start;
+}
+
+.add-field-menu .more-menu-list {
+  left: 0;
+  right: auto;
+}
+
+/* ---- UX 3 の 122: 確認が済んだ処方の束は 1 行（押すと入力欄に開く） ---- */
+.rp-group.is-rx.is-compact {
+  padding: 0;
+}
+
+.rp-compact {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.rp-compact:hover {
+  background: var(--surface-muted);
+}
+
+.rp-compact .rp-badge {
+  margin-right: 0;
+}
+
+.rp-compact-names {
+  flex: 1 1 auto;
+  font-weight: var(--fw-medium);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rp-compact-sum {
+  color: var(--text-soft);
+  flex: 0 1 auto;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.rp-compact > svg {
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.rp-compact-comment {
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  margin: 0;
+  padding: 0 8px 4px 40px;
+}
+
+.col-tool.rp-collapse {
+  margin-left: auto;
+}
+
+.col-tool.rp-collapse + .rp-delete {
+  margin-left: 0;
+}
+
+/* 列が狭いときは、まとめの文を名前の下の行に落とす */
+@container (max-width: 520px) {
+  .rp-compact {
+    flex-wrap: wrap;
+  }
+
+  .rp-compact-sum {
+    order: 3;
+    padding-left: 40px;
+    white-space: normal;
+    width: 100%;
+  }
+}
+
+/* ---- UX 3 の 124: 次回は 1 行。［検査▾］で表・プリセット・追加・メモを下に開く ---- */
+.btn.btn-chip.plan-exam-toggle {
+  align-items: center;
+  display: inline-flex;
+  gap: 2px;
+}
+
+.plan-exam-panel {
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.plan-exam-text {
+  color: var(--text-soft);
+}
+
+/* 次回の 1 行を詰める（列が広ければ 1 行に収まる） */
+.rp-plan-head {
+  gap: 4px 6px;
+}
+
+.rp-plan-head .input.input-short {
+  width: 4em;
+}
+
+.rp-plan-head .btn.btn-chip {
+  font-size: var(--fs-xs);
+  min-height: 28px;
+  padding: 0 8px;
+}
+
+.rp-plan-head .rp-badge.is-plan {
+  margin-right: 0;
+}
+
+@media (max-width: 1279px), (pointer: coarse) {
+  .rp-plan-head .btn.btn-chip {
+    min-height: 32px;
+  }
+}

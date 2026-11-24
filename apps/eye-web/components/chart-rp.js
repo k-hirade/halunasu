@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { calculateEyeDropBottles, groupRps, planItemsFromPreset, setPlanItemsEye, mergePlanItems } from "@halunasu/eye-core";
 import { PLAN_ITEM_EYE_LABELS, RP_SHARED_FIELDS } from "@halunasu/eye-contracts";
@@ -13,11 +13,12 @@ import { pointsLabel, useMasterLookup } from "./chart-points";
 import { RpCommentDialog } from "./encounter-dialogs";
 import { Modal } from "./modal";
 import { opticalSummaryLines } from "../lib/optical-summary";
-import { CarriedMark } from "./chart-findings";
+import { CarriedMark, ColumnMoreMenu } from "./chart-findings";
 import { addDays, COMMON_USAGES, EYE_LABELS, formatShortDate } from "../lib/format";
 import { closedDayNotice } from "../lib/booking-hours";
 import { useClinicSchedule } from "./use-clinic-hours";
 import { displayDrugName } from "../lib/drug-name";
+import { rpItemLabels, rpNeedsReview, rpSummary } from "../lib/rp-compact";
 import { ChevronIcon, CloseIcon, TrashIcon } from "./chart-icons";
 
 const EYE_CHOICES = [["od", "R"], ["os", "L"], ["ou", "両"]];
@@ -106,7 +107,11 @@ export function ActsColumn({
       <div className="chart-col-head">
         <h2 id="acts-heading">処置・行為</h2>
         {editable && !empty ? (
-          <button aria-label="処置・行為をすべて消す" className="col-tool" onClick={onClearAll} title="処方・検査処置・眼鏡をすべて消す" type="button"><TrashIcon /></button>
+          <span className="col-tools">
+            <ColumnMoreMenu label="処置・行為のその他の操作">
+              <button className="btn btn-ghost danger-text" onClick={(event) => { closeMenu(event); onClearAll(); }} title="処方・検査処置・眼鏡をすべて消す" type="button"><TrashIcon />すべて消す</button>
+            </ColumnMoreMenu>
+          </span>
         ) : null}
       </div>
       <div className="chart-col-body">
@@ -202,6 +207,23 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
   const notIssued = group.items.length > 0 && group.items.every(({ row }) => row.issued === false);
   const [commentOpen, setCommentOpen] = useState(false);
   const injection = head.kind === "injection";
+  // 確認が済んだ束は 1 行で出す。要確認・追加したばかり・選択中の束は開く。入力中に閉じないよう、開いたら自分で畳むまで開いたまま
+  // （引継を確認したとき、束の外で確認したなら畳む）
+  const groupRef = useRef(null);
+  const invalidHere = Boolean(invalid?.field?.startsWith("prescriptions.") && indexes.has(Number(invalid.field.split(".")[1])));
+  const needsReview = rpNeedsReview(group) || invalidHere;
+  const [open, setOpen] = useState(() => needsReview || justAdded || selected);
+  useEffect(() => { if (needsReview || justAdded || selected) setOpen(true); }, [needsReview, justAdded, selected]);
+  const wasCarried = useRef(carried);
+  useEffect(() => {
+    if (wasCarried.current && !carried && !needsReview && !groupRef.current?.contains(document.activeElement)) setOpen(false);
+    wasCarried.current = carried;
+  }, [carried, needsReview]);
+  const compact = editable && !open && !needsReview && !justAdded && !selected;
+  function expand() {
+    setOpen(true);
+    requestAnimationFrame(() => groupRef.current?.querySelector("input, summary.usage-pill, select")?.focus());
+  }
   // 欄の横に出す誤り（保存で API に弾かれた欄）。範囲外の入力は NumberField が欄の下で知らせる
   function problemOf(key, index = null) {
     if (!invalid?.field) return "";
@@ -260,12 +282,28 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
   }
 
   const badge = RX_BADGES[head.kind] || "薬";
+  if (compact) {
+    const names = rpItemLabels(group);
+    const summary = rpSummary(group);
+    return (
+      <div aria-label={`処方 Rp${number}`} className="rp-group is-rx is-compact" data-rp={group.rpId} ref={groupRef} role="group">
+        <button aria-expanded="false" aria-label={`Rp${number}を開く（${names.join("、")} ${summary}）`} className="rp-compact" onClick={expand} title="押すと入力欄を開きます" type="button">
+          <span className="rp-badge">{badge}</span>
+          <span className="rp-compact-names">{names.join("、")}</span>
+          <span className="rp-compact-sum">{summary}</span>
+          <ChevronIcon size={14} />
+        </button>
+        {group.comments.map(({ row, index }) => <p className="rp-compact-comment" key={index}>※ {row.text}</p>)}
+      </div>
+    );
+  }
   return (
     <div
       aria-label={`処方 Rp${number}`}
       className={`rp-group is-rx${selected ? " is-selected" : ""}${carried ? " is-carried" : ""}${notIssued ? " is-not-issued" : ""}${justAdded ? " is-just-added" : ""}`}
       data-rp={group.rpId}
       onClick={(event) => { if (editable && !event.target.closest("input, select, button, summary, textarea, a, details")) onSelect(); }}
+      ref={groupRef}
       role="group"
       title={editable ? (selected ? "選択中: 右のオーダーで選んだ薬はこの Rp に入ります（もう一度押すと解除）" : "押して選ぶと、右のオーダーで選んだ薬をこの Rp に入れます") : undefined}
     >
@@ -388,7 +426,10 @@ function RxGroup({ group, number, content, update, editable, drugPresets, nextDa
             <button className="btn btn-chip rp-days-all" onClick={() => setAllDays(head.days)} title="すべての処方の日数をこの日数にそろえる" type="button">一括反映</button>
           ) : null}
           {carried && editable ? (
-            <button className="btn btn-chip" onClick={() => setShared({})} title="この束を今回の処方として確認します" type="button">継続</button>
+            <button className="btn btn-chip" onClick={() => { setShared({}); setOpen(false); }} title="この束を今回の処方として確認します" type="button">継続</button>
+          ) : null}
+          {editable && !needsReview && !selected ? (
+            <button aria-label={`Rp${number}を1行にする`} className="col-tool rp-collapse" onClick={() => setOpen(false)} title="1 行の表示に畳む" type="button"><ChevronIcon dir="up" size={14} /></button>
           ) : null}
           {editable ? <button aria-label={`Rp${number}を削除`} className="col-tool rp-delete" onClick={removeGroup} title="この束を削除" type="button"><TrashIcon /></button> : null}
         </span>
@@ -529,6 +570,10 @@ export function NextPlan({ content, update, editable, catalog, encounterDate, su
     setItems(mergePlanItems(items, [{ code: item.code, name: item.name, eye: item.requiresEye === false ? "none" : "ou" }]));
     setCode("");
   };
+  // 次回は「次回 ［4］週後 ［検査▾］」の 1 行。検査の表・部位の一括・プリセット・追加・メモは［検査▾］を押すと下に開く
+  const [examOpen, setExamOpen] = useState(false);
+  const itemText = items.map((item) => `${item.name || item.code}${item.eye && item.eye !== "none" ? `（${PLAN_ITEM_EYE_LABELS[item.eye]}）` : ""}`).join("・");
+  const showSuggestion = editable && suggestion && suggestion.intervalWeeks !== weeks && !(suggestion.basis === "default" && weeks);
   return (
     <div className="rp-group is-plan" id="sec-next-visit">
       <div className="rp-plan-head">
@@ -538,69 +583,69 @@ export function NextPlan({ content, update, editable, catalog, encounterDate, su
           {editable ? <input aria-label="次回まで（週）" className="input input-num input-short" inputMode="decimal" min="0" onChange={(event) => update(["nextVisit", "intervalWeeks"], parseNumber(event.target.value))} type="number" value={weeks ?? ""} /> : <span>{weeks ?? "—"}</span>}
           <span>週後</span>
         </label>
+        {/* 候補は押すとそのまま入る（候補と採用を 1 つにした） */}
+        {showSuggestion ? (
+          <button className="link-button small plan-suggest" onClick={() => update(["nextVisit", "intervalWeeks"], suggestion.intervalWeeks)} title={`${suggestion.explanation}（押すと入れます）`} type="button">候補 {suggestion.intervalWeeks}週</button>
+        ) : null}
+        {editable ? (
+          <button aria-controls="next-plan-exams" aria-expanded={examOpen} className="btn btn-chip plan-exam-toggle" onClick={() => setExamOpen(!examOpen)} title={[itemText, nextVisit.note].filter(Boolean).join("\n") || "次回の検査を選ぶ"} type="button">
+            検査{items.length ? ` ${items.length}` : ""}<ChevronIcon dir={examOpen ? "up" : "down"} size={12} />
+          </button>
+        ) : items.length ? <span className="small plan-exam-text">検査 {itemText}</span> : null}
         {nextDate ? <span className="muted small">{formatShortDate(nextDate)}</span> : null}
         {closedNote ? <span className="rp-plan-closed" role="status">{closedNote}</span> : null}
         {bookAction}
       </div>
       <CarriedMark content={content} editable={editable} keys={["nextVisit"]} label="次回" update={update} />
-      {editable ? (
-        <input aria-label="次回のメモ" className="input rp-plan-note" maxLength={200} onChange={(event) => update(["nextVisit", "note"], event.target.value)} placeholder="メモ（例: 視野検査予定）" value={nextVisit.note || ""} />
-      ) : nextVisit.note ? <p className="small">{nextVisit.note}</p> : null}
-      {editable && suggestion && suggestion.intervalWeeks !== weeks && !(suggestion.basis === "default" && weeks) ? (
-        <div className="suggestion">
-          <span>候補 <strong>{suggestion.intervalWeeks}週後</strong> <span className="muted small">{suggestion.explanation}</span></span>
-          <button className="btn btn-chip" onClick={() => update(["nextVisit", "intervalWeeks"], suggestion.intervalWeeks)} type="button">採用</button>
+      {!editable && nextVisit.note ? <p className="small">{nextVisit.note}</p> : null}
+      {editable && examOpen ? (
+        <div aria-label="次回の診療予定" className="plan-items plan-exam-panel" id="next-plan-exams" role="group">
+          {items.length ? (
+            <table className="plan-table">
+              <thead>
+                <tr><th scope="col">診療項目</th><th scope="col">部位</th><th aria-label="削除" scope="col" /></tr>
+              </thead>
+              <tbody>
+                {items.map((item, index) => (
+                  <tr key={`${item.code || item.name}-${index}`}>
+                    <td>{item.name || item.code}</td>
+                    <td>
+                      <EyeSegment
+                        ariaLabel={`${item.name || item.code}の部位`}
+                        choices={PLAN_EYES.map((eye) => [eye, PLAN_ITEM_EYE_LABELS[eye]])}
+                        editable={editable}
+                        onChange={(eye) => setItems(items.map((entry, entryIndex) => (entryIndex === index ? { ...entry, eye: eye || "none" } : entry)))}
+                        value={item.eye || "none"}
+                      />
+                    </td>
+                    <td><button aria-label={`${item.name || item.code}を予定から削除`} className="rp-x" onClick={() => setItems(items.filter((_, entryIndex) => entryIndex !== index))} type="button"><CloseIcon size={14} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="muted small">次回の検査予定はありません。</p>}
+          {items.length ? (
+            <div aria-label="部位を一括で変える" className="plan-all" role="group">
+              {PLAN_EYES.map((eye) => (
+                <button className="btn btn-chip" key={eye} onClick={() => setItems(setPlanItemsEye(items, eye))} type="button">すべて{PLAN_ITEM_EYE_LABELS[eye]}</button>
+              ))}
+            </div>
+          ) : null}
+          <div aria-label="予定のプリセット" className="plan-presets" role="group">
+            {planPresets.map((preset) => (
+              <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.presetId)} type="button">{preset.label}</button>
+            ))}
+          </div>
+          <div className="add-row plan-add">
+            <select aria-label="予定に足す検査" className="input grow" onChange={(event) => setCode(event.target.value)} value={code}>
+              <option value="">検査・処置を選ぶ</option>
+              {catalog.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+            </select>
+            <button className="btn btn-ghost" disabled={!code} onClick={addItem} type="button">予定に追加</button>
+          </div>
+          <input aria-label="次回のメモ" className="input rp-plan-note" maxLength={200} onChange={(event) => update(["nextVisit", "note"], event.target.value)} placeholder="メモ（例: 視野検査予定）" value={nextVisit.note || ""} />
         </div>
       ) : null}
-      <div className="plan-items" aria-label="次回の診療予定">
-        {items.length ? (
-          <table className="plan-table">
-            <thead>
-              <tr><th scope="col">診療項目</th><th scope="col">部位</th>{editable ? <th aria-label="削除" scope="col" /> : null}</tr>
-            </thead>
-            <tbody>
-              {items.map((item, index) => (
-                <tr key={`${item.code || item.name}-${index}`}>
-                  <td>{item.name || item.code}</td>
-                  <td>
-                    <EyeSegment
-                      ariaLabel={`${item.name || item.code}の部位`}
-                      choices={PLAN_EYES.map((eye) => [eye, PLAN_ITEM_EYE_LABELS[eye]])}
-                      editable={editable}
-                      onChange={(eye) => setItems(items.map((entry, entryIndex) => (entryIndex === index ? { ...entry, eye: eye || "none" } : entry)))}
-                      value={item.eye || "none"}
-                    />
-                  </td>
-                  {editable ? <td><button aria-label={`${item.name || item.code}を予定から削除`} className="rp-x" onClick={() => setItems(items.filter((_, entryIndex) => entryIndex !== index))} type="button"><CloseIcon size={14} /></button></td> : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : <p className="muted small">次回の検査予定はありません。</p>}
-        {editable ? (
-          <>
-            {items.length ? (
-              <div aria-label="部位を一括で変える" className="plan-all" role="group">
-                {PLAN_EYES.map((eye) => (
-                  <button className="btn btn-chip" key={eye} onClick={() => setItems(setPlanItemsEye(items, eye))} type="button">すべて{PLAN_ITEM_EYE_LABELS[eye]}</button>
-                ))}
-              </div>
-            ) : null}
-            <div aria-label="予定のプリセット" className="plan-presets" role="group">
-              {planPresets.map((preset) => (
-                <button className="btn btn-chip" key={preset.presetId} onClick={() => addPreset(preset.presetId)} type="button">{preset.label}</button>
-              ))}
-            </div>
-            <div className="add-row plan-add">
-              <select aria-label="予定に足す検査" className="input grow" onChange={(event) => setCode(event.target.value)} value={code}>
-                <option value="">検査・処置を選ぶ</option>
-                {catalog.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
-              </select>
-              <button className="btn btn-ghost" disabled={!code} onClick={addItem} type="button">予定に追加</button>
-            </div>
-          </>
-        ) : null}
-      </div>
     </div>
   );
 }
