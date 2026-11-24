@@ -862,6 +862,8 @@ Object.assign(STATES, {
   // #116: 過去の日に残った受付（未会計・未来院）の見え方。デモデータに過去の日が無いので、今日の行の札に過去の日の印を付けて CSS を見る
   "reception-past-open": { path: "reception", run: markPastOpen },
   "reception-past-open-dark": { path: "reception", run: markPastOpen },
+  // #115: 会計連携の上の日付の欄（10 文字とカレンダーの印が切れない）
+  "billing-date": { path: "billing", run: async (page) => { const field = page.getByLabel("日付", { exact: true }); await field.waitFor(); if (await field.evaluate((element) => element.scrollWidth > element.clientWidth)) throw new Error("the date is cut"); await page.evaluate(() => window.scrollTo(0, 0)); } },
   // #126: 操作検索（⌘K / Ctrl+K）
   "command-palette": { path: "reception", run: async (page) => { await page.keyboard.press("Control+k"); await page.getByRole("dialog", { name: "操作を探す" }).getByRole("combobox").fill("受付"); } },
   "command-palette-editor": { path: editorPath, run: async (page) => { await page.keyboard.press("Control+k"); await page.getByRole("dialog", { name: "操作を探す" }).getByRole("combobox").fill("眼圧"); } },
