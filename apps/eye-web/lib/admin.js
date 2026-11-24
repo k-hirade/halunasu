@@ -80,29 +80,107 @@ export function csvText(rows) {
   return `﻿${rows.map((row) => row.map(cell).join(",")).join("\r\n")}\r\n`;
 }
 
+// 既存の列の順番は変えない（取り込んでいる表計算が崩れないよう、新しい列は右端に足す）。
+// 待ち時間が出せない（対象 0 件）・会計連携の残りを読めなかったセルは空にする。
 export function dailyReportRows(report) {
+  const billingOk = report.billing?.status === "ok";
+  const wait = report.metrics?.wait;
   return [
-    ["日付", "予約", "来院", "初診", "再診ほか", "予約なし来院", "取消", "不在"],
-    ...report.days.map((day) => [day.date, day.booked, day.arrived, day.initial, day.revisit, day.walkIn, day.cancelled, day.absent]),
-    ["合計", report.totals.booked, report.totals.arrived, report.totals.initial, report.totals.revisit, report.totals.walkIn, report.totals.cancelled, report.totals.absent]
+    ["日付", "予約", "来院", "初診", "再診ほか", "予約なし来院", "取消", "不在", "曜日", "待ち時間中央値（分）", "待ち時間の対象", "待ち時間の除外", "会計連携 未送信", "会計連携 連携できない"],
+    ...report.days.map((day) => [
+      day.date, day.booked, day.arrived, day.initial, day.revisit, day.walkIn, day.cancelled, day.absent,
+      REPORT_WEEKDAYS[day.weekday] ?? "", day.waitMedianMinutes ?? "", day.waitCount ?? "", day.waitExcluded ?? "", billingOk ? day.unsent ?? 0 : "", billingOk ? day.billingBlocked ?? 0 : ""
+    ]),
+    [
+      "合計", report.totals.booked, report.totals.arrived, report.totals.initial, report.totals.revisit, report.totals.walkIn, report.totals.cancelled, report.totals.absent,
+      "", wait?.medianMinutes ?? "", wait?.count ?? "", wait?.excluded ?? "", billingOk ? report.billing.unsent : "", billingOk ? report.billing.blocked : ""
+    ]
   ];
 }
 
 export function monthlyReportRows(report) {
   return [
-    ["月", "来院", "初診", "再診ほか", "取消", "不在", "来院のあった日数"],
-    ...report.months.map((month) => [month.month, month.arrived, month.initial, month.revisit, month.cancelled, month.absent, month.openDays])
+    ["月", "来院", "初診", "再診ほか", "取消", "不在", "来院のあった日数", "実患者数", "予約", "予約来院", "予約来院率（%）", "待ち時間中央値（分）"],
+    ...report.months.map((month) => [
+      month.month, month.arrived, month.initial, month.revisit, month.cancelled, month.absent, month.openDays,
+      month.uniquePatients ?? "", month.booked ?? "", month.bookedArrived ?? "", ratePercent(month.bookedArrived, month.booked) ?? "", month.waitMedianMinutes ?? ""
+    ])
   ];
 }
 
 export function visitReportRows(report, { doctors = {}, includeMemo = false } = {}) {
   return [
-    ["日付", "受付番号", "予約時刻", "受付時刻", "患者番号", "氏名", "目的", "予約なし", "状態", "診療科", "医師", ...(includeMemo ? ["受付メモ"] : [])],
+    ["日付", "受付番号", "予約時刻", "受付時刻", "患者番号", "氏名", "目的", "予約なし", "状態", "診療科", "医師", ...(includeMemo ? ["受付メモ"] : []), "診察開始時刻", "待ち時間（分）"],
     ...report.visits.map((visit) => [
       visit.date, visit.queueNumber, visit.time, japanTime(visit.checkedInAt), visit.patientNumber, visit.patientName, visit.purpose,
-      visit.walkIn ? "○" : "", visit.status, visit.department, doctors[visit.doctorMemberId] || "", ...(includeMemo ? [visit.receptionMemo || ""] : [])
+      visit.walkIn ? "○" : "", visit.status, visit.department, doctors[visit.doctorMemberId] || "", ...(includeMemo ? [visit.receptionMemo || ""] : []),
+      japanTime(visit.consultStartedAt), visit.waitMinutes ?? ""
     ])
   ];
+}
+
+// 医師別（受付の担当医で数える）。新しい CSV
+export function doctorReportRows(report, { doctors = {} } = {}) {
+  return [
+    ["医師", "来院", "初診", "再診ほか", "待ち時間中央値（分）", "待ち時間の対象", "待ち時間の除外"],
+    ...(report.metrics?.doctors || []).map((row) => [doctorLabel(row.doctorMemberId, doctors), row.arrived, row.initial, row.revisit, row.waitMedianMinutes ?? "", row.waitCount, row.waitExcluded])
+  ];
+}
+
+export const REPORT_WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+// 担当医のない受付は「未設定」、今は医師の一覧にいない人は「（一覧にない医師）」
+export function doctorLabel(memberId, doctors = {}) {
+  if (!memberId) return "未設定";
+  return doctors[memberId] || "（一覧にない医師）";
+}
+
+// 率（%・小数 1 桁）。分母が 0 のときは null（画面は「—」）
+export function ratePercent(count, total) {
+  if (!total) return null;
+  return Math.round((count / total) * 1000) / 10;
+}
+
+export function formatRate(count, total) {
+  const rate = ratePercent(count, total);
+  return rate === null ? "—" : `${rate}%`;
+}
+
+export function formatMinutes(value) {
+  return value === null || value === undefined ? "—" : `${value}分`;
+}
+
+// 集計の画面の状態。未集計（idle）・集計中（busy）・取得できなかった（error）・0件（empty）・結果あり（ready）を分ける。
+export function reportViewState({ result, error, busy }) {
+  if (busy) return "busy";
+  if (error) return "error";
+  if (!result?.report) return "idle";
+  const { totals } = result.report;
+  return totals.booked + totals.arrived + totals.cancelled + totals.absent === 0 ? "empty" : "ready";
+}
+
+// 会計連携の残りの表示。読めなかった（error）と 0 件（none）を分ける。first は最初に未送信がある日（件数を押すと開く日）
+export function billingBacklogView(report) {
+  const billing = report?.billing;
+  if (!billing || billing.status !== "ok") return { state: "error", text: "取得できなかった", dates: [] };
+  if (!billing.unsent) return { state: "none", text: "0件", unsent: 0, blocked: 0, changed: 0, dates: [] };
+  return { state: "some", text: `${billing.unsent}件`, unsent: billing.unsent, blocked: billing.blocked, changed: billing.changed, dates: billing.dates, first: billing.dates[0]?.date || "" };
+}
+
+// 集計の期間を URL（?from=&to=）に残す。受付・会計連携へ移って戻ったときに期間を元に戻す
+export function reportRangeFromSearch(search) {
+  const params = new URLSearchParams(search || "");
+  const from = params.get("from") || "";
+  const to = params.get("to") || "";
+  const pattern = /^\d{4}-\d{2}-\d{2}$/u;
+  return pattern.test(from) && pattern.test(to) ? { from, to } : null;
+}
+
+export function reportRangeUrl({ pathname, search, hash }, range) {
+  const params = new URLSearchParams(search || "");
+  params.set("from", range.from);
+  params.set("to", range.to);
+  return `${pathname}?${params}${hash || ""}`;
 }
 
 function japanTime(iso) {

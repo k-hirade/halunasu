@@ -831,6 +831,18 @@ Object.assign(STATES, {
   "settings-other": { path: "settingsOther" },
   "settings-report": { path: "settingsReport" },
   "settings-report-result": { path: "settingsReport", run: async (page) => { await page.getByRole("button", { name: "集計する" }).click(); await page.getByRole("region", { name: "集計の結果" }).waitFor(); } },
+  // #129: 日別の行 → その日の受付。戻ると期間と結果がそのまま
+  "settings-report-day": { path: "settingsReport", run: async (page) => { await runReportAndOpenDay(page); } },
+  "settings-report-back": {
+    path: "settingsReport",
+    run: async (page) => {
+      const before = await runReportAndOpenDay(page);
+      await page.goBack();
+      await page.getByRole("region", { name: "集計の結果" }).waitFor();
+      const after = [await page.getByLabel("集計の開始日").inputValue(), await page.getByLabel("集計の終了日").inputValue()];
+      if (after.join() !== before.join()) throw new Error(`report period not restored: ${before} → ${after}`);
+    }
+  },
   "settings-audit-day": { path: "settingsAudit", run: async (page) => { await page.getByLabel("期間").selectOption("day"); await page.waitForTimeout(600); } },
   "header-tooltip": { path: "reception", run: async (page, view) => { if (view.width >= 768) { await page.locator(".eh-tool-schedule").hover(); await page.waitForTimeout(300); } } },
   "billing-preview": { path: "billing", run: async (page) => { await page.locator("summary[aria-label='会計連携のその他の操作']").click(); await page.getByRole("button", { name: "この日の全員の連絡票を印刷" }).click(); await page.getByRole("dialog", { name: "会計連絡票" }).waitFor(); } },
@@ -1157,6 +1169,7 @@ async function prepare(browser) {
   // 確定済みのカルテ（版履歴・次へ の受付の状態の撮影用）は会計連携の準備で作る。受付一覧の会計待・会計済の行もここで入る
   const billingIds = wants("billing") || wants("editor") || wants("reception") ? await seedBilling(page) : [];
   if (wants("settings")) await seedSettings(page);
+  if (wants("settings-report")) await seedReport(page);
   const receptionIds = wants("reception") ? await seedReceptionRep2(page) : {};
   const approvalIds = wants("approval") || wants("billing") || wants("settings") ? await seedApproval(browser, page) : {};
   if (wants("patient") || wants("images")) await uploadSampleImages(page, patientHref);
@@ -1311,6 +1324,34 @@ async function seedApproval(browser, page) {
 }
 
 // 画面の中から eye-api を呼ぶ（ログインの Cookie と CSRF をそのまま使う）。
+// 経営データ集計: 期間を月初から 1 日ずらして集計し、日別の最初の行を押して受付へ。押す前の期間（開始日・終了日の欄の値）を返す
+async function runReportAndOpenDay(page) {
+  const from = page.getByLabel("集計の開始日");
+  const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+  const start = `${today.slice(0, 8)}01` === today ? today : `${today.slice(0, 8)}02`;
+  await from.fill(start.replaceAll("-", "/"));
+  await from.press("Tab");
+  await page.getByRole("button", { name: "集計する" }).click();
+  await page.getByRole("region", { name: "集計の結果" }).waitFor();
+  const before = [await from.inputValue(), await page.getByLabel("集計の終了日").inputValue()];
+  // 来院のある日の行（来院の列が 0 でない最初の行）
+  const row = page.locator(".report-days tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasNotText: /^0$/u }) }).first();
+  await row.locator("td").nth(2).click();
+  await page.waitForURL(/\/reception\?date=/u);
+  await page.waitForTimeout(1200);
+  return before;
+}
+
+// 経営データ集計の撮影用に、本日の予約を 3 件まで 受付中 → 診察中 にする（待ち時間の中央値が出るように）
+async function seedReport(page) {
+  const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+  const { appointments } = await apiCall(page, "GET", `/v1/eye/appointments?date=${today}`);
+  for (const visit of appointments.filter((item) => item.status === "booked" && item.patientId).slice(0, 3)) {
+    const arrived = (await apiCall(page, "POST", `/v1/eye/appointments/${visit.appointmentId}/status`, { expectedRevision: visit.revision, status: "checked_in" }).catch(() => null))?.appointment;
+    if (arrived) await apiCall(page, "POST", `/v1/eye/appointments/${arrived.appointmentId}/status`, { expectedRevision: arrived.revision, status: "in_consult" }).catch(() => null);
+  }
+}
+
 async function apiCall(page, method, path, body) {
   return page.evaluate(async ({ method, path, body }) => {
     const csrf = decodeURIComponent((document.cookie.match(/(?:^|; )halunasu_csrf=([^;]*)/u) || [])[1] || "");

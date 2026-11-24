@@ -454,6 +454,86 @@
   margin: 12px 0 6px;
 }
 
+.report-subhead .muted {
+  font-weight: var(--fw-regular);
+  margin-left: 6px;
+}
+
+/* 運営の数字: 値の下に分母・除外の小さな注 */
+.report-metrics {
+  grid-template-columns: repeat(auto-fill, minmax(11em, 1fr));
+}
+
+.report-metrics dd small {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  margin-left: 2px;
+}
+
+.report-metrics .is-warn {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+}
+
+.report-metrics .is-error dd {
+  color: var(--red);
+  font-size: var(--fs-md);
+}
+
+.report-note {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  margin: 2px 0 0;
+}
+
+.report-idle,
+.report-empty {
+  margin-top: 16px;
+}
+
+.report-empty {
+  font-weight: var(--fw-medium);
+}
+
+.report-unsent-days {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+
+/* 日別の行は押すとその日の受付へ */
+.report-days tbody tr.is-link {
+  cursor: pointer;
+}
+
+.report-days tbody tr.is-link:hover {
+  background: var(--surface-muted);
+}
+
+/* 狭い画面では列を折り返さず、表の枠の中で横に送る */
+.report-table th,
+.report-table td {
+  white-space: nowrap;
+}
+
+/* 数の列は見出しも右に寄せる。曜日・時間帯の横並びは中央 */
+.report-table th:not(:first-child) {
+  text-align: right;
+}
+
+.report-table.report-strip th,
+.report-table.report-strip td {
+  text-align: center;
+}
+
+.report-breakdowns {
+  display: grid;
+  gap: 0 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+
 /* 操作記録の「‹ 日付 ›」 */
 .audit-day-stepper {
   align-items: center;
