@@ -45,7 +45,7 @@ test("an untouched chart template is replaced when previous findings are copied"
   const content = { findings: { od: {}, os: {} }, findingsText: `${SOAP}\n`, plan: "", assessment: "", prescriptions: [], orders: [], sketches: [] };
   // 型のままなら前回の文で置き換える（「空の欄にだけ」の決まりのまま、型を空とみなす）
   const cleared = clearUntouchedTemplate(content, "前回の所見", templates);
-  assert.equal(applyCopy(cleared, { findingsText: "前回の所見" }, "left").content.findingsText, "前回の所見");
+  assert.equal(applyCopy(cleared, { findingsText: "前回の所見" }, "prev-text").content.findingsText, "前回の所見");
   assert.equal(applyCopy(cleared, { findingsText: "前回の所見" }, "text").content.findingsText, "前回の所見");
   // 型に書き足してあれば触らない。写す文が無ければ型を残す
   const edited = { ...content, findingsText: "S) かすみ\nO)\nA)\nP)" };
@@ -58,8 +58,9 @@ test("only copies that bring the free text replace an untouched template", () =>
   const templates = [{ memberId: "m1", text: SOAP }];
   const content = { findingsText: SOAP, prescriptions: [] };
   const source = { findingsText: "前回の所見", prescriptions: [] };
-  for (const kind of ["left", "all", "text"]) assert.equal(copyBaseContent(content, source, kind, templates).findingsText, "", kind);
-  for (const kind of ["right", "rx", "orders", "sketch", "finding", "plan"]) assert.equal(copyBaseContent(content, source, kind, templates), content, kind);
+  for (const kind of ["text", "prev-text"]) assert.equal(copyBaseContent(content, source, kind, templates).findingsText, "", kind);
+  // Do は主訴・所見の自由記載を写さない（型はそのまま残す）
+  for (const kind of ["do-all", "do-text", "do-rx", "left", "right", "rx", "orders", "sketch", "finding", "plan"]) assert.equal(copyBaseContent(content, source, kind, templates), content, kind);
 });
 
 test("template candidates list the chart's doctor first, then the user, then others", () => {

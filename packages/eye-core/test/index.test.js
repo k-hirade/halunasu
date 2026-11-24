@@ -12,6 +12,7 @@ import {
   evaluateOpticalPrescription,
   calculateEyeDropBottles,
   copyContentForRevisit,
+  emptyEncounterContent,
   daysUntilNextVisit,
   diffEncounterContent,
   parseVisualAcuity,
@@ -19,7 +20,9 @@ import {
   suggestNextVisit,
   allergyMatchesForDrug,
   allergyNoticeForDrugs,
+  carriedOverItems,
   clearCarriedOver,
+  confirmCarriedOverItem,
   isCarriedOver,
   prescriptionEntryProblems
 } from "../src/index.js";
@@ -79,7 +82,7 @@ test("revisit copy keeps the plan but never copies measurements", () => {
   assert.equal(copied.chiefComplaint, "");
   assert.equal(copied.exam.od.vaCorrected, "");
   assert.equal(copied.exam.od.iop, null);
-  assert.equal(copied.findings.od.fundus, "C/D 0.7");
+  assert.equal(copied.findings.od.fundus || "", "", "findings need today's examination");
   assert.deepEqual(copied.diagnoses, [], "diagnoses live on the patient profile, not the copied draft");
   assert.equal(copied.prescriptions.length, 1);
   assert.equal(copied.plan, "点眼継続");
@@ -259,8 +262,7 @@ test("revisit copy follows the no-measurement policy for the added fields", () =
   assert.equal("pupil" in copied.exam.od, false);
   assert.equal("vaNear" in copied.exam.od, false);
   assert.equal("keratometry" in copied.exam.od, false);
-  assert.deepEqual(copied.findings.od, { anterior: "", lens: "", fundus: "異常なし", other: "眼瞼正常" }, "C/D and angle are re-measured, free text is copied");
-  assert.equal(copied.findings.general, "全身状態良好");
+  assert.deepEqual(copied.findings, emptyEncounterContent().findings, "eye findings (and C/D, angle) are not copied");
   assert.equal("counselling" in copied, false);
   assert.equal("adherence" in copied, false);
 });
@@ -356,7 +358,7 @@ test("groups Rps, labels comment rows and suspected or modified diagnoses, and c
   assert.equal(core.diagnosisName({ name: "右白内障", modifiers: [{ name: "右" }] }), "右白内障");
 
   const copied = copyContentForRevisit({ findingsText: "前房清明", prescriptions: [{ name: "A", rpId: "r1" }, { kind: "comment", rpId: "r1", text: "注" }] });
-  assert.equal(copied.findingsText, "前房清明");
+  assert.equal(copied.findingsText || "", "", "the findings text is not copied");
   assert.equal(copied.prescriptions[0].carriedOver, true);
   assert.equal("carriedOver" in copied.prescriptions[1], false, "comments are not prescriptions to confirm");
   assert.equal("findingsText" in copyContentForRevisit({}), false);
@@ -414,18 +416,44 @@ test("revisits do not warn about an empty chief complaint", () => {
 test("revisit copy marks the copied sections until they are edited", () => {
   const copied = copyContentForRevisit({
     findingsText: "前房清明",
-    findings: { od: { fundus: "C/D 0.7", cdRatio: 0.7 } },
-    sketches: [],
+    findings: { od: { anterior: "異常なし", fundus: "C/D 0.7", cdRatio: 0.7 } },
+    sketches: [{ sketchId: "sk1", template: "fundus", eye: "od", caption: "", strokes: [] }],
     assessment: "",
     plan: "点眼継続",
     nextVisit: { intervalWeeks: 12 }
   });
-  assert.deepEqual(copied.carriedOverSections, { findingsText: true, findings: true, plan: true, nextVisit: true });
+  // 所見の文・眼別所見・シェーマは写さない（診察してから「前回と同じ」で入れる）
+  assert.equal(copied.findingsText || "", "");
+  assert.equal(copied.findings.od.anterior || "", "");
+  assert.deepEqual(copied.sketches, []);
+  assert.deepEqual(copied.carriedOverSections, { plan: true, nextVisit: true });
   assert.equal(isCarriedOver(copied, "plan"), true);
   assert.equal(isCarriedOver(copied, "assessment"), false);
   const edited = clearCarriedOver(copied, ["plan"]);
-  assert.deepEqual(edited.carriedOverSections, { findingsText: true, findings: true, nextVisit: true });
+  assert.deepEqual(edited.carriedOverSections, { nextVisit: true });
   assert.deepEqual(clearCarriedOver(edited).carriedOverSections, {}, "kept as an empty object so the save sends it");
   assert.equal(clearCarriedOver(copyContentForRevisit({}), ["plan"]).carriedOverSections, undefined);
   assert.equal("carriedOverSections" in copyContentForRevisit({ findings: { od: { cdRatio: 0.6 } } }), false, "C/D alone is not copied");
+});
+
+test("carried-over items: one per section, prescriptions as one, confirmed one by one", () => {
+  const copied = copyContentForRevisit({
+    findingsText: "前房清明",
+    assessment: "安定",
+    plan: "点眼継続",
+    nextVisit: { intervalWeeks: 12 },
+    prescriptions: [{ name: "A", rpId: "r1" }, { name: "B", rpId: "r1" }, { kind: "comment", rpId: "r1", text: "注" }]
+  });
+  const items = carriedOverItems(copied);
+  assert.deepEqual(items.map((item) => item.id), ["plan", "prescriptions", "nextVisit"], "the findings text is no longer carried");
+  assert.equal(items.find((item) => item.id === "prescriptions").count, 2);
+  const afterPlan = confirmCarriedOverItem(copied, "plan");
+  assert.deepEqual(carriedOverItems(afterPlan).map((item) => item.id), ["prescriptions", "nextVisit"]);
+  const afterRx = confirmCarriedOverItem(afterPlan, "prescriptions");
+  assert.ok(afterRx.prescriptions.every((row) => !row.carriedOver));
+  assert.equal(carriedOverItems(confirmCarriedOverItem(afterRx, "nextVisit")).length, 0);
+  // 前の決まりで作った下書き（所見の印つき）もそのまま数えて確認できる
+  const legacy = { carriedOverSections: { findingsText: true, findings: true, sketches: true } };
+  assert.deepEqual(carriedOverItems(legacy).map((item) => item.id), ["findingsText", "sketches", "findings"]);
+  assert.deepEqual(carriedOverItems({}), []);
 });

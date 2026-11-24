@@ -1,7 +1,10 @@
-// 過去カルテから今日のカルテへの複写（デジカルの「列の[複写]」「束を押す」、トプコンのドラッグ＆ドロップ）。
-// 決まり（眼科で変えたところ）
-// - 主訴・現病歴・所見の自由記載・眼別の所見・方針は「今回が空の欄にだけ」入れる（書きかけの文に足すと矛盾した文が並ぶため）。
+// 過去カルテから今日のカルテへの複写（デジカルの「Do」、トプコンのドラッグ＆ドロップ）。
+// 決まり（眼科で変えたところ。2026-11 オーナー判断）
+// - Do（履歴カードの［Do］）は「文章と処方」「文章だけ」「処方だけ」。文章は 主訴・現病歴・評価・方針・説明同意。
+//   診察してから書く 所見の自由記載・眼別所見・シェーマは Do で写さない（各欄の「前回と同じ」で入れる）。
+// - 入力済みの欄には末尾に足す（改行で区切る）。同じ文がもうあれば足さない。
 // - 何も増えなかったときは added: false と、今のカルテをそのまま返す（「追加なし」と知らせ、未保存にしない）。
+// - changed は中身が変わった欄（画面で数秒光らせる）。元に戻すは複写の前の内容をそのまま戻す（画面側）。
 // - 処方は同じ薬（薬剤名＋眼）を重ねない。写した処方は「前回からの引き継ぎ」（確認前）として入る。
 // - オーダーは新しい予定として入れる（実施の記録は写さない）。同じ項目・同じ眼が今日すでにあれば重ねない。
 // - Rp は今日のカルテの中で新しい rpId に振り直す（同じ Rp を 2 回入れても混ざらないように）。
@@ -83,14 +86,85 @@ function addSketches(current, sketches, { strokes = true } = {}) {
   return { content: { ...current, sketches: [...(current.sketches || []), ...added] }, count: added.length, full: sketches.length > room };
 }
 
+// 文を足す。空ならそのまま入れ、入力済みなら改行で区切って末尾に足す。同じ文がもうあれば足さない。
+export function appendText(current, incoming) {
+  const add = String(incoming || "");
+  if (!add.trim()) return current || "";
+  const now = String(current || "");
+  if (!now.trim()) return add;
+  if (now.includes(add.trim())) return now;
+  return `${now}${now.endsWith("\n") ? "" : "\n"}${add}`;
+}
+
+// Do の文章（主訴・現病歴・評価・方針・説明同意）。足した欄の数（入力済みの欄に足した数）を返す
+const DO_TEXT_KEYS = ["chiefComplaint", "history", "assessment", "plan"];
+function addDoText(current, source) {
+  let next = current;
+  let appended = 0;
+  for (const key of DO_TEXT_KEYS) {
+    const value = appendText(next[key], source[key]);
+    if (value === (next[key] || "")) continue;
+    if (String(next[key] || "").trim()) appended += 1;
+    next = { ...next, [key]: value };
+  }
+  const from = source.counselling || {};
+  if (Object.values(from).some((value) => (Array.isArray(value) ? value.length : Boolean(value)))) {
+    const now = next.counselling || {};
+    const merged = {
+      ...now,
+      topics: [...new Set([...(now.topics || []), ...(from.topics || [])])],
+      ...(from.recipient && !now.recipient ? { recipient: from.recipient } : {}),
+      ...(from.consent && !now.consent ? { consent: from.consent } : {}),
+      note: appendText(now.note, from.note)
+    };
+    if (!merged.topics.length) delete merged.topics;
+    if (!merged.note) delete merged.note;
+    if (JSON.stringify(merged) !== JSON.stringify(now)) {
+      if (String(now.note || "").trim() && merged.note !== now.note) appended += 1;
+      next = { ...next, counselling: merged };
+    }
+  }
+  return { content: next, appended };
+}
+
+// 前回と同じ（眼別所見）。部位ごとに足す（C/D 比・隅角は測り直すので写さない）
+function addFindings(current, source) {
+  let next = current;
+  let appended = 0;
+  for (const side of SIDES) {
+    for (const key of COPYABLE_FINDING_KEYS) {
+      const before = next.findings?.[side]?.[key] || "";
+      const value = appendText(before, source.findings?.[side]?.[key]);
+      if (value === before) continue;
+      if (before.trim()) appended += 1;
+      next = setFinding(next, side, key, value);
+    }
+  }
+  const general = appendText(next.findings?.general, source.findings?.general);
+  if (general !== (next.findings?.general || "")) {
+    if (String(next.findings?.general || "").trim()) appended += 1;
+    next = { ...next, findings: { ...next.findings, general } };
+  }
+  return { content: next, appended };
+}
+
+// Do のメニュー（履歴カードの［Do］と D キー）
+export const DO_MODES = Object.freeze([
+  { kind: "do-all", label: "文章と処方" },
+  { kind: "do-text", label: "文章だけ" },
+  { kind: "do-rx", label: "処方だけ" }
+]);
+
 // kind:
-//   "left"   主訴・所見の列（主訴・現病歴・自由記載・眼別所見・方針・シェーマ）。「所見を写す」
-//   "right"  処置・行為の列（処方・オーダー）。Do（「処方・オーダーを写す」）はこれと同じ。
-//   "all"    両方
+//   "do-all"  Do の「文章と処方」（主訴・現病歴・評価方針・説明同意＋処方）
+//   "do-text" Do の「文章だけ」。"left"（主訴・所見の列へのドロップ）も同じ
+//   "do-rx"   Do の「処方だけ」
+//   "right"   処置・行為の列へのドロップ（処方・オーダー）
 //   "rx"     処方の Rp 1 つ（rows を渡す）
 //   "orders" オーダーの Rp 1 つ（rows を渡す）
 //   "sketch" シェーマ 1 枚（sketch を渡す。strokes=false で下絵だけ）
-//   "text"   主訴・所見の自由記載だけ
+//   "text"   主訴・所見の自由記載だけ（ドラッグ）
+//   "prev-text" / "prev-findings" / "prev-sketches"  各欄の「前回と同じ」（自由記載・眼別所見・シェーマ）
 //   "finding" 眼別所見の部位 1 つ（payload.part）、"plan" 方針（左の診療履歴からのドラッグ。lib/chart-dnd.js）
 export function applyCopy(current, source = {}, kind, payload = {}) {
   if (kind === "finding" || kind === "plan") {
@@ -100,57 +174,29 @@ export function applyCopy(current, source = {}, kind, payload = {}) {
   let next = current;
   const notes = [];
   let label = "";
-  const left = () => {
-    let skipped = 0;
-    // 主訴・現病歴（再診の Do で前回の訴えを下敷きにする）
-    for (const key of ["chiefComplaint", "history"]) {
-      if (!source[key]) continue;
-      if (next[key]) skipped += 1;
-      else next = { ...next, [key]: source[key] };
-    }
-    if (source.findingsText) {
-      if (next.findingsText) skipped += 1;
-      else next = { ...next, findingsText: source.findingsText };
-    }
-    for (const side of SIDES) {
-      for (const key of COPYABLE_FINDING_KEYS) {
-        const value = source.findings?.[side]?.[key];
-        if (!value) continue;
-        if (next.findings?.[side]?.[key]) {
-          skipped += 1;
-          continue;
-        }
-        next = setFinding(next, side, key, value);
-      }
-    }
-    if (source.findings?.general) {
-      if (next.findings?.general) skipped += 1;
-      else next = { ...next, findings: { ...next.findings, general: source.findings.general } };
-    }
-    if (source.plan || source.assessment) {
-      if (next.plan && source.plan) skipped += 1;
-      if (source.assessment && !next.assessment) next = { ...next, assessment: source.assessment };
-      if (source.plan && !next.plan) next = { ...next, plan: source.plan };
-    }
-    if (skipped) notes.push(`入力済みの${skipped}項目はそのままにしました。`);
-    const sketches = addSketches(next, source.sketches || []);
-    next = sketches.content;
-    if (sketches.full) notes.push("シェーマは 8 枚までです。");
+  let appended = 0;
+  const text = () => {
+    const result = addDoText(next, source);
+    next = result.content;
+    appended += result.appended;
   };
-  const right = () => {
+  const rx = () => {
     next = addPrescriptions(next, source.prescriptions || [], notes).content;
-    next = addOrders(next, source.orders || [], notes).content;
   };
-  if (kind === "left") {
-    left();
-    label = "主訴・現病歴・所見";
+  if (kind === "do-text" || kind === "left") {
+    text();
+    label = "主訴・現病歴・評価方針・説明";
+  } else if (kind === "do-rx") {
+    rx();
+    label = "処方";
+  } else if (kind === "do-all") {
+    text();
+    rx();
+    label = "主訴・現病歴・評価方針・説明と処方";
   } else if (kind === "right") {
-    right();
+    rx();
+    next = addOrders(next, source.orders || [], notes).content;
     label = "処方・オーダー";
-  } else if (kind === "all") {
-    left();
-    right();
-    label = "主訴・現病歴・所見と処方・オーダー";
   } else if (kind === "rx") {
     next = addPrescriptions(next, payload.rows || [], notes).content;
     label = "処方";
@@ -162,18 +208,29 @@ export function applyCopy(current, source = {}, kind, payload = {}) {
     next = result.content;
     if (!result.count) notes.push("シェーマは 8 枚までです。");
     label = payload.strokes === false ? "シェーマ（下絵）" : "シェーマ";
-  } else if (kind === "text") {
-    if (!source.findingsText) return { content: current, label: "主訴・所見", note: "", added: false };
-    if (next.findingsText) next = { ...next, findingsText: `${next.findingsText}${next.findingsText.endsWith("\n") ? "" : "\n"}${source.findingsText}` };
-    else next = { ...next, findingsText: source.findingsText };
-    label = "主訴・所見の自由記載";
+  } else if (kind === "text" || kind === "prev-text") {
+    if (String(next.findingsText || "").trim() && appendText(next.findingsText, source.findingsText) !== next.findingsText) appended += 1;
+    next = { ...next, findingsText: appendText(next.findingsText, source.findingsText) };
+    label = kind === "text" ? "主訴・所見の自由記載" : "前回の主訴・所見";
+  } else if (kind === "prev-findings") {
+    const result = addFindings(next, source);
+    next = result.content;
+    appended += result.appended;
+    label = "前回の眼別の所見";
+  } else if (kind === "prev-sketches") {
+    const result = addSketches(next, source.sketches || []);
+    next = result.content;
+    if (result.full) notes.push("シェーマは 8 枚までです。");
+    label = "前回のシェーマ";
   }
+  if (appended) notes.unshift(`入力済みの${appended}欄には末尾に足しました。`);
   return finish(current, next, label, notes);
 }
 
 function finish(current, next, label, notes) {
-  if (JSON.stringify(next) === JSON.stringify(current)) return { content: current, label, note: notes.join(""), added: false };
-  return { content: next, label, note: notes.join(""), added: true };
+  if (JSON.stringify(next) === JSON.stringify(current)) return { content: current, label, note: notes.join(""), added: false, changed: [] };
+  const changed = Object.keys(next).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(current[key]));
+  return { content: next, label, note: notes.join(""), added: true, changed };
 }
 
 // 処方・オーダーの Rp をそのまま今日のカルテへ入れる（学習リスト・セットから）。rpId は新しく振る。

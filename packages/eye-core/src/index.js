@@ -103,44 +103,67 @@ export function suggestNextVisit(previousEncounters = [], encounterDate) {
   };
 }
 
-// 再診で写す所見の欄。C/D 比・隅角は測り直す値なので写さない（画面に前回値として出す）。
+// 所見の「前回と同じ」で写す欄。C/D 比・隅角は測り直す値なので写さない（画面に前回値として出す）。
 export const COPYABLE_FINDING_KEYS = Object.freeze(["anterior", "lens", "fundus", "other"]);
 
 // 再診の「前回コピー」。視力・眼圧などの測定値は毎回測り直すためコピーしない。
+// 診察してから書く欄（所見の自由記載 findingsText・眼別所見・シェーマ）も写さない（2026-11 オーナー判断）。
+// 画面は各欄の横に前回の内容を薄く出し、診察のあと欄ごとの「前回と同じ」で入れる。
+// 写すのは 評価・方針、次回の週数、処方（「引継」として確認前）だけ。
 // 追加の項目も同じ方針: 近見・瞳孔・ケラト・眼位（検査）、C/D 比・隅角、説明・同意、点眼アドヒアランスは写さない。
-// 主訴・所見の自由記載（findingsText）は写す。新しいカルテは空なので、そのまま入る。
-// 入力途中のカルテへの複写（画面の Do・複写）は「空の欄にだけ入れる」: findingsText も今回が空のときだけ写し、
-// 書きかけの文には足さない（左右別の所見と同じ扱い。矛盾した文が並ばないようにするため）。
+// 既に作られた再診カルテ（前の決まりで写した所見）はそのまま（作り直さない）。
 export function copyContentForRevisit(previousContent = {}) {
   const source = validateEncounterContent(previousContent);
   return {
     ...emptyEncounterContent(),
-    findings: copyableFindings(source.findings),
-    sketches: source.sketches,
     assessment: source.assessment,
     plan: source.plan,
     prescriptions: source.prescriptions.map((item) => (item.kind === COMMENT_KIND ? { ...item } : { ...item, carriedOver: true })),
     nextVisit: { intervalWeeks: source.nextVisit.intervalWeeks, date: "", note: "" },
-    ...(source.findingsText ? { findingsText: source.findingsText } : {}),
     ...carriedOverMarks(source)
   };
 }
 
-// 前回から写した欄の印（処方の carriedOver と同じ考え方）。触るか「このまま」を押すまでカルテガイドで ✓ にしない。
+// 前回から写した欄の印（処方の carriedOver と同じ考え方）。触るか確認するまでカルテガイドで ✓ にしない。
 // 写した中身のある欄だけに付ける。欄を書き換えると clearCarriedOver で外す。
+// findingsText・findings・sketches は今は写さないが、前の決まりで作った下書きの印を読めるよう残す。
 export const CARRIED_OVER_SECTIONS = Object.freeze(["findingsText", "findings", "sketches", "assessment", "plan", "nextVisit"]);
 
 function carriedOverMarks(source) {
   const has = {
-    findingsText: Boolean(String(source.findingsText || "").trim()),
-    findings: hasFindingText(copyableFindings(source.findings)),
-    sketches: (source.sketches || []).length > 0,
     assessment: Boolean(String(source.assessment || "").trim()),
     plan: Boolean(String(source.plan || "").trim()),
     nextVisit: Boolean(source.nextVisit?.intervalWeeks)
   };
   const marks = Object.fromEntries(CARRIED_OVER_SECTIONS.filter((key) => has[key]).map((key) => [key, true]));
   return Object.keys(marks).length ? { carriedOverSections: marks } : {};
+}
+
+// 「前回から N件［確認］」の対象（カルテ上部の 1 本の帯）。欄ごとに 1 件、処方は引継の剤があれば 1 件。
+// target は画面の欄の id。keys は確認で外す印（処方は prescriptions の carriedOver）。
+const CARRIED_OVER_ITEMS = Object.freeze([
+  { id: "findingsText", label: "主訴・所見", keys: ["findingsText"], target: "sec-findings" },
+  { id: "sketches", label: "シェーマ", keys: ["sketches"], target: "sec-sketches" },
+  { id: "findings", label: "眼別の所見", keys: ["findings"], target: "field-eyes" },
+  { id: "plan", label: "評価・方針", keys: ["assessment", "plan"], target: "field-plan" },
+  { id: "prescriptions", label: "処方", keys: [], target: "sec-acts" },
+  { id: "nextVisit", label: "次回", keys: ["nextVisit"], target: "sec-next-visit" }
+]);
+
+export function carriedOverItems(content = {}) {
+  const rx = (content?.prescriptions || []).filter((item) => item.carriedOver && item.kind !== COMMENT_KIND).length;
+  return CARRIED_OVER_ITEMS
+    .filter((item) => (item.id === "prescriptions" ? rx > 0 : item.keys.some((key) => isCarriedOver(content, key))))
+    .map((item) => (item.id === "prescriptions" ? { ...item, count: rx } : { ...item }));
+}
+
+// 対象 1 件を確認する（印を外す。処方は引継の剤をすべて確認）
+export function confirmCarriedOverItem(content, id) {
+  if (id === "prescriptions") {
+    return { ...content, prescriptions: (content.prescriptions || []).map((item) => (item.carriedOver ? { ...item, carriedOver: false } : item)) };
+  }
+  const item = CARRIED_OVER_ITEMS.find((entry) => entry.id === id);
+  return item ? clearCarriedOver(content, item.keys) : content;
 }
 
 function hasFindingText(value) {
@@ -187,13 +210,6 @@ export function groupRps(rows = []) {
       comments: group.rows.filter((item) => item.row?.kind === COMMENT_KIND)
     };
   });
-}
-
-function copyableFindings(findings) {
-  const copied = Object.fromEntries(EYE_SIDES.map((side) => [side, Object.fromEntries(
-    Object.entries(findings[side]).filter(([key]) => COPYABLE_FINDING_KEYS.includes(key))
-  )]));
-  return findings.general ? { ...copied, general: findings.general } : copied;
 }
 
 const FIELD_LABELS = Object.freeze({

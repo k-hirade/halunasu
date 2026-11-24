@@ -198,21 +198,32 @@ test("a revisit marks the sections copied from the previous visit until they are
   const stores = createStores();
   const doctor = await signedHeaders(stores.platformStore, "doctor");
   const patient = await createPatient(stores, doctor);
-  await finalizedEncounter(stores, doctor, patient.patientId, "2026-07-28", { ...glaucomaContent({ iopOd: 15 }), findings: { od: { fundus: "C/D 0.7" } } });
+  await finalizedEncounter(stores, doctor, patient.patientId, "2026-07-28", {
+    ...glaucomaContent({ iopOd: 15 }),
+    findingsText: "前房清明",
+    findings: { od: { anterior: "異常なし", fundus: "C/D 0.7" }, os: { anterior: "異常なし" } },
+    sketches: [{ sketchId: "sk1", template: "fundus", eye: "od", caption: "", strokes: [] }]
+  });
   const revisit = await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-10-27" }, doctor);
   const copied = revisit.body.encounter;
   assert.equal(copied.visitType, "revisit");
-  assert.deepEqual(copied.content.carriedOverSections, { findings: true, plan: true, nextVisit: true });
+  // 所見の文・眼別所見（前眼部「異常なし」）・シェーマは写さない。評価方針・次回・処方は「前回から」で写す
+  assert.notEqual(copied.content.findingsText, "前房清明");
+  assert.equal(copied.content.findings.od.anterior || "", "");
+  assert.equal(copied.content.findings.os.anterior || "", "");
+  assert.deepEqual(copied.content.sketches, []);
+  assert.deepEqual(copied.content.carriedOverSections, { plan: true, nextVisit: true });
+  assert.ok(copied.content.prescriptions.some((row) => row.carriedOver));
   // 再診は主訴が空でも警告しない
   const detail = await request(stores, "GET", `/v1/eye/encounters/${copied.encounterId}`, undefined, doctor);
   assert.ok(!detail.body.readiness.warnings.some((item) => item.code === "chief_complaint_empty"));
   // 方針を書き換えた（画面が印を外して送る）
   const edited = await request(stores, "PATCH", `/v1/eye/encounters/${copied.encounterId}`, {
     expectedRevision: copied.revision,
-    sections: { plan: "点眼継続・視野", carriedOverSections: { findings: true, nextVisit: true } }
+    sections: { plan: "点眼継続・視野", carriedOverSections: { nextVisit: true } }
   }, doctor);
   assert.equal(edited.statusCode, 200, JSON.stringify(edited.body));
-  assert.deepEqual(edited.body.encounter.content.carriedOverSections, { findings: true, nextVisit: true });
+  assert.deepEqual(edited.body.encounter.content.carriedOverSections, { nextVisit: true });
   const finalized = await request(stores, "POST", `/v1/eye/encounters/${copied.encounterId}/finalize`, { expectedRevision: edited.body.encounter.revision }, doctor);
   assert.equal(finalized.statusCode, 200);
   assert.equal("carriedOverSections" in finalized.body.encounter.content, false, "the record does not keep the screen marks");
@@ -1341,11 +1352,11 @@ test("saves the added exam, findings, counselling and adherence fields by sectio
   assertFirestoreCompatible(finalized.body.encounter);
   assertFirestoreCompatible(version.body.version);
 
-  // 再診の前回コピー: 所見の自由記載は写し、測定値・説明・アドヒアランスは写さない
+  // 再診の前回コピー: 所見（眼別・両眼）・測定値・説明・アドヒアランスは写さない（所見は画面の「前回と同じ」で入れる）
   const revisit = await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-11-24" }, doctor);
   const copied = revisit.body.encounter.content;
-  assert.equal(copied.findings.od.other, "眼瞼正常");
-  assert.equal(copied.findings.general, "全身状態良好");
+  assert.equal(copied.findings.od.other || "", "");
+  assert.equal(copied.findings.general || "", "");
   assert.equal("cdRatio" in copied.findings.od, false);
   assert.equal("angle" in copied.findings.od, false);
   assert.equal("pupil" in copied.exam.od, false);
@@ -1354,6 +1365,7 @@ test("saves the added exam, findings, counselling and adherence fields by sectio
   assert.equal("adherence" in copied, false);
   const detail = await request(stores, "GET", `/v1/eye/encounters/${revisit.body.encounter.encounterId}`, undefined, doctor);
   assert.equal(detail.body.previous.content.findings.od.cdRatio, 0.7, "the previous C/D is available as a hint");
+  assert.equal(detail.body.previous.content.findings.od.other, "眼瞼正常", "the previous findings are available for the 前回 reference");
 });
 
 test("accepts phrases for the added free-text fields", async () => {

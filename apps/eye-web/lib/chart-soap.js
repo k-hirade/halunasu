@@ -67,8 +67,8 @@ export function clearUntouchedTemplate(content, incomingText, templates = []) {
   return { ...content, findingsText: "" };
 }
 
-// 複写の前に、型のままの主訴・所見を空にする（主訴・所見を写す複写だけ。処方・オーダーだけの複写では触らない）
-const TEXT_COPY_KINDS = new Set(["left", "all", "text"]);
+// 複写の前に、型のままの主訴・所見を空にする（主訴・所見を写す複写だけ。Do・処方・オーダーの複写では触らない）
+const TEXT_COPY_KINDS = new Set(["text", "prev-text"]);
 export function copyBaseContent(content, sourceContent, kind, templates = []) {
   return TEXT_COPY_KINDS.has(kind) ? clearUntouchedTemplate(content, sourceContent?.findingsText, templates) : content;
 }
