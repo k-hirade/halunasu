@@ -84,6 +84,17 @@ export class FirestoreEyeStore {
     return docs(snapshot);
   }
 
+  // 両端を含む期間のカルテ（経営データ集計の会計連携の残り）。encounterDate だけの範囲条件なので単一フィールドの自動索引で足りる。
+  // 会計の品目を組み立てるのに要る欄だけを読む（所見・シェーマは読まない）。
+  async listEncountersInRange(orgId, from, to) {
+    const snapshot = await this.orgCollection(orgId, collections.eyeEncounters)
+      .where("encounterDate", ">=", from)
+      .where("encounterDate", "<=", to)
+      .select("encounterId", "encounterDate", "status", "patientId", "patientSnapshot", "visitType", "versionCount", "createdAt", "finalizedAt", "content.orders", "content.prescriptions", "content.optical", "content.diagnoses")
+      .get();
+    return docs(snapshot).sort((left, right) => String(left.encounterDate).localeCompare(String(right.encounterDate)) || String(left.createdAt).localeCompare(String(right.createdAt)));
+  }
+
   async listEncountersByDate(orgId, encounterDate) {
     const snapshot = await this.orgCollection(orgId, collections.eyeEncounters)
       .where("encounterDate", "==", encounterDate)
@@ -166,6 +177,11 @@ export class FirestoreEyeStore {
 
   async listBillingHandoffsByDate(orgId, date) {
     return docs(await this.orgCollection(orgId, collections.eyeBillingHandoffs).where("date", "==", date).get());
+  }
+
+  // 両端を含む期間の連携の記録（date だけの範囲条件なので複合索引は要らない）
+  async listBillingHandoffsInRange(orgId, from, to) {
+    return docs(await this.orgCollection(orgId, collections.eyeBillingHandoffs).where("date", ">=", from).where("date", "<=", to).get());
   }
 
   // 連携の記録の書き換え（取り消しの印を足すだけ）。記録がなければ NotFound。

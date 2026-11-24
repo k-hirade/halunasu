@@ -66,6 +66,12 @@ export function BillingWorkspace() {
     load().catch((nextError) => setError(nextError.message));
   }, [load]);
 
+  // URL の ?date=（経営データ集計の「未送信」から開いたとき）。前の日付の応答は requestRef で捨てる
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("date");
+    if (requested && /^\d{4}-\d{2}-\d{2}$/u.test(requested)) setDate(requested);
+  }, []);
+
   // 日付を変えたら、前の日の一覧・通知・エラーは同じ描画で消す（別の日の「連携しました」を残さない）
   function changeDate(next) {
     if (next === date) return;
