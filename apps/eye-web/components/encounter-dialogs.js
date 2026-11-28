@@ -10,7 +10,6 @@ import { useEyeApi } from "./eye-api";
 import { Modal, useChangedSince } from "./modal";
 import { formatDate, prescriptionText } from "../lib/format";
 import { examDayLabel } from "../lib/exam-record";
-import { VOICE_INPUT_NOTE } from "../lib/command-palette";
 import { EXAM_REQUEST_EYES, examRequestItems, examRequestRows, examRequestSummary, initialExamPicks } from "../lib/exam-request";
 
 // 保存状態。自動保存なので「いま保存されているか」だけをはっきり見せる。
@@ -362,7 +361,7 @@ export function ShortcutHelpDialog({ leftTabs, categories, onClose }) {
         </section>
       </div>
       <div className="dialog-actions shortcut-foot">
-        <p className="muted small">文字のキーは、入力欄にカーソルが無いときに効きます。{VOICE_INPUT_NOTE}</p>
+        <p className="muted small">文字のキーは、入力欄にカーソルが無いときに効きます。</p>
         <button autoFocus className="btn btn-primary" onClick={onClose} type="button">閉じる</button>
       </div>
     </Modal>

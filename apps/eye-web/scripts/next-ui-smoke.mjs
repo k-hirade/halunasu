@@ -289,7 +289,8 @@ async function runDoctorFlow(browser) {
   await page.locator(".chart-head").click();
   await page.keyboard.press("Shift+Slash");
   await page.getByRole("dialog", { name: "ショートカット" }).getByText("次へ（確定 → 受付の状態 → 次の患者）").waitFor();
-  await page.getByRole("dialog", { name: "ショートカット" }).getByText(/OS 標準の音声入力/u).waitFor();
+  // OS の音声入力（Win+H などは海外のクラウドで処理される）は案内しない（#130）
+  assert.equal(await page.getByRole("dialog", { name: "ショートカット" }).getByText(/音声入力/u).count(), 0);
   await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();
   // 操作検索（⌘K / Ctrl+K。#126）: 入力欄の中からでも開き、カルテの操作がキー付きで出る。Esc で元の欄へ戻る
   await page.getByRole("textbox", { name: "主訴・所見", exact: true }).focus();

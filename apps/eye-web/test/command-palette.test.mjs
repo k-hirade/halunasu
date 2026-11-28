@@ -84,11 +84,12 @@ test("Do is a signal another part answers; without an answer it opens the histor
   assert.equal(fallback, 1);
 });
 
-test("help lists ⌘K and the OS dictation line", () => {
+// OS の音声入力は音声を海外のクラウドへ送るため、ヘルプで案内しない（#130）
+test("help lists ⌘K and no OS dictation line", () => {
   const nav = readFileSync(new URL("../components/site-nav.js", import.meta.url), "utf8");
   const dialogs = readFileSync(new URL("../components/encounter-dialogs.js", import.meta.url), "utf8");
   assert.match(nav, /⌘K \/ Ctrl\+K/u);
-  assert.match(nav, /\{voiceNote\}/u);
+  assert.doesNotMatch(nav, /音声入力|voiceNote/u);
   assert.match(dialogs, /"⌘\/Ctrl\+K", "操作を名前で探す"/u);
-  assert.match(dialogs, /\{VOICE_INPUT_NOTE\}/u);
+  assert.doesNotMatch(dialogs, /VOICE_INPUT_NOTE|音声入力/u);
 });

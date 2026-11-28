@@ -19,7 +19,6 @@ import { usePlatformAuth } from "./platform-auth";
 import { applyTextSize, useDisplayPrefs } from "./use-display-prefs";
 import { ChevronIcon } from "./chart-icons";
 import { CommandPalette } from "./command-palette";
-import { VOICE_INPUT_NOTE } from "../lib/command-palette";
 
 // 診察待ちの人数をほかの画面で取り直す間隔。診察画面（/）では画面側の 15 秒ごとの更新をそのまま使う。
 const BADGE_REFRESH_MS = 60000;
@@ -418,7 +417,6 @@ function GlobalHelpDialog({ onClose }) {
   const keys = [["⌘K / Ctrl+K", "操作を名前で探す（例：受付・予約）"], ["/", "患者検索を開く"], ["↑ ↓", "検索結果の行を選ぶ"], ["Enter", "選んだ患者のページを開く"], ["Esc", "検索・ダイアログを閉じる"], ["?", "カルテの画面のショートカット一覧"]];
   const keyList = <dl className="shortcut-list">{keys.map(([key, label]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>;
   const keyNote = <p className="muted small">文字のキーは、入力欄にカーソルが無いときに効きます。カルテの画面では ? でその画面の一覧が出ます。</p>;
-  const voiceNote = <p className="muted small">{VOICE_INPUT_NOTE}</p>;
   return (
     <Modal className="dialog eh-help" labelledBy="eh-help-heading" onClose={onClose}>
       <h2 id="eh-help-heading">{touch ? "操作のヘルプ・ショートカット" : "ショートカット"}</h2>
@@ -441,7 +439,6 @@ function GlobalHelpDialog({ onClose }) {
           {keyNote}
         </>
       )}
-      {voiceNote}
       <div className="dialog-actions">
         <button autoFocus className="btn btn-primary" onClick={onClose} type="button">閉じる</button>
       </div>

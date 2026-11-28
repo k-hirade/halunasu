@@ -4,8 +4,6 @@
 // - カルテの画面はカルテの操作（Do・保存・次へ・検査依頼・左のタブ・右の区分…）を chartCommands で足す（同じ id は画面側が勝つ）。
 import { SETTINGS_SECTIONS } from "./settings-sections.js";
 
-// 音声入力の案内（オーナー判断 4。アプリに音声の機能は持たず、OS の音声入力を案内する。ヘルプの一覧に出す）
-export const VOICE_INPUT_NOTE = "音声入力は OS 標準の音声入力（Mac は fn を2回、Windows は Win+H）がどの欄でも使えます。";
 
 // Do（前回のカルテを写す）を開く合図。Do の窓は別の部品が受け持つ（受け手は event.preventDefault() で「開いた」と知らせる）。
 // 受け手がいないときは、前回のカルテが並ぶ「診療履歴」のタブを開く。
