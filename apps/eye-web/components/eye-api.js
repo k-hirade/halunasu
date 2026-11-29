@@ -49,6 +49,8 @@ export function useEyeApi() {
     if (!response.ok) {
       const error = new Error(userMessage(response.status, payload));
       error.status = response.status;
+      // 機械で見分ける理由（音声の録音: voice_consent_required・voice_monthly_cap など）
+      error.code = payload.code || payload.error;
       error.field = payload.field;
       // 欄の横に出す短い文（例: 「数量は0〜999で入れてください。」）
       if (response.status === 400 && payload.field) error.fieldMessage = describeFieldError(payload.field, payload.message).inline;

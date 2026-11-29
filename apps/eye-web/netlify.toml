@@ -31,7 +31,7 @@ for = "/*"
 X-Content-Type-Options = "nosniff"
 Referrer-Policy = "strict-origin-when-cross-origin"
 X-Frame-Options = "DENY"
-Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+Permissions-Policy = "camera=(), microphone=(self), geolocation=()"
 Strict-Transport-Security = "max-age=31536000; includeSubDomains"
 
 # ファイル名にハッシュが付いた静的ファイルは中身が変わらないので、ブラウザに長期保存させる（再読み込みのたびの再確認をなくす）

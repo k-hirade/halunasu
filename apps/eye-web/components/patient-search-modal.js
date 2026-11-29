@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useGuardedRouter } from "./voice-guard";
 import { parseBirthDateQuery } from "@halunasu/eye-contracts";
 import { AppointmentDialog } from "./appointment-dialog";
 import { useEyeApi } from "./eye-api";
@@ -27,7 +28,7 @@ const EMPTY_OPTIONS = Object.freeze({ history: "", historyAll: false, diagnosis:
 // 入力欄の右の［▼］で検索オプション（診療履歴・傷病名・受診期間・電話番号）を開き、［検索］で条件を足す（デジカルの検索オプション）。
 export function PatientSearchModal({ initialQuery = "", onClose }) {
   const api = useEyeApi();
-  const router = useRouter();
+  const router = useGuardedRouter();
   const pathname = usePathname() || "/";
   const inputRef = useRef(null);
   const [query, setQuery] = useState(initialQuery);

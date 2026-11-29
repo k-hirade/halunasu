@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useGuardedRouter } from "./voice-guard";
 import { globalCommands, isPaletteShortcut, matchCommands, mergeCommands, paletteKeyAction, registerCommands, registeredCommands } from "../lib/command-palette";
 import { isModalOpen, Modal } from "./modal";
 import { openPatientSearch } from "./patient-search";
@@ -12,7 +13,7 @@ import { openPatientSearch } from "./patient-search";
 // 日本語入力の変換中の Enter では実行しない（lib/command-palette.js の paletteKeyAction）。
 // どの画面でも画面移動を出し、カルテの画面は usePaletteCommands で自分の操作を足す。
 export function CommandPalette({ context }) {
-  const router = useRouter();
+  const router = useGuardedRouter();
   const pathname = usePathname() || "/";
   const [open, setOpen] = useState(false);
 
