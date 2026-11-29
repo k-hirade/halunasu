@@ -149,10 +149,29 @@ export function isConsentRequired(error) {
 }
 
 // 始められなかった理由（画面の短い文）
+export const MIC_TIMEOUT_MS = 10_000;
+
+// promise が ms 以内に終わらなければ voice_mic_timeout で失敗させる。遅れて届いた値は onLate で片付ける
+export function withTimeout(promise, ms, onLate) {
+  let timer;
+  let timedOut = false;
+  return new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(Object.assign(new Error("mic timeout"), { code: "voice_mic_timeout" }));
+    }, ms);
+    promise.then(
+      (value) => { clearTimeout(timer); if (timedOut) onLate?.(value); else resolve(value); },
+      (error) => { clearTimeout(timer); if (!timedOut) reject(error); }
+    );
+  });
+}
+
 export function describeStartError(error) {
   const name = error?.name || "";
   const code = voiceErrorCode(error);
   if (code === "voice_unsupported") return "このブラウザでは録音できません。";
+  if (code === "voice_mic_timeout") return "マイクの準備ができませんでした。ブラウザのマイクの許可を確かめて、もう一度押してください。";
   if (name === "NotAllowedError" || name === "SecurityError") return "マイクを使えません。ブラウザの設定でマイクを許可してください。";
   if (name === "NotFoundError" || name === "OverconstrainedError") return "マイクが見つかりません。";
   if (name === "NotReadableError") return "マイクをほかのアプリが使っています。";
@@ -220,7 +239,8 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     try {
       mimeType = chooseMimeType(env.MediaRecorder?.isTypeSupported?.bind(env.MediaRecorder));
       if (!mimeType || !env.navigator?.mediaDevices?.getUserMedia) throw Object.assign(new Error("unsupported"), { code: "voice_unsupported" });
-      stream = await env.navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      // マイクの許可が返ってこないまま止まることがある（許可の窓を閉じたまま・機器の取り合いなど）。10 秒で諦めて理由を出す
+      stream = await withTimeout(env.navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }), MIC_TIMEOUT_MS, (late) => late?.getTracks?.().forEach((track) => track.stop()));
       const payload = await api(`/v1/eye/encounters/${encounterId}/voice-sessions`, { method: "POST", body: { mimeType } });
       state.session = payload.session;
       recorder = new env.MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND });

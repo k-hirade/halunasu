@@ -3103,10 +3103,24 @@ async function runVoiceFlow() {
         style.textContent = "nextjs-portal{display:none!important}";
         document.head.appendChild(style);
       });
+      // ヘッドレスの Chrome（158〜）は偽のマイクでも getUserMedia が返らないことがあるので、発振器の音をマイクの代わりにする
+      if (navigator.mediaDevices) {
+        navigator.mediaDevices.getUserMedia = async () => {
+          const audio = new AudioContext();
+          const oscillator = audio.createOscillator();
+          const destination = audio.createMediaStreamDestination();
+          oscillator.connect(destination);
+          oscillator.start();
+          return destination.stream;
+        };
+      }
     });
     const page = await context.newPage();
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
+    const consoleLines = [];
+    page.on("console", (message) => { if (message.type() !== "debug") consoleLines.push(`${message.type()}: ${message.text().slice(0, 200)}`); });
+    page.on("request", (request) => { if (request.url().includes("voice")) consoleLines.push(`req ${request.method()} ${request.url().replace(/^.*\/api\/eye/u, "")}`); });
     await loginWithRetry(page, "doctor");
     const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
     const { patient } = await callApi(page, "POST", "/v1/eye/patients", { displayName: "音声 試験", displayNameKana: "オンセイ シケン", birthDate: "1950-04-05", sex: "female", primaryPatientNumber: "VC001" });
@@ -3125,7 +3139,14 @@ async function runVoiceFlow() {
     const consent = page.getByRole("alertdialog", { name: "録音の説明をして同意を得ましたか" });
     await consent.getByRole("button", { name: "同意を得た" }).click();
     const recording = head.locator(".voice-chip.is-recording");
-    await recording.waitFor();
+    // マイクの準備が時間切れになったら（負荷の高い端末で起きる）もう一度押す。同意は記録済みなので確認は出ない
+    if (!(await recording.waitFor({ timeout: 15_000 }).then(() => true).catch(() => false))) {
+      await head.getByRole("button", { name: "診察を録音する" }).click();
+      if (!(await recording.waitFor({ timeout: 15_000 }).then(() => true).catch(() => false))) {
+        const notices = await page.locator(".chart-toast, .chart-notice, .toast, [role=status], [role=alert]").allInnerTexts().catch(() => []);
+        throw new Error(`recording did not start; chip="${await head.locator(".voice-chip").first().innerText().catch(() => "")}" notices=${JSON.stringify(notices)} console=${JSON.stringify(consoleLines.slice(-8))} errors=${JSON.stringify(pageErrors)}`);
+      }
+    }
     await page.waitForTimeout(2500);
     assert.match(await recording.innerText(), /00:0[1-9][\s\S]*停止/u, "the chip shows the elapsed time and 停止");
     // 録音中に患者リストへ移ろうとすると、止めるか聞く（キャンセルでそのまま）

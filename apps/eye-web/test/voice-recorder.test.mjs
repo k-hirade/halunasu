@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import {
   backoffDelay, chooseMimeType, chunkContentType, chunkExtension, createChunkUploader, createVoiceRecorder, describeStartError, elapsedSeconds,
-  formatElapsed, isConsentRequired, isGatewayError, levelFromTimeDomain, MAX_RECORDING_SEC, TIMESLICE_MS, withRetry
+  formatElapsed, isConsentRequired, isGatewayError, levelFromTimeDomain, MAX_RECORDING_SEC, TIMESLICE_MS, withRetry, withTimeout
 } from "../lib/voice-recorder.js";
 import { guardedLinkTarget, interceptNavigation, isNavigationGuarded, setNavigationGuard } from "../lib/voice-guard.js";
 
@@ -272,3 +272,15 @@ test("録音: finish の通信切れ（504・切断）は gateway として erro
   assert.match(describeStartError({ status: 400, code: "voice_too_long" }), /20分/u);
 });
 
+
+test("マイクの許可が返らないときは時間切れにし、遅れて届いたマイクは止める", async () => {
+  let stopped = 0;
+  let deliver;
+  const late = new Promise((resolve) => { deliver = resolve; });
+  await assert.rejects(withTimeout(late, 20, (stream) => stream.getTracks().forEach((track) => track.stop())), (error) => error.code === "voice_mic_timeout");
+  deliver({ getTracks: () => [{ stop: () => { stopped += 1; } }] });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(stopped, 1);
+  assert.match(describeStartError({ code: "voice_mic_timeout" }), /マイクの準備ができませんでした/u);
+  assert.equal(await withTimeout(Promise.resolve("ok"), 20), "ok");
+});
