@@ -97,6 +97,71 @@ const openRp = async (page) => {
   return rp;
 };
 
+// 診察の録音（components/voice-chip.js）の撮影用。音声の API はローカルの eye-api に無いことがあるので、ブラウザの中で答えを差し替える。
+// マイクは発振音の偽物にする（撮影のブラウザは偽のマイクの起動オプションを付けていない）。
+const VOICE_SESSION = {
+  sessionId: "vs-audit", status: "ready", encounterId: "", patientId: "", mimeType: "audio/webm;codecs=opus", chunkCount: 3, durationSec: 312,
+  transcript: [
+    { i: 1, speaker: "1", text: "今日はどうされましたか。" },
+    { i: 2, speaker: "2", text: "右目がかすんで、夜に見えにくいです。左は変わりません。" },
+    { i: 3, speaker: "1", text: "右眼の視力は0.6、左は1.2ですね。眼圧は右15、左14です。" },
+    { i: 4, speaker: "1", text: "前房は清明、右の水晶体に混濁があります。充血はありません。" },
+    { i: 5, speaker: "3", text: "手術はいつ頃になりますか。" },
+    { i: 6, speaker: "1", text: "白内障の手術について説明しました。点眼は1日4回で続けて、4週後にまた来てください。" }
+  ],
+  speakerRoles: { 1: "doctor", 2: "patient" },
+  draft: {
+    chiefComplaint: "右眼のかすみ、夜間の見えにくさ",
+    history: "左眼は変化なし",
+    findings: "視力 右0.6 左1.2、眼圧 右15 左14 mmHg。前房清明、右水晶体混濁あり。充血なし。",
+    assessment: "右白内障",
+    plan: "点眼1日4回継続",
+    counselling: "白内障手術について説明",
+    nextVisit: "4週後",
+    evidence: { chiefComplaint: [2], history: [2], findings: [3, 4], assessment: [4], plan: [6], counselling: [5, 6], nextVisit: [6] }
+  },
+  importedFields: [],
+  error: null
+};
+const voiceMock = async (page, { status = "ready", consent = true, open = false } = {}) => {
+  const encounterId = new URL(page.url()).pathname.split("/").at(-1);
+  const session = status ? { ...VOICE_SESSION, encounterId, status, ...(status === "failed" ? { draft: null, transcript: [], error: { code: "transcribe_failed" } } : {}), ...(status === "transcribing" ? { draft: null } : {}) } : null;
+  const json = (route, body, statusCode = 200) => route.fulfill({ status: statusCode, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("**/api/eye/v1/eye/encounters/*/voice-sessions", (route) => (route.request().method() === "POST"
+    ? json(route, { session: { ...VOICE_SESSION, encounterId, status: "recording", draft: null, transcript: [] } }, 201)
+    : json(route, { sessions: session ? [session] : [] })));
+  await page.route("**/api/eye/v1/eye/patients/*/voice-consent", (route) => json(route, { consent: consent || route.request().method() === "PUT" ? { consentedAt: "2026-11-29T09:00:00.000Z", method: "verbal", withdrawnAt: null } : null }));
+  await page.route("**/api/eye/v1/eye/voice-sessions/**", (route) => json(route, { session: session || VOICE_SESSION }));
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const oscillator = context.createOscillator();
+      const destination = context.createMediaStreamDestination();
+      oscillator.connect(destination);
+      oscillator.start();
+      return destination.stream;
+    };
+  });
+  await page.reload({ waitUntil: "networkidle", timeout: 60_000 }).catch(() => null);
+  await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+  await page.locator(".chart-head .voice-chip").waitFor();
+  // 読み込み直しでスクロールの位置が戻るので、見出しを画面に入れる（スマホは画面全体がスクロールする）
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.locator(".chart-head .voice-chip").scrollIntoViewIfNeeded();
+  if (open) {
+    await page.locator(".chart-head .voice-chip").click();
+    await page.getByRole("dialog", { name: "AIの下書き" }).waitFor();
+  }
+};
+const voiceRecording = async (page) => {
+  await voiceMock(page, { status: null });
+  await page.locator(".chart-head").getByRole("button", { name: "診察を録音する" }).click();
+  await page.locator(".chart-head .voice-chip.is-recording").waitFor();
+  await page.locator(".chart-head .voice-chip").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(3200);
+};
+
 const STATES = {
   // ログイン
   login: { path: "login", noAuth: true },
@@ -452,6 +517,38 @@ const STATES = {
   },
   "editor-more": { path: editorPath, run: async (page) => { await page.locator(".actionbar-more > summary").click(); } },
   "editor-booking": { path: editorPath, run: async (page) => { await page.getByRole("button", { name: "予約を取る" }).click(); await page.getByRole("dialog").first().waitFor(); } },
+  // 診察の録音: 見出しのマイク（待ち・同意・録音中・移動の確認・文字起こし中・下書きあり・失敗）と AI の下書きのダイアログ
+  "editor-voice-chip": { path: editorPath, run: (page) => voiceMock(page, { status: null }) },
+  "editor-voice-consent": {
+    path: editorPath,
+    run: async (page) => {
+      await voiceMock(page, { status: null, consent: false });
+      await page.locator(".chart-head").getByRole("button", { name: "診察を録音する" }).click();
+      await page.getByRole("alertdialog", { name: "録音の説明をして同意を得ましたか" }).waitFor();
+    }
+  },
+  "editor-voice-recording": { path: editorPath, run: voiceRecording },
+  "editor-voice-leave": {
+    path: editorPath,
+    run: async (page, view) => {
+      await voiceRecording(page);
+      if (view.width < 768) await page.locator(".eh-menu-button").click();
+      await page.getByRole("link", { name: /患者リスト/u }).first().click();
+      await page.getByRole("alertdialog", { name: "録音中です。録音を止めて移動しますか？" }).waitFor();
+    }
+  },
+  "editor-voice-working": { path: editorPath, run: (page) => voiceMock(page, { status: "transcribing" }) },
+  "editor-voice-ready": { path: editorPath, run: (page) => voiceMock(page, { status: "ready" }) },
+  "editor-voice-draft": { path: editorPath, run: (page) => voiceMock(page, { status: "ready", open: true }) },
+  "editor-voice-draft-transcript": {
+    path: editorPath,
+    run: async (page) => {
+      await voiceMock(page, { status: "ready", open: true });
+      await page.getByRole("dialog", { name: "AIの下書き" }).locator(".voice-transcript > summary").click();
+    }
+  },
+  "editor-voice-draft-dark": { path: editorPath, run: (page) => voiceMock(page, { status: "ready", open: true }) },
+  "editor-voice-failed": { path: editorPath, run: (page) => voiceMock(page, { status: "failed", open: true }) },
   "editor-bottom": { path: editorPath, run: async (page) => { await page.evaluate(() => { for (const el of document.querySelectorAll(".chart-center, .chart-columns, main, body, html")) el.scrollTop = el.scrollHeight; window.scrollTo(0, document.documentElement.scrollHeight); }); await page.waitForTimeout(300); } },
 
   // 検査入力（大タブ 11・テンキー・データ表示）

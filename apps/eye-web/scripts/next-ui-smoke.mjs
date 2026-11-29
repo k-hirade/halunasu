@@ -45,6 +45,8 @@ try {
     await runRep2ReconcileChecks(browser);
     await runApprovalFlow(browser);
     await runChartTemplateFlow(browser);
+    // 診察の録音（偽のマイクで別に起動する。API に音声の受け口が無いときは飛ばす）
+    await runVoiceFlow();
   } finally {
     await browser.close().catch(() => null);
   }
@@ -2305,11 +2307,11 @@ async function drawStroke(page) {
   await page.locator(".sketch-dialog .sketch-canvas polyline").first().waitFor();
 }
 
-async function launchBrowser() {
+async function launchBrowser(args = []) {
   try {
-    return await chromium.launch();
+    return await chromium.launch({ args });
   } catch {
-    return chromium.launch({ channel: "chrome" });
+    return chromium.launch({ channel: "chrome", args });
   }
 }
 
@@ -3087,4 +3089,103 @@ async function callApi(page, method, path, body) {
     if (!response.ok) throw new Error(`${method} ${path} ${response.status} ${JSON.stringify(payload).slice(0, 200)}`);
     return payload;
   }, { method, path, body });
+}
+
+// 診察の録音 → 文字起こし → AIの下書き（2026-11）。eye-api が GET /voice-sessions に 200 を返すときだけ通す（偽のエンジンで動く）。
+// 偽のマイク（--use-fake-device-for-media-stream）で録り、見出しのマイク → 同意 → 録音中の移動の確認 → 停止 → 下書き → 取り込み を確かめる。
+async function runVoiceFlow() {
+  const browser = await launchBrowser(["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]);
+  try {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, permissions: ["microphone"] });
+    await context.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style");
+        style.textContent = "nextjs-portal{display:none!important}";
+        document.head.appendChild(style);
+      });
+    });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await loginWithRetry(page, "doctor");
+    const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    const { patient } = await callApi(page, "POST", "/v1/eye/patients", { displayName: "音声 試験", displayNameKana: "オンセイ シケン", birthDate: "1950-04-05", sex: "female", primaryPatientNumber: "VC001" });
+    const created = await callApi(page, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: today, visitType: "initial" });
+    const encounterId = created.encounter.encounterId;
+    const probe = await page.evaluate(async (path) => (await fetch(`/api/eye${path}`, { credentials: "include" })).status, `/v1/eye/encounters/${encounterId}/voice-sessions`);
+    if (probe !== 200) {
+      console.log(`Voice flow skipped (GET voice-sessions returned ${probe})`);
+      await context.close();
+      return;
+    }
+    await page.goto(`${baseUrl}/encounters/${encounterId}`);
+    const head = page.locator(".chart-head");
+    // 初めての患者は同意を確かめてから録る
+    await head.getByRole("button", { name: "診察を録音する" }).click();
+    const consent = page.getByRole("alertdialog", { name: "録音の説明をして同意を得ましたか" });
+    await consent.getByRole("button", { name: "同意を得た" }).click();
+    const recording = head.locator(".voice-chip.is-recording");
+    await recording.waitFor();
+    await page.waitForTimeout(2500);
+    assert.match(await recording.innerText(), /00:0[1-9][\s\S]*停止/u, "the chip shows the elapsed time and 停止");
+    // 録音中に患者リストへ移ろうとすると、止めるか聞く（キャンセルでそのまま）
+    await page.locator(".eh-tool-list").click();
+    const leave = page.getByRole("alertdialog", { name: "録音中です。録音を止めて移動しますか？" });
+    await leave.waitFor();
+    await leave.getByRole("button", { name: "キャンセル" }).click();
+    assert.equal(new URL(page.url()).pathname, `/encounters/${encounterId}`, "cancel keeps the chart open");
+    await recording.waitFor();
+    // 停止 → 文字起こし → 「AIの下書き」
+    await recording.click();
+    const ready = head.getByRole("button", { name: "AIの下書き", exact: true });
+    await ready.waitFor({ timeout: 90_000 });
+    const before = (await callApi(page, "GET", `/v1/eye/encounters/${encounterId}/voice-sessions`)).sessions[0];
+    assert.equal(before.status, "ready");
+    assert.equal(before.encounterId, encounterId);
+    await ready.click();
+    const dialog = page.getByRole("dialog", { name: "AIの下書き" });
+    await dialog.locator(".voice-patient").filter({ hasText: "音声 試験" }).waitFor();
+    const fields = dialog.locator(".voice-field");
+    assert.ok(await fields.count() > 0, "the fake engine returns at least one draft field");
+    // 話者の役割を変えると保存される
+    const roleSelect = dialog.getByLabel("話者1の役割");
+    if (await roleSelect.count()) {
+      await roleSelect.selectOption("doctor");
+      await page.waitForFunction(async (path) => {
+        const response = await fetch(`/api/eye${path}`, { credentials: "include" });
+        return (await response.json()).sessions?.[0]?.speakerRoles?.["1"] === "doctor";
+      }, `/v1/eye/encounters/${encounterId}/voice-sessions`);
+    }
+    // 1 欄だけ取り込む → 取り込み済み（欄が 1 つだけなら、そのまま取り込み済みで閉じる）。残りは［すべて取り込む］
+    const fieldCount = await fields.count();
+    await fields.first().getByRole("button", { name: /を取り込む$/u }).click();
+    if (fieldCount > 1) {
+      await fields.first().getByText("取り込み済み").waitFor();
+      await dialog.getByRole("button", { name: "すべて取り込む" }).click();
+    }
+    await dialog.waitFor({ state: "detached" });
+    const after = (await callApi(page, "GET", `/v1/eye/encounters/${encounterId}/voice-sessions`)).sessions[0];
+    assert.equal(after.status, "imported");
+    assert.ok(after.importedFields.length >= 1);
+    if (before.draft?.findings) {
+      assert.ok((await page.getByRole("textbox", { name: "主訴・所見", exact: true }).inputValue()).includes(before.draft.findings.trim()), "findings go to the free text");
+    }
+    // 取り込んだら見出しはマイクに戻る。2 回目は同意を聞かない。録って破棄できる
+    await head.getByRole("button", { name: "診察を録音する" }).click();
+    await recording.waitFor();
+    assert.equal(await consent.count(), 0, "consent is asked only once per patient");
+    await page.waitForTimeout(1500);
+    await recording.click();
+    await ready.waitFor({ timeout: 90_000 });
+    await ready.click();
+    await dialog.getByRole("button", { name: "破棄", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "AIの下書きと録音を破棄しますか？" }).getByRole("button", { name: "破棄する" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal((await callApi(page, "GET", `/v1/eye/encounters/${encounterId}/voice-sessions`)).sessions[0].status, "discarded");
+    await head.getByRole("button", { name: "診察を録音する" }).waitFor();
+    assert.deepEqual(pageErrors, []);
+    await context.close();
+  } finally {
+    await browser.close().catch(() => null);
+  }
 }

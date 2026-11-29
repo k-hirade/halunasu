@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { LoadErrorPage } from "./load-error";
 import { allergyNoticeForDrugs, carriedOverItems, confirmCarriedOverItem, daysUntilNextVisit, diffEncounterContent, evaluateFinalizeReadiness, groupRps } from "@halunasu/eye-core";
 import { APPOINTMENT_STATUS_LABELS, APPOINTMENT_STATUS_MENU, isActiveAppointmentStatus, PER_EYE_PHRASE_TARGETS } from "@halunasu/eye-contracts";
@@ -47,6 +46,9 @@ import { usePaletteCommands } from "./command-palette";
 import { chartCommands } from "../lib/command-palette";
 import { DocumentPickerDialog } from "./document-picker";
 import { clinicPresets } from "../lib/presets";
+import { VoiceChip } from "./voice-chip";
+import { useGuardedRouter } from "./voice-guard";
+import { applyVoiceDraft, VOICE_DRAFT_FIELDS } from "../lib/voice-draft";
 
 const SIDES = ["od", "os"];
 // 複写・確認で中身が変わった欄（content のキー）→ 画面の欄。数秒光らせる
@@ -85,7 +87,8 @@ const EXAM_REQUEST_STATUS = "in_exam";
 // カルテ画面（デジカルの 3 ペイン）。左「患者の情報」・中央「本日のカルテ（主訴・所見｜処置・行為）」・右「オーダー」と、
 // 右下の操作（保存・印刷・→次へ）。眼科の検査値と次回予定の作法はトプコンに合わせる。
 export function EncounterEditor({ encounterId }) {
-  const router = useRouter();
+  // 録音中は画面の移動の前に止めるか聞く（components/voice-chip.js）
+  const router = useGuardedRouter();
   // 確定済みのカルテは読み取りの表示。「修正する」（理由を入れる）で編集に入る
   const draft = useEncounterDraft(encounterId);
   const {
@@ -560,6 +563,21 @@ export function EncounterEditor({ encounterId }) {
     attempt();
   }
 
+  // 音声の下書き（AI）の取り込み。複写と同じく入力済みの欄には末尾に足し、足した欄を光らせて「元に戻す」を出す
+  function importVoiceDraft(draftValue, keys, options) {
+    const before = contentNowRef.current;
+    const result = applyVoiceDraft(before, draftValue, keys, options);
+    const labels = VOICE_DRAFT_FIELDS.filter((field) => result.imported.includes(field.key)).map((field) => field.label).join("・");
+    if (!result.changed.length) {
+      setNotice(`AIの下書きの${labels}: 追加なし（同じ文がすでにあります）。`);
+      return result;
+    }
+    replaceContent(result.content);
+    flashFields(result.changed);
+    setNotice(`AIの下書きから${labels}を取り込みました。`, { action: { label: "元に戻す", run: () => replaceContent(before) } });
+    return result;
+  }
+
   // 複写（Do・前回と同じ・束・ドラッグ）。入力済みの欄には末尾に足し、足した欄を数秒光らせる。
   // 「元に戻す」は複写の前の内容をそのまま戻す（削除の「元に戻す」と同じ）
   function copyFrom(kind, source, payload = {}) {
@@ -1005,6 +1023,9 @@ export function EncounterEditor({ encounterId }) {
               {futureDraft ? <span className="chart-tab is-draft-label" title="受診日より前に作った下書きのカルテです。会計送信・検査依頼は受診日にできます。">下書き</span> : null}
               <span className="chart-tab" title={dirtyMark ? "保存していない変更があります" : undefined}>{dirtyMark}外来 {VISIT_TYPE_LABELS[meta.visitType] || ""}</span>
               <span className="chart-head-spacer" />
+              {context?.canFinalize && editable ? (
+                <VoiceChip content={content} encounterDate={meta.encounterDate} encounterId={encounterId} key={encounterId} onImport={importVoiceDraft} patientId={encounter.patientId} patientName={patient?.displayName} setNotice={setNotice} />
+              ) : null}
               {editable ? <SaveIndicator onRetry={save} state={saveState} /> : null}
               {detail.versions.length ? <span className="chart-head-version muted small" title="版履歴は「…」から開けます">v{detail.versions.length}</span> : null}
               {/* その他の操作（版履歴・定期登録・セット登録・カルテガイド・下書きの破棄・修正）。右下の操作帯はデジカルと同じ 5 つの大きいボタンだけにする。

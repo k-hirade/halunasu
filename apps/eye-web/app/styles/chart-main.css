@@ -1100,3 +1100,175 @@ button.phrase-tile:hover:not(:disabled) {
     min-height: 32px;
   }
 }
+
+/* ---- 診察の録音（見出しのマイク）と AI の下書きのダイアログ（components/voice-chip.js） ---- */
+.chart-head .btn.btn-chip.voice-chip {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.chart-head .btn.btn-chip.voice-chip.is-recording {
+  border-color: var(--red);
+  color: var(--red);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-head .btn.btn-chip.voice-chip.is-ready {
+  border-color: var(--teal);
+  color: var(--teal-dark);
+}
+
+.chart-head .btn.btn-chip.voice-chip.is-failed {
+  border-color: var(--amber-line);
+  color: var(--amber);
+}
+
+.voice-dot {
+  animation: voice-blink 1.2s steps(2, start) infinite;
+  font-size: var(--fs-xs);
+}
+
+@keyframes voice-blink {
+  to { visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-dot { animation: none; }
+}
+
+/* 入力の大きさ（小さな縦の棒） */
+.voice-meter {
+  background: var(--red-soft);
+  border-radius: 2px;
+  display: inline-flex;
+  height: 14px;
+  overflow: hidden;
+  width: 4px;
+}
+
+.voice-meter > span {
+  align-self: flex-end;
+  background: currentColor;
+  height: 100%;
+  transform-origin: bottom;
+  width: 100%;
+}
+
+.voice-patient {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+}
+
+.voice-fields {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.voice-field {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.voice-field.is-imported {
+  background: var(--surface-muted);
+}
+
+.voice-field-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.voice-text {
+  white-space: pre-wrap;
+}
+
+/* 左右・否定・数値の印。色だけに頼らず下線の形も変える（左右: 実線、否定: 波線、数値: 点線） */
+.voice-flag {
+  border-radius: 3px;
+  color: inherit;
+  padding: 0;
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.voice-flag.is-side {
+  background: var(--blue-soft);
+  text-decoration-color: var(--blue-ink);
+}
+
+.voice-flag.is-negation {
+  background: var(--red-soft);
+  text-decoration-color: var(--red);
+  text-decoration-style: wavy;
+}
+
+.voice-flag.is-number {
+  background: var(--highlight);
+  text-decoration-color: var(--amber);
+  text-decoration-style: dotted;
+}
+
+.voice-weeks {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+  margin-top: 4px;
+  min-height: 32px;
+}
+
+.voice-evidence,
+.voice-transcript ol {
+  display: grid;
+  gap: 2px;
+  list-style: none;
+  margin: 4px 0 0;
+  padding-left: 0;
+}
+
+.voice-speaker {
+  color: var(--muted);
+  display: inline-block;
+  font-size: var(--fs-xs);
+  margin-right: 6px;
+  min-width: 3.5em;
+}
+
+.voice-speakers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 8px 0;
+}
+
+.voice-speakers label {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.voice-transcript summary {
+  cursor: pointer;
+  min-height: 32px;
+  padding: 6px 0;
+}
+
+.voice-failed {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.dialog-actions .voice-discard {
+  margin-right: auto;
+}

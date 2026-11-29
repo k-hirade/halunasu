@@ -1,0 +1,161 @@
+// 音声の下書き（AI）をカルテへ取り込む決まり。DOM を使わない部分だけをここに置き、テストする。
+// 決まり（2026-11 オーナー判断）
+// - 取り込むのは医師が［取り込む］を押した欄だけ。自動では入れない。
+// - 入力済みの欄には末尾に足す（lib/chart-copy.js の appendText。同じ文がもうあれば足さない）。
+// - 主訴→主訴、現病歴→現病歴、所見→「主訴・所見」の自由記載（findingsText。眼別所見の構造化欄には触らない）、
+//   評価→評価、方針→方針、説明→説明・同意のメモ、次回→「N週」があり次回の週が空なら週に入れる。それ以外は方針に「次回: …」で足す。
+// - 戻り値の changed は中身が変わった content のキー（画面で数秒光らせ、元に戻すのトーストを出す）。
+
+import { appendText } from "./chart-copy.js";
+
+// 下書きの欄（表示の順）。label は画面の名前、target は取り込む先の content のキー
+export const VOICE_DRAFT_FIELDS = Object.freeze([
+  { key: "chiefComplaint", label: "主訴", target: "chiefComplaint" },
+  { key: "history", label: "現病歴", target: "history" },
+  { key: "findings", label: "所見", target: "findingsText" },
+  { key: "assessment", label: "評価", target: "assessment" },
+  { key: "plan", label: "方針", target: "plan" },
+  { key: "counselling", label: "説明・同意", target: "counselling" },
+  { key: "nextVisit", label: "次回", target: "nextVisit" }
+]);
+
+export const SPEAKER_ROLES = Object.freeze([
+  { value: "doctor", label: "医師" },
+  { value: "patient", label: "患者" },
+  { value: "family", label: "家族" },
+  { value: "staff", label: "スタッフ" }
+]);
+
+const MAX_WEEKS = 104;
+const KANJI_NUMBERS = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+
+function kanjiToNumber(value) {
+  if (!value) return NaN;
+  if (value === "十") return 10;
+  const match = /^([一二三四五六七八九])?十([一二三四五六七八九])?$/u.exec(value);
+  if (match) return (match[1] ? KANJI_NUMBERS[match[1]] : 1) * 10 + (match[2] ? KANJI_NUMBERS[match[2]] : 0);
+  return value.length === 1 ? KANJI_NUMBERS[value] ?? NaN : NaN;
+}
+
+const toHalfWidth = (text) => String(text || "").replace(/[０-９．]/gu, (char) => String.fromCharCode(char.charCodeAt(0) - 0xFEE0));
+
+// 「4週後」「４週間後」「二週間」「1.5週」から週の数。幅（2〜3週）・複数の週・範囲外は null（決めつけない）
+export function parseNextVisitWeeks(text) {
+  const source = toHalfWidth(text);
+  const matches = [...source.matchAll(/(\d+(?:\.\d+)?|[一二三四五六七八九十]+)\s*週/gu)];
+  if (matches.length !== 1) return null;
+  const match = matches[0];
+  // 「2〜3週」「2、3週」のような幅は入れない
+  if (/(?:\d|[一二三四五六七八九十])\s*(?:〜|~|～|-|から|、|,)\s*$/u.test(source.slice(0, match.index))) return null;
+  // 「週2回」の「週」は次回の週ではない
+  if (/^\s*週\s*\d+\s*回/u.test(source.slice(match.index + match[1].length))) return null;
+  const weeks = /^\d/u.test(match[1]) ? Number(match[1]) : kanjiToNumber(match[1]);
+  if (!Number.isFinite(weeks) || weeks <= 0 || weeks > MAX_WEEKS) return null;
+  return weeks;
+}
+
+// 次回の取り込み方。weeks: 週に入れられる数（次回の週が空のときだけ）、planText: 方針に足す文
+export function nextVisitPlan(text, content = {}) {
+  const value = String(text || "").trim();
+  if (!value) return { weeks: null, planText: "" };
+  const parsed = parseNextVisitWeeks(value);
+  const current = content.nextVisit?.intervalWeeks;
+  const weeksEmpty = current === undefined || current === null || current === "";
+  const weeks = parsed !== null && weeksEmpty ? parsed : null;
+  // 週だけの文（「4週後」「2週間後に再診」）は週に入れれば足りる。ほかの言葉があれば方針にも残す
+  const rest = weeks !== null ? value.replace(/(\d+(?:\.\d+)?|[０-９．]+|[一二三四五六七八九十]+)\s*週(?:間)?(?:後)?/u, "").replace(/[\s、。,.・]|に|で|くらい|ぐらい|程度|頃|ごろ|再診|再来|受診|来院|経過観察|お越しください|来てください/gu, "") : value;
+  return { weeks, planText: rest ? `次回: ${value}` : "" };
+}
+
+// 欄の文。空・空白だけは "" にする
+export function draftText(draft, key) {
+  return String(draft?.[key] ?? "").trim();
+}
+
+// 取り込める欄（文があるもの）のキー
+export function importableFields(draft) {
+  return VOICE_DRAFT_FIELDS.filter((field) => draftText(draft, field.key)).map((field) => field.key);
+}
+
+// 欄の根拠（文字起こしの行）。evidence の行番号のうち、文字起こしにある行だけを順に返す
+export function evidenceLines(session, key) {
+  const lines = session?.transcript || [];
+  const wanted = new Set((session?.draft?.evidence?.[key] || []).map(Number));
+  return lines.filter((line) => wanted.has(Number(line.i)));
+}
+
+// 話者の名前（役割が決まっていれば 医師・患者 など、なければ 話者1）
+export function speakerLabel(speaker, roles = {}) {
+  const role = SPEAKER_ROLES.find((item) => item.value === roles?.[speaker]);
+  return role ? role.label : `話者${speaker}`;
+}
+
+// 文字起こしに出てくる話者（"1"・"2"・"3" の順）
+export function speakersOf(transcript = []) {
+  return [...new Set(transcript.map((line) => String(line.speaker || "")).filter(Boolean))].sort();
+}
+
+// 下書きの欄をカルテへ取り込む。keys は取り込む欄（下書きのキー）。options.setWeeks=false で次回の週を入れない。
+// 戻り値: { content, changed（content のキー）, imported（下書きのキー）}
+export function applyVoiceDraft(content, draft, keys, options = {}) {
+  let next = content;
+  const changed = new Set();
+  const imported = [];
+  const appendTo = (target, text) => {
+    const before = String(next[target] || "");
+    const value = appendText(before, text);
+    if (value === before) return false;
+    next = { ...next, [target]: value };
+    changed.add(target);
+    return true;
+  };
+  for (const field of VOICE_DRAFT_FIELDS) {
+    if (!keys.includes(field.key)) continue;
+    const text = draftText(draft, field.key);
+    if (!text) continue;
+    imported.push(field.key);
+    if (field.key === "counselling") {
+      const now = next.counselling || {};
+      const note = appendText(now.note, text);
+      if (note !== (now.note || "")) {
+        next = { ...next, counselling: { ...now, note } };
+        changed.add("counselling");
+      }
+      continue;
+    }
+    if (field.key === "nextVisit") {
+      const plan = nextVisitPlan(text, next);
+      if (plan.weeks !== null && options.setWeeks !== false) {
+        next = { ...next, nextVisit: { ...(next.nextVisit || {}), intervalWeeks: plan.weeks } };
+        changed.add("nextVisit");
+        if (plan.planText) appendTo("plan", plan.planText);
+      } else {
+        appendTo("plan", `次回: ${text}`);
+      }
+      continue;
+    }
+    appendTo(field.target, text);
+  }
+  return { content: next, changed: [...changed], imported };
+}
+
+// これまでに取り込んだ欄と合わせた一覧（PATCH の importedFields）。下書きの欄の順にそろえる
+export function mergeImported(previous = [], added = []) {
+  const all = new Set([...previous, ...added]);
+  return VOICE_DRAFT_FIELDS.map((field) => field.key).filter((key) => all.has(key));
+}
+
+// 取り込める欄がすべて取り込み済みか（取り込み済みにする合図）
+export function allImported(draft, importedFields = []) {
+  const done = new Set(importedFields);
+  const fields = importableFields(draft);
+  return fields.length > 0 && fields.every((key) => done.has(key));
+}
+
+// 文字起こし・下書きの途中で止まっているか（6 分より前から transcribing / drafting のまま）。止まっていれば［やり直す］を出す
+export const VOICE_STALE_MS = 6 * 60 * 1000;
+export function isStaleSession(session, now = Date.now()) {
+  if (!session || !["transcribing", "drafting"].includes(session.status)) return false;
+  const updated = Date.parse(session.updatedAt || "");
+  return Number.isFinite(updated) && now - updated > VOICE_STALE_MS;
+}

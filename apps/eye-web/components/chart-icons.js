@@ -101,3 +101,8 @@ export function LensIcon(props) {
 export function ArrowIcon(props) {
   return <LineIcon {...props}><path d="M4 12h15M13 6l6 6-6 6" /></LineIcon>;
 }
+
+// 診察の録音（カルテの見出しのマイク）
+export function MicIcon(props) {
+  return <LineIcon {...props}><rect height="11" rx="3" width="6" x="9" y="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></LineIcon>;
+}
