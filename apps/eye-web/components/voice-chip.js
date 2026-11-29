@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useEyeApi, useEyeFileTransfer } from "./eye-api";
 import { MicIcon } from "./chart-icons";
@@ -263,7 +263,7 @@ export function FlaggedText({ text }) {
   return flagSegments(text).map((segment, index) => (
     segment.kind
       ? <mark className={`voice-flag is-${segment.kind}`} key={index} title={FLAG_LABELS[segment.kind]}>{segment.text}</mark>
-      : <span key={index}>{segment.text}</span>
+      : <Fragment key={index}>{segment.text}</Fragment>
   ));
 }
 
@@ -302,9 +302,9 @@ export function VoiceDraftDialog({ session, content, encounterId, patientName, e
   const importKeys = (keys, closeAfter) => run(async () => {
     const result = onImport(draft, keys, { setWeeks });
     const merged = mergeImported(imported, result.imported);
-    const done = closeAfter || allImported(draft, merged);
-    await onPatch(done ? { status: "imported", importedFields: merged } : { importedFields: merged });
-    if (done) onClose();
+    // 1 欄でも取り込んだら取り込み済み（サーバーは音声を消す。文字起こしと下書きは残り、このダイアログでは続けて取り込める）
+    await onPatch({ status: "imported", importedFields: merged });
+    if (closeAfter || allImported(draft, merged)) onClose();
   });
 
   return (
@@ -373,7 +373,9 @@ export function VoiceDraftDialog({ session, content, encounterId, patientName, e
         </details>
       ) : null}
       <div className="dialog-actions">
-        <button className="btn btn-ghost danger-text voice-discard" disabled={busy} onClick={() => setConfirmDiscard(true)} type="button">破棄</button>
+        {session.status === "imported" ? <span className="voice-discard" /> : (
+          <button className="btn btn-ghost danger-text voice-discard" disabled={busy} onClick={() => setConfirmDiscard(true)} type="button">破棄</button>
+        )}
         <button className="btn btn-ghost" onClick={onClose} type="button">閉じる</button>
         {!failed && !working ? (
           <button className="btn btn-primary" disabled={busy || mismatch || !remaining.length} onClick={() => importKeys(remaining, true)} type="button">すべて取り込む</button>
