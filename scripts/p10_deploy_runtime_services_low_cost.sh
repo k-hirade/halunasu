@@ -197,7 +197,8 @@ deploy_service() {
   if [[ "${service}" == eye-api-* ]]; then
     build_ignore_file=".gcloudignore.eye-api"
     service_memory="512Mi"
-    service_timeout="60"
+    # 音声→下書き（finish）は要求の中で文字起こし・下書きまで行うため、最大 300 秒
+    service_timeout="300"
     service_max_instances="${MAX_INSTANCES}"
     # min=0 のため、待機明けの最初の要求で起動を速める（起動中だけ CPU を増やす。常時の課金は増えない）
     service_extra_flags+=(--cpu-boost)
@@ -716,6 +717,11 @@ deploy_env() {
   fi
 
   if should_deploy "${env}" "eye-api"; then
+    # 音声→下書きの AI（東京の Vertex AI のみ）。本番は承認まで off（固定の文を返す fake も本番では使わない）
+    local eye_voice_engine="off"
+    if [[ "${env}" == "stg" ]]; then
+      eye_voice_engine="gemini"
+    fi
     deploy_service "${eye_project}" "eye-api-${env}" "services/eye-api" "halunasu-eye-api" "public" \
     "HALUNASU_ENV=${env}" \
     "GOOGLE_CLOUD_PROJECT=${eye_project}" \
@@ -724,6 +730,9 @@ deploy_env() {
     "GOOGLE_CLOUD_REGION=${REGION}" \
     "EYE_STORE_BACKEND=firestore" \
     "EYE_FILES_BUCKET=${eye_project}-files" \
+    "EYE_VOICE_ENGINE=${eye_voice_engine}" \
+    "EYE_VOICE_PROJECT=${eye_project}" \
+    "EYE_VOICE_MODEL=gemini-3.5-flash" \
     "PLATFORM_STORE_BACKEND=firestore" \
     "APP_SESSION_COOKIE_NAME=${session_cookie_name}" \
     "APP_CSRF_COOKIE_NAME=${csrf_cookie_name}"

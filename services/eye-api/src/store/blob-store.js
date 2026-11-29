@@ -22,10 +22,11 @@ export class MemoryBlobStore {
     this.configured = true;
   }
 
-  async createUploadUrl({ storagePath, contentType, fileId }) {
+  // routePath は開発用の受け口（音声のチャンクは v1/eye/voice-sessions/{id}/chunks/{index}）。既定はファイルの受け口。
+  async createUploadUrl({ storagePath, contentType, fileId, routePath = "" }) {
     const token = randomBytes(16).toString("hex");
     this.tokens.set(token, { storagePath, contentType, fileId, expiresAt: Date.now() + UPLOAD_TTL_MS, method: "PUT" });
-    return { url: `v1/eye/files/${fileId}/blob?token=${token}`, method: "PUT", headers: { "content-type": contentType }, expiresAt: new Date(Date.now() + UPLOAD_TTL_MS).toISOString() };
+    return { url: `${routePath || `v1/eye/files/${fileId}`}/blob?token=${token}`, method: "PUT", headers: { "content-type": contentType }, expiresAt: new Date(Date.now() + UPLOAD_TTL_MS).toISOString() };
   }
 
   // 開発用のアップロード受け口。署名の代わりに一度きりのトークンを照合する。
@@ -48,6 +49,26 @@ export class MemoryBlobStore {
     const token = randomBytes(16).toString("hex");
     this.tokens.set(token, { storagePath, fileId, expiresAt: Date.now() + DOWNLOAD_TTL_MS, method: "GET" });
     return { url: `v1/eye/files/${fileId}/blob?token=${token}`, expiresAt: new Date(Date.now() + DOWNLOAD_TTL_MS).toISOString() };
+  }
+
+  // 前方一致で一覧・読み出し・削除（音声のチャンクをつなぐ・取り込み／破棄で消すため）
+  async listObjects(prefix) {
+    return [...this.objects.entries()]
+      .filter(([path]) => path.startsWith(prefix))
+      .map(([path, object]) => ({ path, size: object.size, contentType: object.contentType }))
+      .sort((left, right) => left.path.localeCompare(right.path));
+  }
+
+  async readObject(storagePath) {
+    const object = this.objects.get(storagePath);
+    if (!object) throw blobError(404, "file not found");
+    return Buffer.from(object.body);
+  }
+
+  async deleteObjects(prefix) {
+    const paths = [...this.objects.keys()].filter((path) => path.startsWith(prefix));
+    for (const path of paths) this.objects.delete(path);
+    return paths.length;
   }
 
   async readForDownload({ fileId, token }) {
@@ -101,6 +122,25 @@ export class GcsBlobStore {
     return { size: Number(metadata.size), contentType: metadata.contentType, md5Hash: metadata.md5Hash, head };
   }
 
+  async listObjects(prefix) {
+    const [files] = await (await this.bucket()).getFiles({ prefix });
+    return files
+      .map((file) => ({ path: file.name, size: Number(file.metadata?.size) || 0, contentType: file.metadata?.contentType || "" }))
+      .sort((left, right) => left.path.localeCompare(right.path));
+  }
+
+  async readObject(storagePath) {
+    const [body] = await (await this.bucket()).file(storagePath).download();
+    return body;
+  }
+
+  async deleteObjects(prefix) {
+    const objects = await this.listObjects(prefix);
+    const bucket = await this.bucket();
+    await Promise.all(objects.map((object) => bucket.file(object.path).delete({ ignoreNotFound: true })));
+    return objects.length;
+  }
+
   async createDownloadUrl({ storagePath }) {
     const file = (await this.bucket()).file(storagePath);
     const expires = Date.now() + DOWNLOAD_TTL_MS;
@@ -123,6 +163,18 @@ export class UnconfiguredBlobStore {
   }
 
   async createDownloadUrl() {
+    throw blobError(503, "file storage is not configured");
+  }
+
+  async listObjects() {
+    throw blobError(503, "file storage is not configured");
+  }
+
+  async readObject() {
+    throw blobError(503, "file storage is not configured");
+  }
+
+  async deleteObjects() {
     throw blobError(503, "file storage is not configured");
   }
 }

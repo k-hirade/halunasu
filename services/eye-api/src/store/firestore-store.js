@@ -20,6 +20,8 @@ import {
   eyeClinicConfigPath,
   eyeChartTemplatePath,
   eyeIolRecordsPath,
+  eyeVoiceConsentPath,
+  eyeVoiceSessionPath,
   organizationPath
 } from "../../../../packages/firestore-schema/src/index.js";
 import { sortByDate } from "../../../../packages/eye-core/src/index.js";
@@ -398,6 +400,48 @@ export class FirestoreEyeStore {
       transaction.set(ref, saved);
       return saved;
     });
+  }
+
+  async getVoiceConsent(orgId, patientId) {
+    return dataOrNull(await this.doc(eyeVoiceConsentPath(orgId, patientId)).get());
+  }
+
+  async saveVoiceConsent(orgId, consent) {
+    const saved = { ...consent, orgId };
+    await this.doc(eyeVoiceConsentPath(orgId, consent.patientId)).set(saved);
+    return saved;
+  }
+
+  async createVoiceSession(orgId, session) {
+    await this.doc(eyeVoiceSessionPath(orgId, session.sessionId)).create(session);
+    return session;
+  }
+
+  async getVoiceSession(orgId, sessionId) {
+    return dataOrNull(await this.doc(eyeVoiceSessionPath(orgId, sessionId)).get());
+  }
+
+  async replaceVoiceSession(orgId, session, expectedRevision) {
+    return this.db.runTransaction(async (transaction) => {
+      const ref = this.doc(eyeVoiceSessionPath(orgId, session.sessionId));
+      const current = dataOrNull(await transaction.get(ref));
+      if (!current) throw storeError("NotFoundError", 404, "voice session not found");
+      if (current.revision !== expectedRevision) throw storeError("ConflictError", 409, "voice session was updated by someone else; reload and try again");
+      transaction.set(ref, session);
+      return session;
+    });
+  }
+
+  // 受診ごとの一覧。encounterId の等価条件だけで引き、新しい順はここで並べる（複合索引を増やさないため）。
+  async listEncounterVoiceSessions(orgId, encounterId) {
+    const snapshot = await this.orgCollection(orgId, collections.eyeVoiceSessions).where("encounterId", "==", encounterId).get();
+    return docs(snapshot).sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)));
+  }
+
+  // 月の上限の集計用。createdAt だけの範囲条件なので、単一項目の索引で足りる。
+  async listVoiceSessionsSince(orgId, sinceIso) {
+    const snapshot = await this.orgCollection(orgId, collections.eyeVoiceSessions).where("createdAt", ">=", sinceIso).get();
+    return docs(snapshot);
   }
 
   async getPatientProfile(orgId, patientId) {

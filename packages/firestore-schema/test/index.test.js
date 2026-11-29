@@ -11,6 +11,8 @@ import {
   eyeEncounterPath,
   eyeEncounterVersionPath,
   eyeSetFolderPath,
+  eyeVoiceConsentPath,
+  eyeVoiceSessionPath,
   careFeeEpisodePath,
   careFeeEvidenceReceiptPath,
   careFeeFacilitySettingsPath,
@@ -95,6 +97,8 @@ test("builds platform document paths", () => {
   assert.equal(eyeSetFolderPath("org_123", "esf_1"), "organizations/org_123/eye_set_folders/esf_1");
   assert.equal(eyeAuditLogPath("org_123", "eal_1"), "organizations/org_123/eye_audit_logs/eal_1");
   assert.equal(eyeChartTemplatePath("org_123", "mem_1"), "organizations/org_123/eye_chart_templates/mem_1");
+  assert.equal(eyeVoiceConsentPath("org_123", "pat_1"), "organizations/org_123/eye_voice_consents/pat_1");
+  assert.equal(eyeVoiceSessionPath("org_123", "evs_1"), "organizations/org_123/eye_voice_sessions/evs_1");
   assert.equal(careFeeMonthlyClaimPath("org_123", "ccm_456"), "organizations/org_123/care_fee_monthly_claims/ccm_456");
   assert.equal(careFeeMonthlyRunPath("org_123", "cmr_456"), "organizations/org_123/care_fee_monthly_runs/cmr_456");
   assert.equal(careFeeFacilitySettingsPath("org_123", "fac_456"), "organizations/org_123/care_fee_facility_settings/fac_456");
