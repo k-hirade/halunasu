@@ -1,6 +1,7 @@
 // 眼科カルテの入力検証と列挙値。計算や版管理は eye-core に置く。
 
 export * from "./patient-search.js";
+export * from "./voice.js";
 
 export const EYE_PRODUCT_ID = "eye";
 export const EYE_SIDES = Object.freeze(["od", "os"]);
@@ -242,6 +243,8 @@ export function isActiveAppointmentStatus(status) {
 export const AUDIT_CATEGORIES = Object.freeze(["view", "change", "finalize", "export", "settings", "other"]);
 const AUDIT_SETTINGS_EVENTS = new Set(["eye.drug_preset_saved", "eye.order_set_saved", "eye.set_folder_saved", "eye.phrase_saved", "eye.staff_profile_saved", "eye.facility_settings_saved", "eye.clinic_config_saved", "eye.chart_template_saved"]);
 const AUDIT_APPROVAL_EVENTS = new Set(["eye.encounter_approval_requested", "eye.encounter_approved", "eye.encounter_returned"]);
+// 音声の同意の記録・下書きの取り込みは「変更」に入れる（録音の開始・終了・失敗は「その他」）
+const AUDIT_VOICE_CHANGE_EVENTS = new Set(["eye.voice_consent_set", "eye.voice_imported"]);
 const AUDIT_CHANGE_SUFFIX = /_(created|updated|saved|discarded|amend_started|confirmed|unconfirmed|status_changed|uploaded|archived|reviewed)$/u;
 
 export function auditEventCategory(eventType) {
@@ -251,7 +254,7 @@ export function auditEventCategory(eventType) {
   // カルテの承認（承認待ちにした・承認・差し戻し）は確定と同じ分類にする
   if (type.endsWith("_finalized") || AUDIT_APPROVAL_EVENTS.has(type)) return "finalize";
   if (type.endsWith("_exported") || type === "eye.billing_handed_off") return "export";
-  if (AUDIT_CHANGE_SUFFIX.test(type)) return "change";
+  if (AUDIT_CHANGE_SUFFIX.test(type) || AUDIT_VOICE_CHANGE_EVENTS.has(type)) return "change";
   return "other";
 }
 

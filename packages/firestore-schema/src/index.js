@@ -57,6 +57,8 @@ export const collections = Object.freeze({
   eyeReceptionSettings: "eye_reception_settings",
   eyePatientMarks: "eye_patient_marks",
   eyeChartTemplates: "eye_chart_templates",
+  eyeVoiceConsents: "eye_voice_consents",
+  eyeVoiceSessions: "eye_voice_sessions",
   referrals: "referrals"
 });
 
@@ -321,6 +323,16 @@ export function eyePatientProfilePath(orgId, patientId) {
 // IOL（眼内レンズ）の記録。患者ごとに 1 件（records の配列と revision）。
 export function eyeIolRecordsPath(orgId, patientId) {
   return orgDocPath(orgId, collections.eyeIolRecords, patientId, "patientId");
+}
+
+// 音声の録音への同意。患者ごとに 1 件（撤回までは有効）。
+export function eyeVoiceConsentPath(orgId, patientId) {
+  return orgDocPath(orgId, collections.eyeVoiceConsents, patientId, "patientId");
+}
+
+// 音声 → 文字起こし → 下書きの 1 回分（音声本体は GCS の voice/ の下。取り込み・破棄で消す）。
+export function eyeVoiceSessionPath(orgId, sessionId) {
+  return orgDocPath(orgId, collections.eyeVoiceSessions, sessionId, "sessionId");
 }
 
 export function eyeAppointmentPath(orgId, appointmentId) {

@@ -94,7 +94,14 @@ for (const methodName of [
   "replaceAppointment",
   "recordAudit",
   "listAuditLogs",
-  "listAuditLogPage"
+  "listAuditLogPage",
+  "getVoiceConsent",
+  "saveVoiceConsent",
+  "createVoiceSession",
+  "getVoiceSession",
+  "replaceVoiceSession",
+  "listEncounterVoiceSessions",
+  "listVoiceSessionsSince"
 ]) {
   LazyFirestoreEyeStore.prototype[methodName] = function lazyDelegate(...args) {
     return this.call(methodName, ...args);

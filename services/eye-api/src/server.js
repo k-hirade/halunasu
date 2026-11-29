@@ -132,6 +132,8 @@ import {
 import { applyProfileSection, sectionAuditPayload, validateProfileSectionInput } from "./patient-sections.js";
 import { createBlobStoreFromEnv, MAX_FILE_BYTES, sniffContentType } from "./store/blob-store.js";
 import { createEyeStoreFromEnv } from "./store/create-store.js";
+import { handleVoiceRoute, voiceConfigFromEnv } from "./voice.js";
+import { createVoiceEngineFromEnv } from "./voice-engine.js";
 
 const PATIENT_WRITE_ROLES = [...EYE_WRITE_ROLES, "medical_clerk"];
 const DEFAULT_MAX_JSON_BYTES = 2 * 1024 * 1024;
@@ -145,10 +147,13 @@ export function createEyeApiServer(options = {}) {
   const platformStore = options.platformStore || createPlatformStoreFromEnv();
   const eyeStore = options.eyeStore || createEyeStoreFromEnv();
   const blobStore = options.blobStore || createBlobStoreFromEnv();
+  // 音声の AI は起動時に設定を確かめる（東京の Vertex AI 以外を向いていれば起動しない）
+  const voiceEngine = options.voiceEngine || createVoiceEngineFromEnv();
+  const voiceConfig = options.voiceConfig || voiceConfigFromEnv();
 
   return http.createServer(async (req, res) => {
     try {
-      const rawUpload = req.method === "PUT" && /^\/v1\/eye\/files\/[^/]+\/blob(\?|$)/u.test(req.url || "");
+      const rawUpload = req.method === "PUT" && /^\/v1\/eye\/(files\/[^/]+|voice-sessions\/[^/]+\/chunks\/\d+)\/blob(\?|$)/u.test(req.url || "");
       const rawBody = rawUpload ? await readRawBody(req, MAX_FILE_BYTES) : undefined;
       const body = rawUpload ? undefined : await readJsonBody(req, options.maxJsonBytes || DEFAULT_MAX_JSON_BYTES);
       const response = await handleEyeApiRequest({
@@ -163,6 +168,8 @@ export function createEyeApiServer(options = {}) {
         platformStore,
         eyeStore,
         blobStore,
+        voiceEngine,
+        voiceConfig,
         rawBody,
         now: options.now,
         sessionSecret: options.sessionSecret
@@ -317,6 +324,17 @@ async function routeEyeApiRequest(input = {}) {
     const response = await handleRegularOrderRoute({
       method, parts, url, input, context, eyeStore, platformStore, orgId, actor, audit,
       helpers: { requireAccess, requireCsrf: requirePlatformCsrf, requirePatient, requireEncounter, ok, created, notFound: notFoundError, createId }
+    });
+    if (response) return response;
+  }
+
+  // 音声 → 文字起こし → 下書き（voice.js）
+  {
+    const response = await handleVoiceRoute({
+      method, parts, url, input, context, eyeStore, platformStore, blobStore, orgId, actor, now, audit,
+      voiceEngine: input.voiceEngine || defaultVoiceEngine(),
+      voiceConfig: input.voiceConfig || voiceConfigFromEnv(),
+      helpers: { requireAccess, requireCsrf: requirePlatformCsrf, requirePatient, requireEncounter, ok, created }
     });
     if (response) return response;
   }
@@ -1788,6 +1806,12 @@ async function loadEyeStaff(platformStore, eyeStore, orgId) {
         resolvedName: printableStaffName(displayName, printName)
       };
     });
+}
+
+let cachedVoiceEngine = null;
+function defaultVoiceEngine() {
+  if (!cachedVoiceEngine) cachedVoiceEngine = createVoiceEngineFromEnv();
+  return cachedVoiceEngine;
 }
 
 async function requireEyeContext(input, platformStore) {

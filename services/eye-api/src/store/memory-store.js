@@ -25,6 +25,8 @@ export class MemoryEyeStore {
     this.files = new Map();
     this.billingHandoffs = new Map();
     this.iolRecords = new Map();
+    this.voiceConsents = new Map();
+    this.voiceSessions = new Map();
   }
 
   createBillingHandoff(orgId, handoff) {
@@ -248,6 +250,50 @@ export class MemoryEyeStore {
     }
     records.set(doc.patientId, clone({ ...doc, orgId }));
     return clone({ ...doc, orgId });
+  }
+
+  // 音声の録音への同意（患者ごとに 1 件）
+  getVoiceConsent(orgId, patientId) {
+    return cloneOrNull(this.forOrg(this.voiceConsents, orgId).get(patientId));
+  }
+
+  saveVoiceConsent(orgId, consent) {
+    this.forOrg(this.voiceConsents, orgId).set(consent.patientId, clone({ ...consent, orgId }));
+    return clone({ ...consent, orgId });
+  }
+
+  // 音声 → 下書きの 1 回分。revision で同時の更新（終了と再実行など）を止める。
+  createVoiceSession(orgId, session) {
+    const records = this.forOrg(this.voiceSessions, orgId);
+    if (records.has(session.sessionId)) throw storeError("ConflictError", 409, "voice session already exists");
+    records.set(session.sessionId, clone(session));
+    return clone(session);
+  }
+
+  getVoiceSession(orgId, sessionId) {
+    return cloneOrNull(this.forOrg(this.voiceSessions, orgId).get(sessionId));
+  }
+
+  replaceVoiceSession(orgId, session, expectedRevision) {
+    const records = this.forOrg(this.voiceSessions, orgId);
+    const current = records.get(session.sessionId);
+    if (!current) throw storeError("NotFoundError", 404, "voice session not found");
+    if (current.revision !== expectedRevision) throw storeError("ConflictError", 409, "voice session was updated by someone else; reload and try again");
+    records.set(session.sessionId, clone(session));
+    return clone(session);
+  }
+
+  // 受診ごとの一覧（新しい順）
+  listEncounterVoiceSessions(orgId, encounterId) {
+    return [...this.forOrg(this.voiceSessions, orgId).values()]
+      .filter((item) => item.encounterId === encounterId)
+      .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))
+      .map(clone);
+  }
+
+  // 月の上限の集計用（createdAt がこの日時以降のもの）
+  listVoiceSessionsSince(orgId, sinceIso) {
+    return [...this.forOrg(this.voiceSessions, orgId).values()].filter((item) => String(item.createdAt) >= sinceIso).map(clone);
   }
 
   getPatientProfile(orgId, patientId) {
