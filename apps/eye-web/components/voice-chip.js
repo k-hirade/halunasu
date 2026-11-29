@@ -216,6 +216,16 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
         <MicIcon /> 録音
       </button>
     );
+    // 一部の欄だけ取り込んだ下書きは、窓を閉じたあとも残りを開き直せる（取り込んだ時点で音声は消えるが、下書きの文は残る）
+    const left = latest?.status === "imported" ? importableFields(latest.draft || {}).filter((key) => !(latest.importedFields || []).includes(key)).length : 0;
+    if (left) {
+      chip = (
+        <>
+          <button className="btn btn-chip voice-chip is-ready" onClick={() => setOpen(true)} type="button">AIの下書き（残り{left}）</button>
+          {chip}
+        </>
+      );
+    }
   }
 
   return (
