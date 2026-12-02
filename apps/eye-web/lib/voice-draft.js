@@ -159,3 +159,18 @@ export function isStaleSession(session, now = Date.now()) {
   const updated = Date.parse(session.updatedAt || "");
   return Number.isFinite(updated) && now - updated > VOICE_STALE_MS;
 }
+
+// 録音のあとの進み具合（録音 → 文字起こし → 下書き）。phase は録音の部品の状態、status はサーバーのセッションの状態。
+// 各段は done（済み）・active（いま）・todo（まだ）
+export const VOICE_STEPS = Object.freeze([
+  { key: "record", label: "録音" },
+  { key: "transcribe", label: "文字起こし" },
+  { key: "draft", label: "下書き" }
+]);
+export function voiceSteps(phase, status) {
+  const at = ["starting", "recording", "paused"].includes(phase) ? 0
+    : status === "drafting" ? 2
+      : ["ready", "imported"].includes(status) ? 3
+        : 1;
+  return VOICE_STEPS.map((step, index) => ({ ...step, state: index < at ? "done" : index === at ? "active" : "todo" }));
+}

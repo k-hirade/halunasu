@@ -3092,7 +3092,8 @@ async function callApi(page, method, path, body) {
 }
 
 // 診察の録音 → 文字起こし → AIの下書き（2026-11）。eye-api が GET /voice-sessions に 200 を返すときだけ通す（偽のエンジンで動く）。
-// 偽のマイク（--use-fake-device-for-media-stream）で録り、見出しのマイク → 同意 → 録音中の移動の確認 → 停止 → 下書き → 取り込み を確かめる。
+// 発振音の偽のマイクで録り、見出しのマイク → 同意 → 録音の窓（録音中・移動の確認・一時停止・Esc・再開）→ 完了 → 進み具合 → 窓の中の下書き → 取り込み、
+// 2 回目は［中止］→ 破棄 を確かめる。
 async function runVoiceFlow() {
   const browser = await launchBrowser(["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]);
   try {
@@ -3134,6 +3135,8 @@ async function runVoiceFlow() {
     }
     await page.goto(`${baseUrl}/encounters/${encounterId}`);
     const head = page.locator(".chart-head");
+    const panel = page.locator("#voice-panel");
+    const sessionsPath = `/v1/eye/encounters/${encounterId}/voice-sessions`;
     // 初めての患者は同意を確かめてから録る
     await head.getByRole("button", { name: "診察を録音する" }).click();
     const consent = page.getByRole("alertdialog", { name: "録音の説明をして同意を得ましたか" });
@@ -3147,8 +3150,14 @@ async function runVoiceFlow() {
         throw new Error(`recording did not start; chip="${await head.locator(".voice-chip").first().innerText().catch(() => "")}" notices=${JSON.stringify(notices)} console=${JSON.stringify(consoleLines.slice(-8))} errors=${JSON.stringify(pageErrors)}`);
       }
     }
+    const startedAt = Date.now();
+    // 録音の窓: 録音中・経過 / 20:00・波形・保存の状態。タブの見出しに「● 録音中」
+    await panel.getByRole("heading", { name: "録音中" }).waitFor();
     await page.waitForTimeout(2500);
-    assert.match(await recording.innerText(), /00:0[1-9][\s\S]*停止/u, "the chip shows the elapsed time and 停止");
+    assert.match(await panel.locator(".voice-rec-time").innerText(), /^00:0[1-9]\s*\/\s*20:00$/u, "the panel shows elapsed / 20:00");
+    assert.match(await recording.innerText(), /00:0[1-9]/u, "the chip shows the elapsed time");
+    assert.ok(await panel.locator(".voice-wave").isVisible(), "level waveform");
+    assert.ok((await page.title()).startsWith("● 録音中 "), `title while recording: ${await page.title()}`);
     // 録音中に患者リストへ移ろうとすると、止めるか聞く（キャンセルでそのまま）
     await page.locator(".eh-tool-list").click();
     const leave = page.getByRole("alertdialog", { name: "録音中です。録音を止めて移動しますか？" });
@@ -3156,56 +3165,85 @@ async function runVoiceFlow() {
     await leave.getByRole("button", { name: "キャンセル" }).click();
     assert.equal(new URL(page.url()).pathname, `/encounters/${encounterId}`, "cancel keeps the chart open");
     await recording.waitFor();
-    // 停止 → 文字起こし → 「AIの下書き」
-    await recording.click();
-    const ready = head.getByRole("button", { name: "AIの下書き", exact: true });
-    await ready.waitFor({ timeout: 90_000 });
-    const before = (await callApi(page, "GET", `/v1/eye/encounters/${encounterId}/voice-sessions`)).sessions[0];
+    // 一時停止: 見出しのボタンとタブの見出しが「一時停止中」、経過は止まる
+    await panel.getByRole("button", { name: "一時停止", exact: true }).click();
+    await head.locator(".voice-chip.is-paused").waitFor();
+    await panel.getByRole("heading", { name: "一時停止中" }).waitFor();
+    assert.ok((await page.title()).startsWith("❚❚ 一時停止中 "), `title while paused: ${await page.title()}`);
+    const frozen = await panel.locator(".voice-rec-time strong").innerText();
+    await page.waitForTimeout(2500);
+    assert.equal(await panel.locator(".voice-rec-time strong").innerText(), frozen, "elapsed time is frozen while paused");
+    // Esc は窓をたたむだけ（録音は止めない）。見出しのボタンで開き直す
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    await head.locator(".voice-chip.is-paused").click();
+    await panel.waitFor();
+    await panel.getByRole("button", { name: "再開", exact: true }).click();
+    await recording.waitFor();
+    assert.ok((await page.title()).startsWith("● 録音中 "), "title is back to recording");
+    await page.waitForTimeout(1200);
+    // 完了 → 進み具合（✓録音 → ●文字起こし → ○下書き）→ 窓の中に下書き。進み具合が見えるよう finish の応答を少し遅らせる
+    await page.route("**/voice-sessions/*/finish", async (route) => { await new Promise((resolve) => setTimeout(resolve, 2500)); await route.continue(); });
+    const finishedAt = Date.now();
+    await panel.getByRole("button", { name: "完了", exact: true }).click();
+    const steps = panel.locator(".voice-steps");
+    await steps.waitFor();
+    assert.match(await steps.innerText(), /録音[\s\S]*文字起こし[\s\S]*下書き/u);
+    assert.match(await steps.locator("li.is-done").first().innerText(), /録音/u, "recording is done");
+    assert.match(await panel.innerText(), /このまま診察を続けられます/u);
+    assert.ok(!(await page.title()).includes("録音中") && !(await page.title()).includes("一時停止中"), `title restored after 完了: ${await page.title()}`);
+    await panel.getByRole("heading", { name: "AIの下書き", exact: true }).waitFor({ timeout: 90_000 });
+    await page.unroute("**/voice-sessions/*/finish");
+    const before = (await callApi(page, "GET", sessionsPath)).sessions[0];
     assert.equal(before.status, "ready");
     assert.equal(before.encounterId, encounterId);
-    await ready.click();
-    const dialog = page.getByRole("dialog", { name: "AIの下書き" });
-    await dialog.locator(".voice-patient").filter({ hasText: "音声 試験" }).waitFor();
-    const fields = dialog.locator(".voice-field");
+    // 一時停止の時間（2.5 秒以上）は録音の長さに入れない
+    assert.ok(before.durationSec <= Math.round((finishedAt - startedAt) / 1000) - 2, `durationSec ${before.durationSec} excludes the pause (wall ${Math.round((finishedAt - startedAt) / 1000)}s)`);
+    await head.getByRole("button", { name: "AIの下書き", exact: true }).waitFor();
+    await panel.locator(".voice-patient").filter({ hasText: "音声 試験" }).waitFor();
+    const fields = panel.locator(".voice-field");
     assert.ok(await fields.count() > 0, "the fake engine returns at least one draft field");
     // 話者の役割を変えると保存される
-    const roleSelect = dialog.getByLabel("話者1の役割");
+    const roleSelect = panel.getByLabel("話者1の役割");
     if (await roleSelect.count()) {
       await roleSelect.selectOption("doctor");
       await page.waitForFunction(async (path) => {
         const response = await fetch(`/api/eye${path}`, { credentials: "include" });
         return (await response.json()).sessions?.[0]?.speakerRoles?.["1"] === "doctor";
-      }, `/v1/eye/encounters/${encounterId}/voice-sessions`);
+      }, sessionsPath);
     }
     // 1 欄だけ取り込む → 取り込み済み（欄が 1 つだけなら、そのまま取り込み済みで閉じる）。残りは［すべて取り込む］
     const fieldCount = await fields.count();
     await fields.first().getByRole("button", { name: /を取り込む$/u }).click();
     if (fieldCount > 1) {
       await fields.first().getByText("取り込み済み").waitFor();
-      await dialog.getByRole("button", { name: "すべて取り込む" }).click();
+      await panel.getByRole("button", { name: "すべて取り込む" }).click();
     }
-    await dialog.waitFor({ state: "detached" });
-    const after = (await callApi(page, "GET", `/v1/eye/encounters/${encounterId}/voice-sessions`)).sessions[0];
+    await panel.waitFor({ state: "detached" });
+    const after = (await callApi(page, "GET", sessionsPath)).sessions[0];
     assert.equal(after.status, "imported");
-    assert.ok(after.importedFields.length >= 1);
+    assert.equal(after.importedFields.length, fieldCount, "all fields imported");
     if (before.draft?.findings) {
       assert.ok((await page.getByRole("textbox", { name: "主訴・所見", exact: true }).inputValue()).includes(before.draft.findings.trim()), "findings go to the free text");
     }
-    // 取り込んだら見出しはマイクに戻る。2 回目は同意を聞かない。録って破棄できる
+    // 取り込んだら見出しはマイクに戻る。2 回目は同意を聞かない。録って［中止］→ 確認 → 破棄（文字起こしはしない）
     await head.getByRole("button", { name: "診察を録音する" }).click();
     await recording.waitFor();
     assert.equal(await consent.count(), 0, "consent is asked only once per patient");
     await page.waitForTimeout(1500);
-    await recording.click();
-    await ready.waitFor({ timeout: 90_000 });
-    await ready.click();
-    await dialog.getByRole("button", { name: "破棄", exact: true }).click();
-    await page.getByRole("alertdialog", { name: "AIの下書きと録音を破棄しますか？" }).getByRole("button", { name: "破棄する" }).click();
-    await dialog.waitFor({ state: "detached" });
-    assert.equal((await callApi(page, "GET", `/v1/eye/encounters/${encounterId}/voice-sessions`)).sessions[0].status, "discarded");
+    await panel.getByRole("button", { name: "中止", exact: true }).click();
+    const cancelAsk = page.getByRole("alertdialog", { name: "録音を中止して破棄しますか" });
+    await cancelAsk.getByRole("button", { name: "中止して破棄" }).click();
+    await panel.waitFor({ state: "detached" });
     await head.getByRole("button", { name: "診察を録音する" }).waitFor();
+    const cancelled = (await callApi(page, "GET", sessionsPath)).sessions[0];
+    assert.equal(cancelled.status, "discarded");
+    assert.ok(cancelled.audioDeletedAt, "the uploaded audio is deleted");
+    assert.equal(cancelled.transcript?.length || 0, 0, "a cancelled recording is not transcribed");
+    assert.ok(!(await page.title()).includes("録音中"), "title restored after 中止");
     assert.deepEqual(pageErrors, []);
     await context.close();
+    console.log("Voice flow passed (panel: record, pause, resume, finish, steps, draft, import, cancel)");
   } finally {
     await browser.close().catch(() => null);
   }

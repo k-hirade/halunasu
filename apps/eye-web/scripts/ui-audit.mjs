@@ -123,26 +123,29 @@ const VOICE_SESSION = {
   importedFields: [],
   error: null
 };
-const voiceMock = async (page, { status = "ready", consent = true, open = false } = {}) => {
+const voiceMock = async (page, { status = "ready", consent = true, open = false, silent = false } = {}) => {
   const encounterId = new URL(page.url()).pathname.split("/").at(-1);
-  const session = status ? { ...VOICE_SESSION, encounterId, status, ...(status === "failed" ? { draft: null, transcript: [], error: { code: "transcribe_failed" } } : {}), ...(status === "transcribing" ? { draft: null } : {}) } : null;
+  const session = status ? { ...VOICE_SESSION, encounterId, status, ...(status === "failed" ? { draft: null, transcript: [], error: { code: "transcribe_failed" } } : {}), ...(status === "transcribing" || status === "drafting" ? { draft: null } : {}) } : null;
   const json = (route, body, statusCode = 200) => route.fulfill({ status: statusCode, contentType: "application/json", body: JSON.stringify(body) });
   await page.route("**/api/eye/v1/eye/encounters/*/voice-sessions", (route) => (route.request().method() === "POST"
     ? json(route, { session: { ...VOICE_SESSION, encounterId, status: "recording", draft: null, transcript: [] } }, 201)
     : json(route, { sessions: session ? [session] : [] })));
   await page.route("**/api/eye/v1/eye/patients/*/voice-consent", (route) => json(route, { consent: consent || route.request().method() === "PUT" ? { consentedAt: "2026-11-29T09:00:00.000Z", method: "verbal", withdrawnAt: null } : null }));
   await page.route("**/api/eye/v1/eye/voice-sessions/**", (route) => json(route, { session: session || VOICE_SESSION }));
-  await page.addInitScript(() => {
+  // silent: 音の無いマイク（無音の警告の撮影用）
+  await page.addInitScript((quiet) => {
     if (!navigator.mediaDevices) return;
     navigator.mediaDevices.getUserMedia = async () => {
       const context = new AudioContext();
-      const oscillator = context.createOscillator();
       const destination = context.createMediaStreamDestination();
-      oscillator.connect(destination);
-      oscillator.start();
+      if (!quiet) {
+        const oscillator = context.createOscillator();
+        oscillator.connect(destination);
+        oscillator.start();
+      }
       return destination.stream;
     };
-  });
+  }, silent);
   await page.reload({ waitUntil: "networkidle", timeout: 60_000 }).catch(() => null);
   await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
   await page.locator(".chart-head .voice-chip").waitFor();
@@ -150,16 +153,19 @@ const voiceMock = async (page, { status = "ready", consent = true, open = false 
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.locator(".chart-head .voice-chip").scrollIntoViewIfNeeded();
   if (open) {
-    await page.locator(".chart-head .voice-chip").click();
-    await page.getByRole("dialog", { name: "AIの下書き" }).waitFor();
+    await page.locator(".chart-head .voice-chip").first().click();
+    await page.locator("#voice-panel").waitFor();
   }
 };
-const voiceRecording = async (page) => {
-  await voiceMock(page, { status: null });
+// 録音を始める（録音の窓が開く）。silent は音の無いマイクで 10 秒待ち、無音の警告を出す
+const voiceRecording = async (page, { silent = false } = {}) => {
+  await voiceMock(page, { status: null, silent });
   await page.locator(".chart-head").getByRole("button", { name: "診察を録音する" }).click();
   await page.locator(".chart-head .voice-chip.is-recording").waitFor();
   await page.locator(".chart-head .voice-chip").scrollIntoViewIfNeeded();
-  await page.waitForTimeout(3200);
+  await page.locator("#voice-panel").waitFor();
+  if (silent) await page.locator("#voice-panel .voice-silence").waitFor({ timeout: 20_000 });
+  else await page.waitForTimeout(3200);
 };
 
 const STATES = {
@@ -517,7 +523,8 @@ const STATES = {
   },
   "editor-more": { path: editorPath, run: async (page) => { await page.locator(".actionbar-more > summary").click(); } },
   "editor-booking": { path: editorPath, run: async (page) => { await page.getByRole("button", { name: "予約を取る" }).click(); await page.getByRole("dialog").first().waitFor(); } },
-  // 診察の録音: 見出しのマイク（待ち・同意・録音中・移動の確認・文字起こし中・下書きあり・失敗）と AI の下書きのダイアログ
+  // 診察の録音: 見出しのマイク（待ち・同意・下書きあり）と右下の録音の窓（録音中・一時停止中・無音の警告・中止の確認・移動の確認・
+  // 進み具合・下書き・失敗）。390x844 などの狭い画面では窓が下からの引き出しになる
   "editor-voice-chip": { path: editorPath, run: (page) => voiceMock(page, { status: null }) },
   "editor-voice-consent": {
     path: editorPath,
@@ -527,7 +534,32 @@ const STATES = {
       await page.getByRole("alertdialog", { name: "録音の説明をして同意を得ましたか" }).waitFor();
     }
   },
-  "editor-voice-recording": { path: editorPath, run: voiceRecording },
+  "editor-voice-recording": { path: editorPath, run: (page) => voiceRecording(page) },
+  "editor-voice-paused": {
+    path: editorPath,
+    run: async (page) => {
+      await voiceRecording(page);
+      await page.locator("#voice-panel").getByRole("button", { name: "一時停止", exact: true }).click();
+      await page.locator(".chart-head .voice-chip.is-paused").waitFor();
+    }
+  },
+  "editor-voice-silence": { path: editorPath, run: (page) => voiceRecording(page, { silent: true }) },
+  "editor-voice-collapsed": {
+    path: editorPath,
+    run: async (page) => {
+      await voiceRecording(page);
+      await page.keyboard.press("Escape");
+      await page.locator("#voice-panel").waitFor({ state: "detached" });
+    }
+  },
+  "editor-voice-cancel": {
+    path: editorPath,
+    run: async (page) => {
+      await voiceRecording(page);
+      await page.locator("#voice-panel").getByRole("button", { name: "中止", exact: true }).click();
+      await page.getByRole("alertdialog", { name: "録音を中止して破棄しますか" }).waitFor();
+    }
+  },
   "editor-voice-leave": {
     path: editorPath,
     run: async (page, view) => {
@@ -538,13 +570,14 @@ const STATES = {
     }
   },
   "editor-voice-working": { path: editorPath, run: (page) => voiceMock(page, { status: "transcribing" }) },
+  "editor-voice-steps": { path: editorPath, run: (page) => voiceMock(page, { status: "drafting", open: true }) },
   "editor-voice-ready": { path: editorPath, run: (page) => voiceMock(page, { status: "ready" }) },
   "editor-voice-draft": { path: editorPath, run: (page) => voiceMock(page, { status: "ready", open: true }) },
   "editor-voice-draft-transcript": {
     path: editorPath,
     run: async (page) => {
       await voiceMock(page, { status: "ready", open: true });
-      await page.getByRole("dialog", { name: "AIの下書き" }).locator(".voice-transcript > summary").click();
+      await page.locator("#voice-panel .voice-transcript > summary").click();
     }
   },
   "editor-voice-draft-dark": { path: editorPath, run: (page) => voiceMock(page, { status: "ready", open: true }) },

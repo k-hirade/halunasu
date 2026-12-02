@@ -2,7 +2,8 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import {
   backoffDelay, chooseMimeType, chunkContentType, chunkExtension, createChunkUploader, createVoiceRecorder, describeStartError, elapsedSeconds,
-  formatElapsed, isConsentRequired, isGatewayError, levelFromTimeDomain, MAX_RECORDING_SEC, TIMESLICE_MS, withRetry, withTimeout
+  formatElapsed, isConsentRequired, isGatewayError, levelFromTimeDomain, MAX_RECORDING_SEC, TIMESLICE_MS, withRetry, withTimeout,
+  createSilenceDetector, LEVEL_HISTORY, pauseClock, pushLevel, recordedDurationSec, resumeClock, stripVoiceTitle, voiceTitle
 } from "../lib/voice-recorder.js";
 import { guardedLinkTarget, interceptNavigation, isNavigationGuarded, setNavigationGuard } from "../lib/voice-guard.js";
 
@@ -101,6 +102,8 @@ function fakeEnv({ supported = true } = {}) {
     addEventListener(name, listener) { (this.listeners[name] ||= []).push(listener); }
     emit(name, event = {}) { for (const listener of this.listeners[name] || []) listener(event); }
     start(timeslice) { this.timeslice = timeslice; this.state = "recording"; }
+    pause() { this.state = "paused"; }
+    resume() { this.state = "recording"; }
     stop() {
       this.state = "inactive";
       this.emit("dataavailable", { data: { size: 3, tag: "last" } });
@@ -283,4 +286,150 @@ test("マイクの許可が返らないときは時間切れにし、遅れて�
   assert.equal(stopped, 1);
   assert.match(describeStartError({ code: "voice_mic_timeout" }), /マイクの準備ができませんでした/u);
   assert.equal(await withTimeout(Promise.resolve("ok"), 20), "ok");
+});
+
+test("一時停止: 止めている時間は経過・finish の長さに数えない", () => {
+  let clock = { accumulatedMs: 0, startedAt: 1_000 };
+  clock = pauseClock(clock, 61_000);
+  assert.deepEqual(clock, { accumulatedMs: 60_000, startedAt: null });
+  assert.equal(elapsedSeconds(clock, 500_000), 60, "frozen while paused");
+  assert.deepEqual(pauseClock(clock, 900_000), clock, "pausing twice changes nothing");
+  clock = resumeClock(clock, 300_000);
+  assert.deepEqual(clock, { accumulatedMs: 60_000, startedAt: 300_000 });
+  assert.deepEqual(resumeClock(clock, 400_000), clock, "resuming twice changes nothing");
+  assert.equal(elapsedSeconds(clock, 312_000), 72);
+  assert.equal(recordedDurationSec(clock, 312_400), 72);
+  assert.equal(recordedDurationSec({ accumulatedMs: 0, startedAt: null }, 0), 1, "at least 1 second");
+});
+
+test("無音の見張り: 10 秒続いたら警告、音が戻れば解ける、reset で数え直す", () => {
+  const detector = createSilenceDetector();
+  assert.equal(detector.update(0, 0), false);
+  assert.equal(detector.update(0.01, 9_999), false);
+  assert.equal(detector.update(0, 10_000), true);
+  assert.equal(detector.update(0.2, 10_100), false, "sound clears the warning at once");
+  assert.equal(detector.update(0, 10_200), false);
+  assert.equal(detector.update(0, 20_200), true);
+  detector.reset();
+  assert.equal(detector.update(0, 20_300), false, "reset starts counting again");
+  const custom = createSilenceDetector({ threshold: 0.5, holdMs: 100 });
+  custom.update(0.4, 0);
+  assert.equal(custom.update(0.4, 100), true);
+});
+
+test("波形の履歴は直近 3 秒（30 個）だけ。0〜1 に収める", () => {
+  let levels = [];
+  for (let index = 0; index < 40; index += 1) levels = pushLevel(levels, index / 40);
+  assert.equal(levels.length, LEVEL_HISTORY);
+  assert.equal(levels[0], 10 / 40);
+  assert.deepEqual(pushLevel(null, 3), [1]);
+  assert.deepEqual(pushLevel([], -1), [0]);
+});
+
+test("タブの見出しの印: 録音中・一時停止中を付け、止めたら外す。重ねて付けない", () => {
+  assert.equal(voiceTitle("カルテ | Halunasu", "recording"), "● 録音中 カルテ | Halunasu");
+  assert.equal(voiceTitle("● 録音中 カルテ | Halunasu", "paused"), "❚❚ 一時停止中 カルテ | Halunasu");
+  assert.equal(voiceTitle("❚❚ 一時停止中 カルテ", "recording"), "● 録音中 カルテ");
+  assert.equal(voiceTitle("● 録音中 カルテ", "uploading"), "カルテ");
+  assert.equal(voiceTitle("カルテ", "idle"), "カルテ");
+  assert.equal(stripVoiceTitle("● 録音中 カルテ"), "カルテ");
+  assert.equal(stripVoiceTitle(undefined), "");
+});
+
+test("録音: 一時停止 → 再開。止めていた時間は finish の長さに入れない。一時停止中からも完了できる", async () => {
+  const finishes = [];
+  const api = async (path, options = {}) => {
+    if (path.endsWith("/voice-sessions")) return { session: { sessionId: "vp", status: "recording" } };
+    if (path.endsWith("/chunks")) return { uploadUrl: "u", method: "PUT", headers: {} };
+    if (path.endsWith("/finish")) { finishes.push(options.body); return { session: { sessionId: "vp", status: "ready" } }; }
+    throw new Error(`unexpected ${path}`);
+  };
+  let clock = 0;
+  const { env, FakeRecorder } = fakeEnv();
+  const recorder = createVoiceRecorder({ api, transfer: async () => {}, encounterId: "e", env, now: () => clock, sleep: noSleep });
+  await recorder.start();
+  clock = 40_000;
+  recorder.pause();
+  assert.equal(recorder.snapshot().phase, "paused");
+  assert.equal(FakeRecorder.last.state, "paused");
+  assert.equal(recorder.snapshot().elapsedSec, 40);
+  assert.equal(recorder.isRecording(), true, "paused still counts as recording (navigation guard)");
+  clock = 400_000;
+  recorder.resume();
+  assert.equal(FakeRecorder.last.state, "recording");
+  clock = 425_000;
+  recorder.pause();
+  assert.equal(recorder.snapshot().elapsedSec, 65);
+  clock = 900_000;
+  await recorder.stop();
+  assert.deepEqual(finishes, [{ chunkCount: 1, durationSec: 65 }]);
+  assert.equal(recorder.snapshot().phase, "done");
+});
+
+test("録音: 20 分の上限は録った時間だけで数える（一時停止の時間は数えない）", async () => {
+  const api = async (path) => (path.endsWith("/voice-sessions") ? { session: { sessionId: "vq" } } : path.endsWith("/chunks") ? { uploadUrl: "u" } : { session: { sessionId: "vq", status: "ready" } });
+  let clock = 0;
+  const { env } = fakeEnv();
+  const recorder = createVoiceRecorder({ api, transfer: async () => {}, encounterId: "e", env, now: () => clock, sleep: noSleep });
+  await recorder.start();
+  clock = 60_000;
+  recorder.pause();
+  clock = MAX_RECORDING_SEC * 1000;
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(recorder.snapshot().phase, "paused", "a long pause does not stop the recording");
+  recorder.resume();
+  clock += 30_000;
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(recorder.snapshot().phase, "recording");
+  assert.equal(recorder.snapshot().elapsedSec, 90);
+  await recorder.stop();
+});
+
+test("録音: 中止は文字起こしを頼まず、並んだ塊を送らずに discarded にする", async () => {
+  const calls = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const api = async (path, options = {}) => {
+    calls.push([options.method || "GET", path, options.body]);
+    if (path.endsWith("/voice-sessions")) return { session: { sessionId: "vc", status: "recording" } };
+    if (path.endsWith("/chunks")) return { uploadUrl: "u", method: "PUT", headers: {} };
+    if (options.method === "PATCH") return { session: { sessionId: "vc", status: "discarded" } };
+    throw new Error(`unexpected ${path}`);
+  };
+  const puts = [];
+  const transfer = async (url, options) => { puts.push(options.body.tag); await gate; };
+  const { env, FakeRecorder, tracks } = fakeEnv();
+  const recorder = createVoiceRecorder({ api, transfer, encounterId: "e", env, sleep: noSleep });
+  await recorder.start();
+  FakeRecorder.last.emit("dataavailable", { data: { size: 10, tag: "c0" } });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  FakeRecorder.last.emit("dataavailable", { data: { size: 10, tag: "c1" } });
+  recorder.pause();
+  const cancelled = recorder.cancel();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(recorder.snapshot().phase, "cancelling");
+  assert.equal(calls.some(([method]) => method === "PATCH"), false, "waits for the chunk in flight before discarding");
+  release();
+  const session = await cancelled;
+  assert.equal(session.status, "discarded");
+  assert.deepEqual(puts, ["c0"], "queued and final chunks are not sent");
+  assert.deepEqual(calls.at(-1), ["PATCH", "/v1/eye/voice-sessions/vc", { status: "discarded" }]);
+  assert.equal(calls.some(([, path]) => path.endsWith("/finish")), false);
+  assert.deepEqual(tracks, ["stopped"]);
+  assert.equal(recorder.snapshot().phase, "cancelled");
+  assert.equal(recorder.isBusy(), false);
+});
+
+test("録音中の表示: マイクの名前・保存できた塊 / できた塊", async () => {
+  const api = async (path) => (path.endsWith("/voice-sessions") ? { session: { sessionId: "vl" } } : { uploadUrl: "u" });
+  const { env, FakeRecorder } = fakeEnv();
+  env.navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [], getAudioTracks: () => [{ label: "USB マイク" }] });
+  const recorder = createVoiceRecorder({ api, transfer: async () => {}, encounterId: "e", env, sleep: noSleep });
+  await recorder.start();
+  assert.equal(recorder.snapshot().micLabel, "USB マイク");
+  await FakeRecorder.last.emit("dataavailable", { data: { size: 10, tag: "c0" } });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(recorder.snapshot().produced, 1);
+  assert.equal(recorder.snapshot().uploaded, 1);
+  await recorder.cancel().catch(() => {});
 });
