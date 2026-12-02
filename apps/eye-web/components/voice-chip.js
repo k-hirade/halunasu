@@ -1,25 +1,30 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useEyeApi, useEyeFileTransfer } from "./eye-api";
-import { MicIcon } from "./chart-icons";
-import { ConfirmBox, Modal } from "./modal";
-import { formatDate } from "../lib/format";
-import { createVoiceRecorder, describeStartError, formatElapsed, isConsentRequired } from "../lib/voice-recorder";
-import { allImported, draftText, isStaleSession, evidenceLines, importableFields, mergeImported, nextVisitPlan, speakerLabel, speakersOf, SPEAKER_ROLES, VOICE_DRAFT_FIELDS } from "../lib/voice-draft";
-import { FLAG_LABELS, flagSegments } from "../lib/voice-flags";
+import { MicIcon, PauseIcon } from "./chart-icons";
+import { ConfirmBox } from "./modal";
+import { useMeasuredHeight } from "./use-measured-height";
+import { VoiceDraftView, VoicePanel, VoiceRecordingView, VoiceStepsView } from "./voice-panel";
+import { createVoiceRecorder, describeStartError, formatElapsed, isConsentRequired, stripVoiceTitle, voiceTitle } from "../lib/voice-recorder";
+import { importableFields, isStaleSession } from "../lib/voice-draft";
 import { guardedLinkTarget, setNavigationGuard } from "../lib/voice-guard";
 
-// 診察の録音 → 文字起こし → AIの下書き（2026-11）。カルテの見出しの小さなボタン 1 つと、下書きのダイアログ 1 つだけ（画面の形は変えない）。
+// 診察の録音 → 文字起こし → AIの下書き（2026-11）。カルテの見出しの小さなボタン 1 つと、右下の録音の窓（components/voice-panel.js）。
 // - 医師（canFinalize）の編集できるカルテだけに出す（出し分けは呼ぶ側）。
 // - 初めての患者は「録音の説明をして同意を得ましたか」を確かめ、同意を記録してから録る。
-// - 録音中は「● 03:12 停止」、止めたら「文字起こし中…」、できたら「AIの下書き」でダイアログを開く。
-// - 録音中に画面を離れようとしたら止めるか聞く。録音は始めたカルテに結び付く（離れても同じセッションで文字起こしまで進める）。
+// - 見出しのボタンは入口と、窓をたたんだときの状態（● 03:12・❚❚ 一時停止中・文字起こし中…・AIの下書き）。押すと窓を開く／たたむ。
+// - 窓は閉じなくても診察を続けられる（モーダルにしない）。Esc はたたむだけで録音は止めない。
+// - 録音中・一時停止中に画面を離れようとしたら止めるか聞く。録音は始めたカルテに結び付く（離れても同じセッションで文字起こしまで進める）。
 // - 取り込みは医師が押した欄だけ。取り込んだら取り込み済みにする（音声はサーバーで消す）。
 const LEAVE_TEXT = "録音中です。録音を止めて移動しますか？";
 const POLL_MS = 4000;
+// 完了を押してから下書きができるまで（finish の応答待ち）は、進み具合を少し早めに読み直す
+const STEP_POLL_MS = 2000;
 const WORKING = new Set(["transcribing", "drafting"]);
+const RECORDING_PHASES = new Set(["starting", "recording", "paused"]);
 
 export function VoiceChip({ encounterId, patientId, patientName, encounterDate, content, onImport, setNotice }) {
   const api = useEyeApi();
@@ -37,6 +42,11 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
   const [busy, setBusy] = useState(false);
   const noticeRef = useRef(setNotice);
   noticeRef.current = setNotice;
+  const chipRef = useRef(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  // 窓の高さ（狭い画面で、トーストを窓の上に出すため）
+  const panelRef = useMeasuredHeight("--voice-panel-h");
 
   const load = useCallback(async () => {
     try {
@@ -65,16 +75,30 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
 
   // 文字起こし・下書きの途中（ほかの端末・読み込み直し）は少しずつ読み直す
   const phase = rec?.phase || "idle";
-  const localBusy = ["starting", "recording", "uploading", "transcribing"].includes(phase);
+  const localBusy = ["starting", "recording", "paused", "uploading", "transcribing", "cancelling"].includes(phase);
   useEffect(() => {
     if (localBusy || !latest || !WORKING.has(latest.status) || isStaleSession(latest)) return undefined;
     const timer = setTimeout(load, POLL_MS);
     return () => clearTimeout(timer);
   }, [latest, load, localBusy]);
 
+  // 完了のあと finish の応答を待つ間も、サーバーの状態（文字起こし → 下書き）を読んで進み具合に出す
+  useEffect(() => {
+    if (phase !== "transcribing") return undefined;
+    const timer = setInterval(load, STEP_POLL_MS);
+    return () => clearInterval(timer);
+  }, [phase, load]);
+
+  // 録音中・一時停止中はタブの見出しの頭に印を付ける（ほかのタブにいても分かる）。止めたら・画面を離れたら外す
+  useEffect(() => {
+    if (phase !== "recording" && phase !== "paused") return undefined;
+    document.title = voiceTitle(document.title, phase);
+    return () => { document.title = stripVoiceTitle(document.title); };
+  }, [phase]);
+
   // 録音中: 画面の移動（リンク・router.push）とタブを閉じる操作を止めて聞く。送り終えるまではタブを閉じる操作だけ止める
-  const recording = phase === "recording" || phase === "starting";
-  const sending = phase === "uploading";
+  const recording = RECORDING_PHASES.has(phase);
+  const sending = phase === "uploading" || phase === "cancelling";
   useEffect(() => {
     if (!recording && !sending) return undefined;
     const onBeforeUnload = (event) => { event.preventDefault(); event.returnValue = ""; };
@@ -105,9 +129,11 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
   async function begin() {
     const recorder = createVoiceRecorder({ api, transfer, encounterId, onChange: setRec });
     recorderRef.current = recorder;
+    setOpen(true);
     try {
       await recorder.start();
     } catch (error) {
+      setOpen(false);
       if (isConsentRequired(error)) setAsk({ kind: "consent" });
       else noticeRef.current?.(describeStartError(error));
       recorderRef.current = null;
@@ -121,9 +147,17 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
     if (phase === "done" && rec?.session) {
       setLatest(rec.session);
       if (rec.autoStopped) noticeRef.current?.("20分になったので録音を止めました。");
-      else if (rec.session.status === "ready") noticeRef.current?.("AIの下書きができました。見出しの「AIの下書き」で確かめて取り込めます。");
+      else if (rec.session.status === "ready" && !openRef.current) noticeRef.current?.("AIの下書きができました。見出しの「AIの下書き」で確かめて取り込めます。");
       recorderRef.current = null;
       setRec(null);
+    }
+    // 中止: 破棄したセッションを最新にして窓を閉じる
+    if (phase === "cancelled") {
+      if (rec?.session) setLatest(rec.session);
+      noticeRef.current?.(rec?.error ? `録音を中止しました。${rec.error}` : "録音を中止して破棄しました。");
+      recorderRef.current = null;
+      setRec(null);
+      setOpen(false);
     }
     // finish の通信が切れても、サーバーでは文字起こしが進んでいることがある。進んでいれば再送の代わりにそちらを出す
     if (phase === "error") {
@@ -170,6 +204,11 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
     recorderRef.current?.stop().catch(() => {});
   }
 
+  function cancelRecording() {
+    setAsk(null);
+    recorderRef.current?.cancel().catch(() => {});
+  }
+
   async function retrySend() {
     const recorder = recorderRef.current;
     if (!recorder) return;
@@ -182,32 +221,81 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
     return payload.session;
   }
 
+  // Esc で窓をたたむ（録音は止めない）。ダイアログ（同意・中止の確認など）が開いているときはそちらの Esc に任せる
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector("[aria-modal='true']")) return;
+      setOpen(false);
+      if (document.getElementById("voice-panel")?.contains(document.activeElement)) chipRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  // 窓に出す中身: recording（録音中・一時停止中）・steps（文字起こし・下書きの途中）・send-error（送れなかった）・draft（下書き・失敗）
+  const stale = Boolean(latest && isStaleSession(latest));
+  const left = latest?.status === "imported" ? importableFields(latest.draft || {}).filter((key) => !(latest.importedFields || []).includes(key)).length : 0;
+  let view = null;
+  if (phase === "starting" || phase === "recording" || phase === "paused" || phase === "cancelling") view = "recording";
+  else if (phase === "error") view = "send-error";
+  else if (phase === "uploading" || phase === "transcribing" || (latest && WORKING.has(latest.status) && !stale)) view = "steps";
+  else if (latest && (latest.status === "ready" || latest.status === "failed" || stale || left)) view = "draft";
+  // 窓を出すのは中身があるときだけ（下書きを取り込み終えた・破棄したら閉じる）
+  const panelShown = open && Boolean(view);
+  const toggle = () => setOpen((value) => !value);
+  const sameSession = latest && rec?.session && latest.sessionId === rec.session.sessionId;
+  // 進み具合はサーバーの状態で決める（完了を押した直後で、まだ読めていなければ文字起こし中）
+  const stepStatus = latest && (sameSession || phase === "idle") ? latest.status : "transcribing";
+
+  // 読み上げ（aria-live）: 状態が変わったときだけの短い文（経過の秒は読まない）
+  const announce = phase === "recording" ? "録音中"
+    : phase === "paused" ? "一時停止中"
+      : phase === "cancelling" ? "録音を中止しています"
+        : phase === "error" ? "音声を送れませんでした"
+          : view === "steps" ? (stepStatus === "drafting" ? "下書きを作っています" : "文字起こし中")
+            : view === "draft" ? (latest?.status === "failed" || stale ? "AIの下書きを作れませんでした" : "AIの下書きができました")
+              : "";
+
   if (!available) return null;
 
+  const chipProps = { "aria-controls": panelShown ? "voice-panel" : undefined, "aria-expanded": open, onClick: toggle, ref: chipRef, type: "button" };
   let chip;
   if (phase === "starting") {
     chip = <button className="btn btn-chip voice-chip" disabled type="button"><MicIcon /> 準備中…</button>;
-  } else if (phase === "recording") {
-    const level = Math.round((rec?.level || 0) * 100);
+  } else if (phase === "recording" || phase === "cancelling") {
     chip = (
-      <button aria-label={`録音中 ${formatElapsed(rec.elapsedSec)}。押すと停止`} className="btn btn-chip voice-chip is-recording" onClick={stopClick} type="button">
+      <button {...chipProps} aria-label={`録音中 ${formatElapsed(rec.elapsedSec)}。押すと録音の窓を${open ? "たたむ" : "開く"}`} className="btn btn-chip voice-chip is-recording">
         <span aria-hidden="true" className="voice-dot">●</span>
         <span className="voice-time">{formatElapsed(rec.elapsedSec)}</span>
-        <span aria-hidden="true" className="voice-meter"><span style={{ transform: `scaleY(${Math.max(0.08, level / 100)})` }} /></span>
-        停止
       </button>
     );
-  } else if (phase === "idle" && latest && isStaleSession(latest)) {
-    // 文字起こし・下書きが止まったまま（6 分超）。ダイアログの［やり直す］で頼み直す
-    chip = <button className="btn btn-chip voice-chip is-failed" onClick={() => setOpen(true)} type="button">AIの下書き（止まっています）</button>;
-  } else if (phase === "uploading" || phase === "transcribing" || (latest && WORKING.has(latest.status) && phase !== "error")) {
-    chip = <button aria-live="polite" className="btn btn-chip voice-chip is-working" disabled type="button">文字起こし中…</button>;
-  } else if (phase === "error") {
-    chip = <button className="btn btn-chip voice-chip is-failed" onClick={retrySend} title={rec?.error} type="button">送れませんでした 再送</button>;
-  } else if (latest && (latest.status === "ready" || latest.status === "failed")) {
+  } else if (phase === "paused") {
     chip = (
-      <button className={`btn btn-chip voice-chip ${latest.status === "failed" ? "is-failed" : "is-ready"}`} onClick={() => setOpen(true)} type="button">
-        {latest.status === "failed" ? "AIの下書き（失敗）" : "AIの下書き"}
+      <button {...chipProps} aria-label={`一時停止中 ${formatElapsed(rec.elapsedSec)}。押すと録音の窓を${open ? "たたむ" : "開く"}`} className="btn btn-chip voice-chip is-paused">
+        <PauseIcon /> 一時停止中
+      </button>
+    );
+  } else if (view === "send-error") {
+    chip = <button {...chipProps} className="btn btn-chip voice-chip is-failed" title={rec?.error}>送れませんでした</button>;
+  } else if (view === "steps") {
+    chip = <button {...chipProps} className="btn btn-chip voice-chip is-working">文字起こし中…</button>;
+  } else if (view === "draft" && left) {
+    // 一部の欄だけ取り込んだ下書きは、窓を閉じたあとも残りを開き直せる（取り込んだ時点で音声は消えるが、下書きの文は残る）
+    chip = (
+      <>
+        <button {...chipProps} className="btn btn-chip voice-chip is-ready">AIの下書き（残り{left}）</button>
+        <button aria-label="診察を録音する" className="btn btn-chip voice-chip" disabled={busy} onClick={startClick} title="診察を録音して、AIの下書きを作る" type="button">
+          <MicIcon /> 録音
+        </button>
+      </>
+    );
+  } else if (view === "draft") {
+    const failed = latest.status === "failed" || stale;
+    chip = (
+      <button {...chipProps} className={`btn btn-chip voice-chip ${failed ? "is-failed" : "is-ready"}`}>
+        {stale ? "AIの下書き（止まっています）" : failed ? "AIの下書き（失敗）" : "AIの下書き"}
       </button>
     );
   } else {
@@ -216,24 +304,86 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
         <MicIcon /> 録音
       </button>
     );
-    // 一部の欄だけ取り込んだ下書きは、窓を閉じたあとも残りを開き直せる（取り込んだ時点で音声は消えるが、下書きの文は残る）
-    const left = latest?.status === "imported" ? importableFields(latest.draft || {}).filter((key) => !(latest.importedFields || []).includes(key)).length : 0;
-    if (left) {
-      chip = (
+  }
+
+  let panel = null;
+  if (panelShown && typeof document !== "undefined") {
+    const collapse = () => setOpen(false);
+    let body;
+    let title;
+    let tone = "";
+    if (view === "recording") {
+      const paused = phase === "paused";
+      tone = paused ? "paused" : "recording";
+      title = phase === "starting" ? "準備中…" : (
         <>
-          <button className="btn btn-chip voice-chip is-ready" onClick={() => setOpen(true)} type="button">AIの下書き（残り{left}）</button>
-          {chip}
+          {paused ? <PauseIcon size={16} /> : <span aria-hidden="true" className="voice-pulse" />}
+          {paused ? "一時停止中" : phase === "cancelling" ? "中止しています…" : "録音中"}
         </>
       );
+      body = phase === "starting" ? <div className="voice-panel-body"><p className="small muted">マイクを準備しています。</p></div> : (
+        <VoiceRecordingView
+          onCancel={() => setAsk({ kind: "cancel" })}
+          onFinish={stopClick}
+          onPause={() => recorderRef.current?.pause()}
+          onResume={() => recorderRef.current?.resume()}
+          rec={rec}
+        />
+      );
+    } else if (view === "send-error") {
+      tone = "failed";
+      title = "送れませんでした";
+      body = (
+        <>
+          <div className="voice-panel-body"><p className="alert alert-warn" role="alert">{rec?.error || "音声を送れませんでした。"}</p></div>
+          <div className="voice-panel-actions"><button className="btn btn-primary" onClick={retrySend} type="button">再送</button></div>
+        </>
+      );
+    } else if (view === "steps") {
+      title = "AIの下書きを作っています";
+      body = <VoiceStepsView phase={phase} status={stepStatus} />;
+    } else {
+      tone = latest.status === "failed" || stale ? "failed" : "";
+      title = "AIの下書き";
+      body = (
+        <VoiceDraftView
+          content={content}
+          encounterDate={encounterDate}
+          encounterId={encounterId}
+          key={latest.sessionId}
+          onClose={collapse}
+          onImport={onImport}
+          onPatch={patch}
+          onRetry={async () => {
+            const payload = await api(`/v1/eye/voice-sessions/${latest.sessionId}/retry`, { method: "POST", body: {} });
+            setLatest(payload.session);
+            return payload.session;
+          }}
+          patientName={patientName}
+          session={latest}
+          setNotice={setNotice}
+        />
+      );
     }
+    panel = createPortal(
+      <VoicePanel onCollapse={collapse} panelRef={panelRef} title={title} tone={tone}>{body}</VoicePanel>,
+      document.body
+    );
   }
 
   return (
     <>
       {chip}
+      <span aria-live="polite" className="sr-only" role="status">{announce}</span>
+      {panel}
       {ask?.kind === "consent" ? (
         <ConfirmBox confirmLabel="同意を得た" onCancel={() => setAsk(null)} onConfirm={consentAndStart} title="録音の説明をして同意を得ましたか">
           <p className="small">患者さんに録音すること・使い道（カルテの下書き）を説明し、口頭で同意を得てください。同意はこの患者に記録され、取り消すまで続きます。</p>
+        </ConfirmBox>
+      ) : null}
+      {ask?.kind === "cancel" ? (
+        <ConfirmBox cancelLabel="録音を続ける" confirmLabel="中止して破棄" danger onCancel={() => setAsk(null)} onConfirm={cancelRecording} title="録音を中止して破棄しますか">
+          <p className="small">録った音声は文字起こしせずに消します。</p>
         </ConfirmBox>
       ) : null}
       {ask?.kind === "leave" ? (
@@ -246,162 +396,6 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
           <p className="small">止めた録音はこのカルテの下書きになります。</p>
         </ConfirmBox>
       ) : null}
-      {open && latest ? (
-        <VoiceDraftDialog
-          content={content}
-          encounterDate={encounterDate}
-          encounterId={encounterId}
-          onClose={() => setOpen(false)}
-          onImport={onImport}
-          onPatch={patch}
-          onRetry={async () => {
-            const payload = await api(`/v1/eye/voice-sessions/${latest.sessionId}/retry`, { method: "POST", body: {} });
-            setLatest(payload.session);
-            return payload.session;
-          }}
-          patientName={patientName}
-          session={latest}
-          setNotice={setNotice}
-        />
-      ) : null}
     </>
-  );
-}
-
-// 文に左右・否定・数値の印を付けて出す
-export function FlaggedText({ text }) {
-  return flagSegments(text).map((segment, index) => (
-    segment.kind
-      ? <mark className={`voice-flag is-${segment.kind}`} key={index} title={FLAG_LABELS[segment.kind]}>{segment.text}</mark>
-      : <Fragment key={index}>{segment.text}</Fragment>
-  ));
-}
-
-// AIの下書きのダイアログ。上に患者名と日付（取り違えを防ぐ）、欄ごとに下書きと根拠、［取り込む］［すべて取り込む］、話者、文字起こし、［破棄］
-export function VoiceDraftDialog({ session, content, encounterId, patientName, encounterDate, onClose, onImport, onPatch, onRetry, setNotice }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [setWeeks, setSetWeeks] = useState(true);
-  const draft = session.draft || {};
-  const imported = session.importedFields || [];
-  const fields = importableFields(draft);
-  const remaining = fields.filter((key) => !imported.includes(key));
-  const stale = isStaleSession(session);
-  const failed = session.status === "failed" || stale;
-  const working = WORKING.has(session.status) && !stale;
-  // 別のカルテの録音は取り込ませない（取り違え防止）
-  const mismatch = Boolean(session.encounterId && session.encounterId !== encounterId);
-  const roles = session.speakerRoles || {};
-  const transcript = session.transcript || [];
-  const speakers = speakersOf(transcript);
-  const weeksOffer = draftText(draft, "nextVisit") ? nextVisitPlan(draft.nextVisit, content || {}).weeks : null;
-
-  async function run(task) {
-    setBusy(true);
-    setError("");
-    try {
-      await task();
-    } catch (taskError) {
-      setError(taskError.message || "うまくいきませんでした。");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const importKeys = (keys, closeAfter) => run(async () => {
-    const result = onImport(draft, keys, { setWeeks });
-    const merged = mergeImported(imported, result.imported);
-    // 1 欄でも取り込んだら取り込み済み（サーバーは音声を消す。文字起こしと下書きは残り、このダイアログでは続けて取り込める）
-    await onPatch({ status: "imported", importedFields: merged });
-    if (closeAfter || allImported(draft, merged)) onClose();
-  });
-
-  return (
-    <Modal busy={busy} className="dialog dialog-wide voice-dialog" labelledBy="voice-heading" onClose={onClose}>
-      <h2 id="voice-heading">AIの下書き</h2>
-      <p className="voice-patient"><strong>{patientName || "（氏名なし）"}</strong> 様 ・ {formatDate(encounterDate)} のカルテ</p>
-      {mismatch ? <p className="alert alert-danger">この下書きは別のカルテの録音です。取り込めません。</p> : null}
-      {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
-      {failed ? (
-        <div className="alert alert-warn voice-failed">
-          <span>{stale ? "文字起こし・下書きが途中で止まっています。" : "文字起こし・下書きを作れませんでした。"}{session.error?.code ? `（${session.error.code}）` : ""}</span>
-          <button className="btn btn-chip" disabled={busy} onClick={() => run(onRetry)} type="button">やり直す</button>
-        </div>
-      ) : null}
-      {working ? <p className="alert alert-info">文字起こし中…</p> : null}
-      {!failed && !working ? (
-        <>
-          <p className="muted small">AIが会話から作った下書きです。<mark className="voice-flag is-side">左右</mark>・<mark className="voice-flag is-negation">否定</mark>・<mark className="voice-flag is-number">数値</mark>を確かめてから取り込んでください。</p>
-          {fields.length ? null : <p className="muted">下書きにできる内容がありませんでした。</p>}
-          <div className="voice-fields">
-            {VOICE_DRAFT_FIELDS.filter((field) => fields.includes(field.key)).map((field) => {
-              const done = imported.includes(field.key);
-              const lines = evidenceLines(session, field.key);
-              return (
-                <section className={`voice-field${done ? " is-imported" : ""}`} key={field.key}>
-                  <div className="voice-field-head">
-                    <strong>{field.label}</strong>
-                    {done ? <span className="tag tag-ok">取り込み済み</span> : (
-                      <button aria-label={`${field.label}を取り込む`} className="btn btn-chip" disabled={busy || mismatch} onClick={() => importKeys([field.key], false)} type="button">取り込む</button>
-                    )}
-                  </div>
-                  <p className="voice-text"><FlaggedText text={draftText(draft, field.key)} /></p>
-                  {field.key === "nextVisit" && weeksOffer !== null && !done ? (
-                    <label className="voice-weeks small"><input checked={setWeeks} onChange={(event) => setSetWeeks(event.target.checked)} type="checkbox" /> 次回の週に {weeksOffer}週 を入れる</label>
-                  ) : null}
-                  {lines.length ? (
-                    <ul aria-label={`${field.label}の根拠`} className="voice-evidence muted small">
-                      {lines.map((line) => <li key={line.i}><span className="voice-speaker">{speakerLabel(line.speaker, roles)}</span>{line.text}</li>)}
-                    </ul>
-                  ) : null}
-                </section>
-              );
-            })}
-          </div>
-        </>
-      ) : null}
-      {speakers.length ? (
-        <div className="voice-speakers">
-          {speakers.map((speaker) => (
-            <label className="small" key={speaker}>
-              話者{speaker}
-              <select aria-label={`話者${speaker}の役割`} className="input" disabled={busy} onChange={(event) => run(() => onPatch({ speakerRoles: { ...roles, [speaker]: event.target.value } }))} value={roles[speaker] || ""}>
-                <option value="">未設定</option>
-                {SPEAKER_ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      ) : null}
-      {transcript.length ? (
-        <details className="voice-transcript">
-          <summary>文字起こし（{transcript.length}行）</summary>
-          <ol>
-            {transcript.map((line) => <li key={line.i}><span className="voice-speaker">{speakerLabel(line.speaker, roles)}</span>{line.text}</li>)}
-          </ol>
-        </details>
-      ) : null}
-      <div className="dialog-actions">
-        {session.status === "imported" ? <span className="voice-discard" /> : (
-          <button className="btn btn-ghost danger-text voice-discard" disabled={busy} onClick={() => setConfirmDiscard(true)} type="button">破棄</button>
-        )}
-        <button className="btn btn-ghost" onClick={onClose} type="button">閉じる</button>
-        {!failed && !working ? (
-          <button className="btn btn-primary" disabled={busy || mismatch || !remaining.length} onClick={() => importKeys(remaining, true)} type="button">すべて取り込む</button>
-        ) : null}
-      </div>
-      {confirmDiscard ? (
-        <ConfirmBox
-          confirmLabel="破棄する"
-          danger
-          onCancel={() => setConfirmDiscard(false)}
-          onConfirm={() => { setConfirmDiscard(false); run(async () => { await onPatch({ status: "discarded" }); setNotice?.("AIの下書きと録音を破棄しました。"); onClose(); }); }}
-          title="AIの下書きと録音を破棄しますか？"
-        >
-          <p className="small">カルテに取り込んだ文はそのまま残ります。</p>
-        </ConfirmBox>
-      ) : null}
-    </Modal>
   );
 }

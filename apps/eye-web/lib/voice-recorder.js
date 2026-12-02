@@ -64,6 +64,66 @@ export function elapsedSeconds({ accumulatedMs = 0, startedAt = null }, now) {
   return (accumulatedMs + (startedAt === null ? 0 : Math.max(0, now - startedAt))) / 1000;
 }
 
+// 一時停止: いまの区間を足し込んで時計を止める（止めている間は経過にも 20 分の上限にも数えない）
+export function pauseClock(clock, now) {
+  if (clock.startedAt === null) return clock;
+  return { accumulatedMs: elapsedSeconds(clock, now) * 1000, startedAt: null };
+}
+
+// 再開: 新しい区間を始める
+export function resumeClock(clock, now) {
+  if (clock.startedAt !== null) return clock;
+  return { accumulatedMs: clock.accumulatedMs, startedAt: now };
+}
+
+// finish に送る長さ（秒。録った時間だけ。最低 1 秒）
+export function recordedDurationSec(clock, now) {
+  return Math.max(1, Math.round(elapsedSeconds(clock, now)));
+}
+
+// 波形に出す入力の大きさの履歴（100ms ごと・直近 3 秒）
+export const LEVEL_HISTORY = 30;
+export function pushLevel(levels, level, max = LEVEL_HISTORY) {
+  const next = [...(levels || []), Math.max(0, Math.min(1, Number(level) || 0))];
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
+// 無音の見張り: 入力の大きさが threshold 未満のまま holdMs 続いたら silent。音が戻ればすぐ解ける。
+// 一時停止の間は reset() で数え直す（止めている間の無音で警告しない）
+export const SILENCE_THRESHOLD = 0.03;
+export const SILENCE_HOLD_MS = 10_000;
+export function createSilenceDetector({ threshold = SILENCE_THRESHOLD, holdMs = SILENCE_HOLD_MS } = {}) {
+  let quietSince = null;
+  return {
+    update(level, now) {
+      if (level >= threshold) {
+        quietSince = null;
+        return false;
+      }
+      if (quietSince === null) quietSince = now;
+      return now - quietSince >= holdMs;
+    },
+    reset() {
+      quietSince = null;
+    }
+  };
+}
+
+// タブの見出し（document.title）の頭に録音中・一時停止中の印を付ける。前に付けた印は外してから付け直す
+export const VOICE_TITLE_PREFIXES = Object.freeze({ recording: "● 録音中 ", paused: "❚❚ 一時停止中 " });
+export function stripVoiceTitle(title) {
+  let text = String(title || "");
+  for (const prefix of Object.values(VOICE_TITLE_PREFIXES)) {
+    if (text.startsWith(prefix)) text = text.slice(prefix.length);
+  }
+  return text;
+}
+export function voiceTitle(title, phase) {
+  const base = stripVoiceTitle(title);
+  const prefix = phase === "starting" ? "" : VOICE_TITLE_PREFIXES[phase] || "";
+  return `${prefix}${base}`;
+}
+
 // 失敗したらやり直す（retries 回まで。待ち時間は backoffDelay）
 export async function withRetry(task, { retries = UPLOAD_RETRIES, sleep = defaultSleep, delay = backoffDelay } = {}) {
   let lastError = null;
@@ -91,9 +151,10 @@ export function createChunkUploader({ requestUrl, put, sleep = defaultSleep, ret
   const blobs = new Map();
   const uploaded = new Set();
   let queue = Promise.resolve();
+  let aborted = false;
   const sendOne = async (index) => {
     const blob = pending.get(index);
-    if (!blob) return;
+    if (!blob || aborted) return;
     try {
       await withRetry(async () => {
         const grant = await requestUrl(index);
@@ -108,6 +169,7 @@ export function createChunkUploader({ requestUrl, put, sleep = defaultSleep, ret
   };
   return {
     add(index, blob) {
+      if (aborted) return queue;
       pending.set(index, blob);
       blobs.set(index, blob);
       queue = queue.then(() => sendOne(index));
@@ -133,6 +195,13 @@ export function createChunkUploader({ requestUrl, put, sleep = defaultSleep, ret
       }
       onChange();
     },
+    // 中止: 並んでいる塊は送らない（いま送っている 1 つは終わるまで待てる: idle()）
+    abort() {
+      aborted = true;
+      pending.clear();
+      onChange();
+    },
+    idle: () => queue,
     pendingCount: () => pending.size,
     uploadedCount: () => uploaded.size
   };
@@ -190,9 +259,11 @@ export function isGatewayError(error) {
 }
 
 // 録音 1 回分。api は useEyeApi の関数、transfer は useEyeFileTransfer の関数。
-// 状態 phase: idle → starting → recording → uploading → transcribing → done（session に結果）| error（error に理由。retryFinish でやり直せる）
+// 状態 phase: idle → starting → recording ⇄ paused → uploading → transcribing → done（session に結果）| error（error に理由。retryFinish でやり直せる）
+//            recording / paused → cancelling → cancelled（中止: 送らずに止め、セッションを discarded にする）
+// 録音中の表示用: levels（直近 3 秒の入力の大きさ）・silent（10 秒音が無い）・micLabel・uploaded / produced（保存できた塊 / できた塊）
 export function createVoiceRecorder({ api, transfer, encounterId, onChange = () => {}, env = globalThis, now = () => Date.now(), sleep = defaultSleep }) {
-  const state = { phase: "idle", elapsedSec: 0, level: 0, session: null, error: "", autoStopped: false, pending: 0 };
+  const state = { phase: "idle", elapsedSec: 0, level: 0, levels: [], silent: false, micLabel: "", uploaded: 0, produced: 0, session: null, error: "", autoStopped: false, pending: 0 };
   let stream = null;
   let recorder = null;
   let audio = null;
@@ -201,6 +272,7 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   let nextIndex = 0;
   let stopping = null;
   let mimeType = "";
+  const silence = createSilenceDetector();
   const emit = () => onChange({ ...state });
   const set = (patch) => {
     Object.assign(state, patch);
@@ -210,7 +282,7 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     sleep,
     requestUrl: async (index) => api(`/v1/eye/voice-sessions/${state.session.sessionId}/chunks`, { method: "POST", body: { index, contentType: chunkContentType(mimeType) } }),
     put: (grant, blob) => transfer(grant.uploadUrl, { method: grant.method || "PUT", headers: grant.headers || { "content-type": chunkContentType(mimeType) }, body: blob }),
-    onChange: () => set({ pending: uploader.pendingCount() })
+    onChange: () => set({ pending: uploader.pendingCount(), uploaded: uploader.uploadedCount() })
   });
 
   const releaseDevices = () => {
@@ -223,13 +295,18 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   };
 
   const tick = () => {
-    const elapsedSec = elapsedSeconds(clock, now());
+    // 一時停止中は経過も波形も止める
+    if (state.phase !== "recording") return;
+    const at = now();
+    const elapsedSec = elapsedSeconds(clock, at);
     let level = 0;
     if (audio?.analyser) {
       audio.analyser.getByteTimeDomainData(audio.buffer);
       level = levelFromTimeDomain(audio.buffer);
     }
-    set({ elapsedSec, level });
+    // 大きさを測れない環境（AudioContext が無い）では無音の警告を出さない
+    const silent = audio?.analyser ? silence.update(level, at) : false;
+    set({ elapsedSec, level, levels: pushLevel(state.levels, level), silent });
     if (elapsedSec >= MAX_RECORDING_SEC) stop({ auto: true }).catch(() => {});
   };
 
@@ -245,9 +322,10 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       state.session = payload.session;
       recorder = new env.MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND });
       recorder.addEventListener("dataavailable", (event) => {
-        if (!event.data || !event.data.size) return;
+        if (!event.data || !event.data.size || state.phase === "cancelling" || state.phase === "cancelled") return;
         uploader.add(nextIndex, event.data);
         nextIndex += 1;
+        set({ produced: nextIndex });
       });
       try {
         const Context = env.AudioContext || env.webkitAudioContext;
@@ -264,7 +342,8 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       recorder.start(TIMESLICE_MS);
       clock = { accumulatedMs: 0, startedAt: now() };
       timer = setInterval(tick, TICK_MS);
-      set({ phase: "recording", elapsedSec: 0 });
+      const micLabel = stream.getAudioTracks?.()?.[0]?.label || "";
+      set({ phase: "recording", elapsedSec: 0, micLabel });
       return state.session;
     } catch (error) {
       releaseDevices();
@@ -274,25 +353,77 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     }
   }
 
-  // 止めて、残りを送り、文字起こし・下書きを頼む（同じ録音に何度呼んでも 1 回だけ動く）
+  // 一時停止・再開（MediaRecorder.pause / resume）。止めている時間は経過・finish の長さ・20 分の上限に数えない
+  function pause() {
+    if (state.phase !== "recording" || stopping) return;
+    try {
+      recorder?.pause?.();
+    } catch {
+      return;
+    }
+    clock = pauseClock(clock, now());
+    silence.reset();
+    set({ phase: "paused", elapsedSec: clock.accumulatedMs / 1000, level: 0, silent: false });
+  }
+
+  function resume() {
+    if (state.phase !== "paused" || stopping) return;
+    try {
+      recorder?.resume?.();
+    } catch {
+      return;
+    }
+    clock = resumeClock(clock, now());
+    silence.reset();
+    set({ phase: "recording" });
+  }
+
+  const stopRecorder = async () => {
+    if (recorder && recorder.state !== "inactive") {
+      await new Promise((resolve) => {
+        recorder.addEventListener("stop", resolve, { once: true });
+        try {
+          recorder.stop();
+        } catch {
+          resolve();
+        }
+      });
+    }
+    releaseDevices();
+  };
+
+  // 止めて、残りを送り、文字起こし・下書きを頼む（同じ録音に何度呼んでも 1 回だけ動く。一時停止中からも止められる）
   function stop({ auto = false } = {}) {
     if (stopping) return stopping;
-    if (state.phase !== "recording") return Promise.resolve(state.session);
+    if (state.phase !== "recording" && state.phase !== "paused") return Promise.resolve(state.session);
     stopping = (async () => {
-      clock = { accumulatedMs: elapsedSeconds(clock, now()) * 1000, startedAt: null };
-      set({ phase: "uploading", autoStopped: auto, elapsedSec: clock.accumulatedMs / 1000, level: 0 });
-      if (recorder && recorder.state !== "inactive") {
-        await new Promise((resolve) => {
-          recorder.addEventListener("stop", resolve, { once: true });
-          try {
-            recorder.stop();
-          } catch {
-            resolve();
-          }
-        });
-      }
-      releaseDevices();
+      clock = pauseClock(clock, now());
+      set({ phase: "uploading", autoStopped: auto, elapsedSec: clock.accumulatedMs / 1000, level: 0, silent: false });
+      await stopRecorder();
       return finish();
+    })();
+    return stopping;
+  }
+
+  // 中止: 文字起こしを頼まずに止め、セッションを破棄する（サーバーが届いた音声を消す）。
+  // 並んでいる塊は送らず、いま送っている塊が終わるのを待ってから破棄する（破棄のあとに音声が残らないように）
+  function cancel() {
+    if (stopping) return stopping;
+    if (state.phase !== "recording" && state.phase !== "paused") return Promise.resolve(state.session);
+    stopping = (async () => {
+      clock = pauseClock(clock, now());
+      set({ phase: "cancelling", level: 0, silent: false });
+      uploader.abort();
+      await stopRecorder();
+      await uploader.idle();
+      try {
+        const payload = await api(`/v1/eye/voice-sessions/${state.session.sessionId}`, { method: "PATCH", body: { status: "discarded" } });
+        set({ phase: "cancelled", session: payload.session });
+      } catch (error) {
+        set({ phase: "cancelled", error: describeStartError(error) || "録音を破棄できませんでした。" });
+        throw error;
+      }
+      return state.session;
     })();
     return stopping;
   }
@@ -308,7 +439,7 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     try {
       const payload = await api(`/v1/eye/voice-sessions/${state.session.sessionId}/finish`, {
         method: "POST",
-        body: { chunkCount: nextIndex, durationSec: Math.max(1, Math.round(clock.accumulatedMs / 1000)) }
+        body: { chunkCount: nextIndex, durationSec: recordedDurationSec(clock, now()) }
       });
       set({ phase: "done", session: payload.session });
     } catch (error) {
@@ -327,12 +458,15 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   return {
     start,
     stop,
+    pause,
+    resume,
+    cancel,
     // 送れなかった塊の再送・finish のやり直し
     retryFinish: () => (state.phase === "error" ? finish() : Promise.resolve(state.session)),
     snapshot: () => ({ ...state }),
     get encounterId() { return encounterId; },
     get sessionId() { return state.session?.sessionId || ""; },
-    isRecording: () => state.phase === "recording" || state.phase === "starting",
-    isBusy: () => ["starting", "recording", "uploading"].includes(state.phase)
+    isRecording: () => ["starting", "recording", "paused"].includes(state.phase),
+    isBusy: () => ["starting", "recording", "paused", "uploading", "cancelling"].includes(state.phase)
   };
 }

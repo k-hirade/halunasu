@@ -1,8 +1,19 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import {
-  allImported, applyVoiceDraft, evidenceLines, importableFields, isStaleSession, mergeImported, nextVisitPlan, parseNextVisitWeeks, speakerLabel, speakersOf
+  allImported, applyVoiceDraft, evidenceLines, importableFields, isStaleSession, mergeImported, nextVisitPlan, parseNextVisitWeeks, speakerLabel, speakersOf, voiceSteps
 } from "../lib/voice-draft.js";
+
+test("進み具合: 録音中 → 文字起こし → 下書き → できた", () => {
+  const states = (phase, status) => voiceSteps(phase, status).map((step) => step.state).join(",");
+  assert.equal(states("recording", "recording"), "active,todo,todo");
+  assert.equal(states("paused", "recording"), "active,todo,todo");
+  assert.equal(states("uploading", "recording"), "done,active,todo");
+  assert.equal(states("transcribing", "transcribing"), "done,active,todo");
+  assert.equal(states("idle", "drafting"), "done,done,active");
+  assert.equal(states("done", "ready"), "done,done,done");
+  assert.deepEqual(voiceSteps("idle", "transcribing").map((step) => step.label), ["録音", "文字起こし", "下書き"]);
+});
 
 const empty = () => ({ chiefComplaint: "", history: "", findingsText: "", assessment: "", plan: "", counselling: {}, nextVisit: {}, findings: { od: { anterior: "清明" }, os: {} } });
 
