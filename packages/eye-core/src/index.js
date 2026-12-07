@@ -635,3 +635,4 @@ export * from "./document-text.js";
 export * from "./exam-records.js";
 export * from "./reception.js";
 export * from "./reference-ranges.js";
+export * from "./voice-numbers.js";

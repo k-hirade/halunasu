@@ -124,9 +124,14 @@ test("chunks get upload URLs, finish concatenates them and stores transcript + d
   assert.equal(ready.chunkCount, 3);
   assert.equal(ready.transcript.length, 8);
   assert.deepEqual(ready.transcript[1], { i: 1, speaker: "2", text: "右眼がかすんで見えにくいです。" });
-  assert.equal(ready.draft.chiefComplaint, "右眼のかすみ");
-  assert.equal(ready.draft.assessment, "");
-  assert.deepEqual(ready.draft.evidence.findings, [3, 4]);
+  assert.equal(ready.draft.format, 2);
+  assert.equal(ready.draft.chiefComplaint.add, "右眼のかすみ");
+  assert.equal(ready.draft.assessment.add, "");
+  assert.deepEqual(ready.draft.findings.evidence, [3, 4]);
+  assert.equal(ready.draft.plan.unchanged, true);
+  assert.equal(ready.draftRevision, 1);
+  assert.equal(ready.draftBasedOn, 8);
+  assert.equal(ready.segmented, false);
   assert.deepEqual(ready.usage, { inputTokens: 1600, audioTokens: 1000, outputTokens: 270 });
   assert.equal(ready.model, "gemini-3.5-flash");
   assert.equal(ready.promptVersion, VOICE_PROMPT_VERSION);

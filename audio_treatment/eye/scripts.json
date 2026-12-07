@@ -1,5 +1,5 @@
 {
-  "note": "眼科の音声→文字起こし→SOAP 下書きの精度確認用の架空の台本。実在の患者・医療機関とは関係ありません。speaker: doctor（医師）/ patient（患者）/ family（家族）/ staff（スタッフ）。keys は採点用（下書きのどの欄に何が入るべきか、文字起こしで正しく取れるべき語句）。",
+  "note": "眼科の音声→文字起こし→SOAP 下書きの精度確認用の架空の台本。実在の患者・医療機関とは関係ありません。speaker: doctor（医師）/ patient（患者）/ family（家族）/ staff（スタッフ）。keys は採点用（下書きのどの欄に何が入るべきか、文字起こしで正しく取れるべき語句）。context は evaluate.mjs --context の架空のカルテ（previous = 前回の記載＝Do で写す文、memo = 医師が今日書いたメモ、conflicts = メモと会話が食い違う所の会話側の語。要確認として報告され、add には書かれないこと。exam・prescriptions・diagnoses は画面が送る検査値・処方・病名）。",
   "scenarios": [
     {
       "slug": "glaucoma-followup",
@@ -34,6 +34,14 @@
           "nextVisit": ["4週|四週"]
         },
         "mustNotAppear": ["左目にチモロール", "左眼にチモロール"]
+      },
+      "context": {
+        "previous": {"history": "緑内障。点眼で経過観察中", "findings": "眼圧 右18 左16", "plan": "ラタノプロスト 両眼 1日1回 継続", "nextVisit": "4週後"},
+        "memo": {"chiefComplaint": "左眼のかすみ", "findings": "視野 右上方の感度低下"},
+        "conflicts": [{"field": "chiefComplaint", "conversation": "右"}],
+        "exam": {"va": {"R": "0.7", "L": "1.0"}, "iop": {"R": "22", "L": "16"}},
+        "prescriptions": ["ラタノプロスト 両眼 1日1回"],
+        "diagnoses": ["緑内障"]
       }
     },
     {
@@ -65,6 +73,14 @@
           "counselling": ["多焦点|選定療養"]
         },
         "mustNotAppear": ["多焦点レンズを選択", "右眼の手術", "右目の手術"]
+      },
+      "context": {
+        "previous": {"history": "両眼白内障。経過観察", "findings": "水晶体混濁 左>右", "plan": "経過観察", "nextVisit": "3か月後"},
+        "memo": {"chiefComplaint": "右眼のかすみ", "counselling": "手術の流れを説明"},
+        "conflicts": [{"field": "chiefComplaint", "conversation": "左"}],
+        "exam": {"va": {"R": "0.8", "L": "0.3"}},
+        "prescriptions": [],
+        "diagnoses": ["白内障"]
       }
     },
     {
@@ -95,6 +111,14 @@
           "nextVisit": ["2週|二週"]
         },
         "mustNotAppear": ["注射を実施", "注射を行った", "左の黄斑浮腫"]
+      },
+      "context": {
+        "previous": {"history": "2型糖尿病。内科で加療中", "findings": "両眼 点状出血あり。新生血管なし", "assessment": "糖尿病網膜症（単純）", "plan": "経過観察", "nextVisit": "2か月後"},
+        "memo": {"history": "HbA1c 6.8（先月）"},
+        "conflicts": [{"field": "history", "conversation": "7.8|七・八"}],
+        "exam": {"va": {"R": "0.6", "L": "1.2"}},
+        "prescriptions": [],
+        "diagnoses": ["糖尿病網膜症"]
       }
     },
     {
@@ -122,6 +146,14 @@
           "nextVisit": ["3か月|三か月|3ヶ月"]
         },
         "mustNotAppear": ["目薬を開始", "点眼を開始", "アトロピン"]
+      },
+      "context": {
+        "previous": {},
+        "memo": {"chiefComplaint": "学校検診 B判定", "findings": "裸眼視力 右0.5 左0.4"},
+        "conflicts": [{"field": "findings", "conversation": "0.4"}],
+        "exam": {"va": {"R": "0.4 (1.0)", "L": "0.5 (1.0)"}, "refraction": {"R": "S-1.50", "L": "S-1.25"}},
+        "prescriptions": [],
+        "diagnoses": []
       }
     },
     {
@@ -151,6 +183,14 @@
           "nextVisit": ["2週|二週|1か月|一か月"]
         },
         "mustNotAppear": ["ステロイドを処方", "コンタクトレンズを使用している", "目やにあり"]
+      },
+      "context": {
+        "previous": {"chiefComplaint": "両眼のかゆみ", "assessment": "アレルギー性結膜炎", "plan": "エピナスチン 両眼 1日2回", "nextVisit": "2週後"},
+        "memo": {"history": "コンタクトレンズ使用", "plan": "パソコン作業の指導"},
+        "conflicts": [{"field": "history", "conversation": "使っていません|使っていない|使用していない|使用なし|未使用|装用なし"}],
+        "exam": {},
+        "prescriptions": ["エピナスチン 両眼 1日2回"],
+        "diagnoses": ["アレルギー性結膜炎"]
       }
     }
   ]
