@@ -1,6 +1,7 @@
 // 音声 → 下書きの AI の呼び出し口。使うのは東京（asia-northeast1）の Vertex AI の Gemini だけ。
 // グローバルのエンドポイント・ほかのリージョン・ほかの会社の AI には送らない（設定がそうなっていれば起動しない）。
 // 開発・テストは fake（決まった文を返す。要求の本文は本物と同じものを記録する）。
+// fake は音声が「fake-transcript:」で始まる文なら、その後ろを書き起こしとして返す（区切り録音のテスト・試験台本の再生用）。
 import { normalizeVoiceDraft, VOICE_SPEAKERS } from "../../../packages/eye-contracts/src/index.js";
 
 export const VOICE_LOCATION = "asia-northeast1";
@@ -108,9 +109,12 @@ export class FakeVoiceEngine {
     }
     const audio = body.contents?.[0]?.parts?.find((part) => part.inlineData);
     if (audio) {
-      return { text: this.transcript, usage: { inputTokens: 1200, audioTokens: 1000, outputTokens: 150 } };
+      const decoded = Buffer.from(String(audio.inlineData.data || ""), "base64").toString("utf8");
+      const text = decoded.startsWith(FAKE_AUDIO_PREFIX) ? decoded.slice(FAKE_AUDIO_PREFIX.length) : this.transcript;
+      return { text, usage: { inputTokens: 1200, audioTokens: 1000, outputTokens: 150 } };
     }
-    return { text: JSON.stringify(this.draft), usage: { inputTokens: 400, audioTokens: 0, outputTokens: 120 } };
+    const draft = typeof this.draft === "function" ? this.draft(body) : this.draft;
+    return { text: typeof draft === "string" ? draft : JSON.stringify(draft), usage: { inputTokens: 400, audioTokens: 0, outputTokens: 120 } };
   }
 }
 
@@ -162,8 +166,8 @@ export function parseTranscript(text) {
   return lines.slice(0, 2000);
 }
 
-// 下書きの JSON を読む（```json の囲みがあっても読む）。
-export function parseDraft(text, lineCount) {
+// 下書きの JSON を読む（```json の囲みがあっても読む）。options は normalizeVoiceDraft と同じ（{ lines } か { lineCount }。数だけでも可）。
+export function parseDraft(text, options = {}) {
   const body = String(text || "").trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "");
   let parsed;
   try {
@@ -171,7 +175,7 @@ export function parseDraft(text, lineCount) {
   } catch {
     throw engineError("engine_bad_json");
   }
-  return normalizeVoiceDraft(parsed, { lineCount });
+  return normalizeVoiceDraft(parsed, typeof options === "number" ? { lineCount: options } : options);
 }
 
 export function addUsage(left = {}, right = {}) {
@@ -231,13 +235,14 @@ const FAKE_TRANSCRIPT = [
   "2: わかりました。"
 ].join("\n");
 
+export const FAKE_AUDIO_PREFIX = "fake-transcript:";
+
 const FAKE_DRAFT = {
-  chiefComplaint: "右眼のかすみ",
-  history: "1か月前から右眼がかすむ",
-  findings: "眼圧 右15 左16。右眼に軽度の白内障",
-  assessment: "",
-  plan: "点眼継続",
-  counselling: "",
-  nextVisit: "4週後",
-  evidence: { chiefComplaint: [1], history: [2], findings: [3, 4], plan: [5], nextVisit: [6] }
+  chiefComplaint: { add: "右眼のかすみ", conflicts: [], unchanged: false, evidence: [1] },
+  history: { add: "1か月前から右眼がかすむ", conflicts: [], unchanged: false, evidence: [2] },
+  findings: { add: "眼圧 右15 左16。右眼に軽度の白内障", conflicts: [], unchanged: false, evidence: [3, 4] },
+  assessment: { add: "", conflicts: [], unchanged: false, evidence: [] },
+  plan: { add: "", conflicts: [], unchanged: true, evidence: [5] },
+  counselling: { add: "", conflicts: [], unchanged: false, evidence: [] },
+  nextVisit: { add: "4週後", conflicts: [], unchanged: false, evidence: [6] }
 };

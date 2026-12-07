@@ -1,0 +1,620 @@
+// 区切り録音（録音中の書き起こし・下書き）: 区間の書き起こしは同じ番号で何度呼んでも 1 回、順番が前後しても区間の順に並ぶ、
+// カルテの文脈（今の記載・前回の記載・処方・病名・検査値）が識別情報なしで指示文に届く、下書きの版の数、終了で残りを書き起こす、
+// 古い録音（区切りなし・古い下書きの形）も読める、医師の直しが残る、上限。AI は fake（と fake の fetch）だけ。
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from "../../../packages/auth-client/src/index.js";
+import { VOICE_MAX_DRAFTS_PER_SESSION, VOICE_MAX_SEGMENT_BYTES } from "../../../packages/eye-contracts/src/index.js";
+import { createSignedSession } from "../../platform-api/src/auth/session.js";
+import { MemoryPlatformStore } from "../../platform-api/src/store/memory-store.js";
+import { handleEyeApiRequest } from "../src/server.js";
+import { MemoryBlobStore } from "../src/store/blob-store.js";
+import { MemoryEyeStore } from "../src/store/memory-store.js";
+import { FAKE_AUDIO_PREFIX, FakeVoiceEngine, GeminiVoiceEngine } from "../src/voice-engine.js";
+import { VOICE_PROMPT_VERSION } from "../src/voice-prompts.js";
+import { planSegments } from "../scripts/voice-rolling-replay.mjs";
+
+const NOW = new Date("2026-12-07T01:00:00.000Z");
+const TOKYO_URL = "https://asia-northeast1-aiplatform.googleapis.com/v1/projects/halunasu-eye-stg/locations/asia-northeast1/publishers/google/models/gemini-3.5-flash:generateContent";
+
+const SEGMENTS = [
+  ["1: 今日はどうされましたか。", "2: 右眼がかすんで見えにくいです。"],
+  ["2: 一か月くらい前からです。", "1: 眼圧は右が15、左が16です。"],
+  ["1: 今の点眼はそのまま続けましょう。"],
+  ["1: 4週後にまた見せてください。", "2: わかりました。"],
+  ["1: 目薬は1日1回です。"]
+];
+
+test("prompt version is bumped for the rolling draft", () => {
+  assert.equal(VOICE_PROMPT_VERSION, "voice-2026-12-07.1");
+});
+
+test("a segment is transcribed once: a repeated call returns the stored lines without calling the AI", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  assert.equal(session.segmented, true);
+  assert.deepEqual(session.transcribedSegments, []);
+  assert.equal(session.draftRevision, 0);
+
+  await uploadSegment(stores, doctor, session.sessionId, 0);
+  const first = await transcribe(stores, doctor, session.sessionId, 0);
+  assert.equal(first.statusCode, 200, JSON.stringify(first.body));
+  assert.deepEqual(first.body.lines, [
+    { i: 0, segment: 0, speaker: "1", text: "今日はどうされましたか。" },
+    { i: 1, segment: 0, speaker: "2", text: "右眼がかすんで見えにくいです。" }
+  ]);
+  assert.deepEqual(first.body.session.transcribedSegments, [0]);
+  assert.equal(first.body.session.status, "recording");
+  assert.deepEqual(first.body.session.usage, { inputTokens: 1200, audioTokens: 1000, outputTokens: 150 });
+  const calls = stores.voiceEngine.requests.length;
+
+  const again = await transcribe(stores, doctor, session.sessionId, 0);
+  assert.equal(again.statusCode, 200);
+  assert.deepEqual(again.body.lines, first.body.lines);
+  assert.equal(stores.voiceEngine.requests.length, calls, "the AI is not called again");
+  assert.equal(again.body.session.transcript.length, 2);
+
+  // 届いていない区間は 409（送り直してもらう）、番号の形が違えば 400
+  const missing = await transcribe(stores, doctor, session.sessionId, 1);
+  assert.equal(missing.statusCode, 409);
+  assert.equal(missing.body.error, "voice_chunks_missing");
+  assert.deepEqual(missing.body.details.missing, [1]);
+  assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/segments/abc/transcribe`, {}, doctor)).statusCode, 400);
+  assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/segments/160/transcribe`, {}, doctor)).statusCode, 400);
+
+  // 書き起こしの要求: 音声は区間 1 つだけ、温度 0・thinking 0・ツールなし
+  const [body] = stores.voiceEngine.requests;
+  const audioPart = body.contents[0].parts.find((part) => part.inlineData);
+  assert.ok(Buffer.from(audioPart.inlineData.data, "base64").toString().startsWith(FAKE_AUDIO_PREFIX));
+  assert.equal(body.generationConfig.temperature, 0);
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.equal(body.tools, undefined);
+
+  // 書き起こせるのは医師だけ
+  const viewer = await signedHeaders(stores.platformStore, "viewer");
+  assert.equal((await transcribe(stores, viewer, session.sessionId, 0)).statusCode, 403);
+  assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, {}, viewer)).statusCode, 403);
+});
+
+test("out-of-order segment calls are stored in segment order with stable line numbers; the previous lines come from earlier segments", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  for (const index of [0, 1, 2]) await uploadSegment(stores, doctor, session.sessionId, index);
+
+  await transcribe(stores, doctor, session.sessionId, 2);
+  await transcribe(stores, doctor, session.sessionId, 0);
+  const third = await transcribe(stores, doctor, session.sessionId, 1);
+  const transcript = third.body.session.transcript;
+  assert.deepEqual(transcript.map((line) => [line.segment, line.i]), [[0, 1], [0, 2], [1, 3], [1, 4], [2, 0]]);
+  assert.deepEqual(transcript.map((line) => line.text), [
+    "今日はどうされましたか。", "右眼がかすんで見えにくいです。", "一か月くらい前からです。", "眼圧は右が15、左が16です。", "今の点眼はそのまま続けましょう。"
+  ]);
+  assert.deepEqual(third.body.lines.map((line) => line.i), [3, 4]);
+  assert.deepEqual(third.body.session.transcribedSegments, [0, 1, 2]);
+
+  // 区間 1 の要求には、それより前の区間（0）の最後の行だけが「直前の発言」として入る（区間 2 の行は入らない）
+  const segmentOneRequest = stores.voiceEngine.requests[2].contents[0].parts.at(-1).text;
+  assert.match(segmentOneRequest, /直前の発言[^\n]*\n1: 今日はどうされましたか。\n2: 右眼がかすんで見えにくいです。\n/u);
+  assert.ok(!segmentOneRequest.includes("今の点眼はそのまま"));
+  // 区間 0 の要求には直前の発言がない
+  assert.ok(!stores.voiceEngine.requests[1].contents[0].parts.at(-1).text.includes("直前の発言"));
+
+  // 同時に 2 つの区間を頼まれても、どちらの行も残る（保存のぶつかりは読み直して当て直す）
+  for (const index of [3, 4]) await uploadSegment(stores, doctor, session.sessionId, index);
+  const [left, right] = await Promise.all([transcribe(stores, doctor, session.sessionId, 4), transcribe(stores, doctor, session.sessionId, 3)]);
+  assert.equal(left.statusCode, 200, JSON.stringify(left.body));
+  assert.equal(right.statusCode, 200, JSON.stringify(right.body));
+  const stored = await stores.eyeStore.getVoiceSession(session.orgId, session.sessionId);
+  assert.deepEqual(stored.transcribedSegments, [0, 1, 2, 3, 4]);
+  assert.deepEqual(stored.transcript.map((line) => line.segment), [0, 0, 1, 1, 2, 3, 3, 4]);
+  assert.equal(new Set(stored.transcript.map((line) => line.i)).size, 8, "line numbers are unique");
+  assert.equal(stored.usage.audioTokens, 5000, "usage of every call is kept");
+});
+
+test("the chart context reaches the prompts (current / previous per field, prescriptions, exam) without identifiers", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { patient, session } = await startSegmented(stores, doctor);
+  await uploadSegment(stores, doctor, session.sessionId, 0);
+  await uploadSegment(stores, doctor, session.sessionId, 1);
+  const context = chartContext({
+    memo: "鈴木 一郎さん（000123、1950/04/01 生）右眼のかすみの訴え",
+    extra: { ageBand: "30代", sex: "female" }
+  });
+  assert.equal((await transcribe(stores, doctor, session.sessionId, 0, context)).statusCode, 200);
+  const drafted = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context }, doctor);
+  assert.equal(drafted.statusCode, 200, JSON.stringify(drafted.body));
+
+  const [transcription, draft] = stores.voiceEngine.requests;
+  const hints = transcription.contents[0].parts.at(-1).text;
+  assert.match(hints, /キサラタン/u);
+  assert.match(hints, /眼圧 右22 左16/u);
+  assert.match(hints, /緑内障/u);
+  assert.match(hints, /事実として書き足さない/u);
+
+  const text = draft.contents[0].parts[0].text;
+  assert.match(text, /【plan（方針）】\n今の記載: \nキサラタン 両眼 1日1回 継続\n前回の記載: \nキサラタン 両眼 1日1回 継続/u);
+  assert.match(text, /【chiefComplaint（主訴）】\n今の記載: \n＊＊＊さん（＊＊＊、＊＊＊ 生）右眼のかすみの訴え\n前回の記載: （なし）/u);
+  assert.match(text, /【assessment（評価）】\n今の記載: （空）/u);
+  assert.match(text, /今の処方: キサラタン 両眼 1日1回、ヒアレイン 両眼 1日4回/u);
+  assert.match(text, /今日の検査値: 右眼 視力 0\.3 \(1\.2\) \/ 眼圧 22、左眼 視力 0\.7 \/ 眼圧 16/u);
+  assert.match(text, /これまでの病名: 緑内障/u);
+  // 年代・性別はサーバーの記録（画面の値は使わない）
+  assert.match(text, /年代: 70代/u);
+  assert.match(text, /性別: 男性/u);
+  assert.match(text, /\[0\] 1: 今日はどうされましたか。/u);
+  // 指示: 今の記載を繰り返さない・消さない、前回からの写しは基準、食い違いは conflicts
+  const system = draft.systemInstruction.parts[0].text;
+  assert.match(system, /今の記載」にすでに書かれている内容は add に書きません/u);
+  assert.match(system, /消す・書き換える・並べ替える提案はしません/u);
+  assert.match(system, /前回から写した文/u);
+  assert.match(system, /conflicts/u);
+  assert.equal(draft.generationConfig.responseMimeType, "application/json");
+  assert.deepEqual(draft.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+
+  const sent = JSON.stringify(stores.voiceEngine.requests);
+  const orgId = session.orgId;
+  for (const secret of ["鈴木", "一郎", "スズキ", "イチロウ", "000123", "1950/04/01", "1950-04-01", patient.patientId, session.encounterId, session.sessionId, orgId, "asaoka", "eye-doctor"]) {
+    assert.ok(!sent.includes(secret), `the request must not contain ${secret}`);
+  }
+  // 監査の記録にも内容・氏名は入らない
+  const audits = await stores.eyeStore.listAuditLogs(orgId);
+  const payloads = JSON.stringify(audits.filter((entry) => entry.eventType.startsWith("eye.voice_")).map((entry) => entry.safePayload));
+  assert.ok(!payloads.includes("鈴木") && !payloads.includes("キサラタン"));
+
+  // 文脈の形が違えば 400（AI は呼ばない）
+  const before = stores.voiceEngine.requests.length;
+  assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context: { fields: { plan: "文字列" } } }, doctor)).statusCode, 400);
+  assert.equal((await transcribe(stores, doctor, session.sessionId, 1, { exam: [] })).statusCode, 400);
+  assert.equal(stores.voiceEngine.requests.length, before);
+});
+
+test("rolling drafts: revision and basedOn counters, the same input is not re-sent, number checks are stored, the draft cap", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  const draftPath = `/v1/eye/voice-sessions/${session.sessionId}/draft`;
+  const context = chartContext();
+
+  // 書き起こしがまだなければ何もしない
+  const empty = await request(stores, "POST", draftPath, { context }, doctor);
+  assert.equal(empty.statusCode, 200);
+  assert.equal(empty.body.session.draftRevision, 0);
+  assert.equal(empty.body.session.draft, null);
+  assert.equal(stores.voiceEngine.requests.length, 0);
+
+  await uploadSegment(stores, doctor, session.sessionId, 0);
+  await transcribe(stores, doctor, session.sessionId, 0);
+  const first = await request(stores, "POST", draftPath, { context }, doctor);
+  assert.equal(first.statusCode, 200, JSON.stringify(first.body));
+  assert.equal(first.body.session.status, "recording", "a rolling draft keeps recording");
+  assert.equal(first.body.session.draftRevision, 1);
+  assert.equal(first.body.session.draftBasedOn, 2);
+  assert.equal(first.body.session.draftCalls, 1);
+  assert.equal(first.body.session.draft.format, 2);
+  assert.deepEqual(first.body.session.draft.chiefComplaint, { add: "右眼のかすみ", conflicts: [], unchanged: false, evidence: [1] });
+  // 根拠の行番号は、いまある書き起こしの行だけ（fake の下書きは 3〜6 行目も指すが、まだない）
+  assert.deepEqual(first.body.session.draft.findings.evidence, []);
+  assert.equal(first.body.session.draftInputHash, undefined, "the input hash is not exposed");
+  // 下書きの数値は検査値と照らし合わせて残す（fake の所見「眼圧 右15 左16」、検査は右 22）
+  assert.deepEqual(first.body.session.draft.numberChecks.findings.map(({ text, kind, eye, examValue, status }) => ({ text, kind, eye, examValue, status })), [
+    { text: "15", kind: "iop", eye: "R", examValue: "22", status: "mismatch" }
+  ]);
+  assert.equal(first.body.session.draft.numberChecks.nextVisit, undefined);
+
+  // 同じ書き起こし・同じ文脈なら作り直さない
+  const same = await request(stores, "POST", draftPath, { context }, doctor);
+  assert.equal(same.body.session.draftRevision, 1);
+  assert.equal(stores.voiceEngine.requests.length, 2);
+  // 文脈が変われば作り直す
+  const changed = await request(stores, "POST", draftPath, { context: chartContext({ memo: "医師のメモ" }) }, doctor);
+  assert.equal(changed.body.session.draftRevision, 2);
+
+  await uploadSegment(stores, doctor, session.sessionId, 1);
+  await transcribe(stores, doctor, session.sessionId, 1);
+  const second = await request(stores, "POST", draftPath, { context }, doctor);
+  assert.equal(second.body.session.draftRevision, 3);
+  assert.equal(second.body.session.draftBasedOn, 4);
+  assert.equal(second.body.session.draftCalls, 3);
+  assert.deepEqual(second.body.session.draft.findings.evidence, [3]);
+
+  // AI の応答が JSON でなければ 502、前の下書きは残る（録音は続く）
+  stores.voiceEngine.draft = "下書きです";
+  await uploadSegment(stores, doctor, session.sessionId, 2);
+  await transcribe(stores, doctor, session.sessionId, 2);
+  const broken = await request(stores, "POST", draftPath, { context }, doctor);
+  assert.equal(broken.statusCode, 502);
+  const kept = await stores.eyeStore.getVoiceSession(session.orgId, session.sessionId);
+  assert.equal(kept.status, "recording");
+  assert.equal(kept.draftRevision, 3);
+  assert.equal(kept.draftCalls, 4, "the failed call is counted");
+
+  // 録音中に頼める回数には上限がある
+  stores.eyeStore.forOrg(stores.eyeStore.voiceSessions, session.orgId).get(session.sessionId).draftCalls = VOICE_MAX_DRAFTS_PER_SESSION;
+  stores.voiceEngine.draft = new FakeVoiceEngine().draft;
+  const capped = await request(stores, "POST", draftPath, { context }, doctor);
+  assert.equal(capped.statusCode, 429);
+  assert.equal(capped.body.error, "voice_draft_limit");
+});
+
+test("finish transcribes only the segments not yet transcribed, then makes one final draft", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  for (const index of [0, 1, 2]) await uploadSegment(stores, doctor, session.sessionId, index);
+  await transcribe(stores, doctor, session.sessionId, 0);
+  const context = chartContext();
+  await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context }, doctor);
+  assert.equal(stores.voiceEngine.requests.length, 2);
+
+  // 区間 3 が届いていなければ 409
+  const missing = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 4, durationSec: 70, context }, doctor);
+  assert.equal(missing.statusCode, 409);
+  assert.deepEqual(missing.body.details.missing, [3]);
+
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 3, durationSec: 70, context }, doctor);
+  assert.equal(finished.statusCode, 200, JSON.stringify(finished.body));
+  const ready = finished.body.session;
+  assert.equal(ready.status, "ready");
+  assert.deepEqual(ready.transcribedSegments, [0, 1, 2]);
+  assert.equal(ready.transcript.length, 5);
+  assert.equal(ready.draftRevision, 2);
+  assert.equal(ready.draftBasedOn, 5);
+  assert.equal(ready.draftCalls, 1, "the final draft is not counted against the cap");
+  const requests = stores.voiceEngine.requests.slice(2);
+  const audio = requests.filter((body) => body.contents[0].parts.some((part) => part.inlineData));
+  assert.equal(audio.length, 2, "only segments 1 and 2 are transcribed at finish");
+  assert.equal(requests.length, 3, "two transcriptions + one final draft");
+  // 区間 1 の要求には区間 0 の行が直前の発言として入る
+  assert.match(audio[0].contents[0].parts.at(-1).text, /2: 右眼がかすんで見えにくいです。/u);
+
+  const audits = await stores.eyeStore.listAuditLogs(session.orgId);
+  assert.ok(audits.some((entry) => entry.eventType === "eye.voice_finished"));
+  // 2 回目の終了は今の状態を返すだけ
+  const repeated = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 3, durationSec: 70, context }, doctor);
+  assert.equal(repeated.body.session.status, "ready");
+  assert.equal(stores.voiceEngine.requests.length, 5);
+  // 終わったあとの区間の書き起こし: 済んだものは返す、まだのものは 409
+  assert.equal((await transcribe(stores, doctor, session.sessionId, 1)).statusCode, 200);
+  assert.equal((await transcribe(stores, doctor, session.sessionId, 7)).statusCode, 409);
+});
+
+test("finish skips the final draft when the rolling draft already used every line with the same context", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  await uploadSegment(stores, doctor, session.sessionId, 0);
+  await transcribe(stores, doctor, session.sessionId, 0);
+  const context = chartContext();
+  await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context }, doctor);
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 1, durationSec: 20, context }, doctor);
+  assert.equal(finished.body.session.status, "ready");
+  assert.equal(finished.body.session.draftRevision, 1);
+  assert.equal(stores.voiceEngine.requests.length, 2, "no extra AI call");
+});
+
+test("a failing segment does not fail the session; finish failures keep the code and retry resumes the pending segments", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  for (const index of [0, 1]) await uploadSegment(stores, doctor, session.sessionId, index);
+  stores.voiceEngine.failNext = 1;
+  const failed = await transcribe(stores, doctor, session.sessionId, 0);
+  assert.equal(failed.statusCode, 502);
+  assert.equal(failed.body.message, "engine_http_503");
+  const still = await stores.eyeStore.getVoiceSession(session.orgId, session.sessionId);
+  assert.equal(still.status, "recording");
+  assert.deepEqual(still.transcribedSegments, []);
+  assert.equal((await transcribe(stores, doctor, session.sessionId, 0)).statusCode, 200, "the same segment can be sent again");
+
+  // 終了のときの書き起こしが失敗 → failed（段は transcribe）。やり直しは残りの区間から
+  stores.voiceEngine.failNext = 1;
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 2, durationSec: 40 }, doctor);
+  assert.equal(finished.body.session.status, "failed");
+  assert.deepEqual(finished.body.session.error, { code: "engine_http_503", step: "transcribe" });
+  const before = stores.voiceEngine.requests.length;
+  const retried = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/retry`, { context: chartContext() }, doctor);
+  assert.equal(retried.statusCode, 200, JSON.stringify(retried.body));
+  assert.equal(retried.body.session.status, "ready");
+  assert.deepEqual(retried.body.session.transcribedSegments, [0, 1]);
+  const audio = stores.voiceEngine.requests.slice(before).filter((body) => body.contents[0].parts.some((part) => part.inlineData));
+  assert.equal(audio.length, 1, "segment 0 is not transcribed again");
+
+  // 何も話されていない（全区間が空）なら transcript_empty
+  const { session: silent } = await startSegmented(stores, doctor);
+  await uploadSegment(stores, doctor, silent.sessionId, 0, []);
+  const empty = await request(stores, "POST", `/v1/eye/voice-sessions/${silent.sessionId}/finish`, { chunkCount: 1, durationSec: 20 }, doctor);
+  assert.deepEqual(empty.body.session.error, { code: "transcript_empty", step: "transcribe" });
+  assert.deepEqual(empty.body.session.transcribedSegments, [0]);
+});
+
+test("old sessions keep working: non-segmented finish, the old draft shape is served in the new shape, segment calls are refused", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { patient, encounter } = await createEncounter(stores, doctor);
+  await request(stores, "PUT", `/v1/eye/patients/${patient.patientId}/voice-consent`, { consented: true }, doctor);
+  const started = await request(stores, "POST", `/v1/eye/encounters/${encounter.encounterId}/voice-sessions`, { mimeType: "audio/webm" }, doctor);
+  const sessionId = started.body.session.sessionId;
+  assert.equal(started.body.session.segmented, false);
+  await uploadSegment(stores, doctor, sessionId, 0);
+  assert.equal((await transcribe(stores, doctor, sessionId, 0)).statusCode, 409, "segment calls need a segmented session");
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${sessionId}/finish`, { chunkCount: 1, durationSec: 30 }, doctor);
+  assert.equal(finished.body.session.status, "ready");
+  assert.equal(finished.body.session.transcript.length, 2);
+  assert.equal(finished.body.session.draft.format, 2);
+
+  // 以前に保存された録音（区切りの項目なし・下書きの欄が文字列）
+  const orgId = started.body.session.orgId;
+  const legacy = {
+    sessionId: "evs_legacy",
+    orgId,
+    encounterId: encounter.encounterId,
+    patientId: patient.patientId,
+    status: "ready",
+    mimeType: "audio/webm",
+    chunkCount: 1,
+    durationSec: 30,
+    createdAt: "2026-11-30T01:00:00.000Z",
+    createdBy: { memberId: "m", displayName: "d" },
+    updatedAt: "2026-11-30T01:00:00.000Z",
+    audioPrefix: `voice/orgs/${orgId}/sessions/evs_legacy/`,
+    audioDeletedAt: null,
+    transcript: [{ i: 0, speaker: "1", text: "点眼は続けます" }, { i: 1, speaker: "2", text: "はい" }],
+    speakerRoles: { 1: "doctor", 2: "patient", 3: "family" },
+    draft: { chiefComplaint: "", history: "", findings: "", assessment: "", plan: "点眼継続", counselling: "", nextVisit: "", evidence: { plan: [0] } },
+    model: "gemini-3.5-flash",
+    promptVersion: "voice-2026-11-29.1",
+    usage: { inputTokens: 1, audioTokens: 1, outputTokens: 1 },
+    error: null,
+    importedFields: [],
+    revision: 3,
+    schemaVersion: 1
+  };
+  await stores.eyeStore.createVoiceSession(orgId, legacy);
+  const listed = await request(stores, "GET", `/v1/eye/encounters/${encounter.encounterId}/voice-sessions`, undefined, doctor);
+  const view = listed.body.sessions.find((item) => item.sessionId === "evs_legacy");
+  assert.equal(view.draft.format, 2);
+  assert.deepEqual(view.draft.plan, { add: "点眼継続", conflicts: [], unchanged: false, evidence: [0] });
+  assert.equal(view.draft.evidence, undefined);
+  assert.equal(view.draftRevision, 1);
+  assert.equal(view.draftBasedOn, 2);
+  assert.equal(view.segmented, false);
+  assert.deepEqual(view.doctorEdits, {});
+  assert.equal((await stores.eyeStore.getVoiceSession(orgId, "evs_legacy")).draft.plan, "点眼継続", "the stored record is not rewritten by reading");
+
+  // 古い録音も直して取り込める（AI の文は古い下書きの文）
+  const edited = await request(stores, "PATCH", `/v1/eye/voice-sessions/evs_legacy`, { edits: { plan: "点眼継続（キサラタン）" }, status: "imported", importedFields: ["plan"] }, doctor);
+  assert.equal(edited.statusCode, 200, JSON.stringify(edited.body));
+  assert.deepEqual(edited.body.session.importedDetails.plan, { edited: true, importedAt: NOW.toISOString(), aiText: "点眼継続", text: "点眼継続（キサラタン）" });
+  assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/evs_legacy/draft`, {}, doctor)).statusCode, 409, "no draft after import");
+});
+
+test("doctor edits are stored with the AI text; import records which fields were edited", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  await uploadSegment(stores, doctor, session.sessionId, 0);
+  await transcribe(stores, doctor, session.sessionId, 0);
+  await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context: chartContext() }, doctor);
+  const path = `/v1/eye/voice-sessions/${session.sessionId}`;
+
+  // 録音中に直せる
+  const during = await request(stores, "PATCH", path, { edits: { chiefComplaint: "右眼のかすみ（1か月前から）" } }, doctor);
+  assert.equal(during.statusCode, 200, JSON.stringify(during.body));
+  assert.deepEqual(during.body.session.doctorEdits.chiefComplaint, { text: "右眼のかすみ（1か月前から）", editedAt: NOW.toISOString(), aiText: "右眼のかすみ", draftRevision: 1 });
+  assert.equal(during.body.session.status, "recording");
+
+  // 新しい下書きが来ても、直した文は残る
+  await uploadSegment(stores, doctor, session.sessionId, 1);
+  await transcribe(stores, doctor, session.sessionId, 1);
+  const refreshed = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context: chartContext() }, doctor);
+  assert.equal(refreshed.body.session.draftRevision, 2);
+  assert.equal(refreshed.body.session.doctorEdits.chiefComplaint.text, "右眼のかすみ（1か月前から）");
+
+  await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 2, durationSec: 40, context: chartContext() }, doctor);
+  // 空にした欄も「直した」として残す
+  const cleared = await request(stores, "PATCH", path, { edits: { history: "" } }, doctor);
+  assert.equal(cleared.body.session.doctorEdits.history.text, "");
+
+  const imported = await request(stores, "PATCH", path, { status: "imported", importedFields: ["chiefComplaint", "nextVisit"], edits: { nextVisit: "4週後" } }, doctor);
+  assert.equal(imported.statusCode, 200, JSON.stringify(imported.body));
+  assert.equal(imported.body.session.importedDetails.chiefComplaint.edited, true);
+  assert.equal(imported.body.session.importedDetails.chiefComplaint.text, "右眼のかすみ（1か月前から）");
+  assert.equal(imported.body.session.importedDetails.chiefComplaint.aiText, "右眼のかすみ");
+  // AI の文と同じに「直した」ものは、直していない扱い
+  assert.equal(imported.body.session.importedDetails.nextVisit.edited, false);
+  assert.deepEqual(imported.body.session.importedFields, ["chiefComplaint", "nextVisit"]);
+  const audits = await stores.eyeStore.listAuditLogs(session.orgId);
+  assert.deepEqual(audits.find((entry) => entry.eventType === "eye.voice_imported").safePayload, { fields: ["chiefComplaint", "nextVisit"], editedFields: ["chiefComplaint"] });
+
+  // 取り込んだあとに直すだけ・破棄したあとに直すのは 409、欄の名前・長さが違えば 400
+  assert.equal((await request(stores, "PATCH", path, { edits: { plan: "x" } }, doctor)).statusCode, 409);
+  assert.equal((await request(stores, "PATCH", path, { edits: { diagnoses: "x" } }, doctor)).statusCode, 400);
+  assert.equal((await request(stores, "PATCH", path, { edits: { plan: "x".repeat(4001) } }, doctor)).statusCode, 400);
+  const { session: other } = await startSegmented(stores, doctor);
+  await request(stores, "PATCH", `/v1/eye/voice-sessions/${other.sessionId}`, { status: "discarded" }, doctor);
+  assert.equal((await request(stores, "PATCH", `/v1/eye/voice-sessions/${other.sessionId}`, { edits: { plan: "x" } }, doctor)).statusCode, 409);
+});
+
+test("caps: segment size, long context text is cut, segment count", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  const stored = await stores.eyeStore.getVoiceSession(session.orgId, session.sessionId);
+  // 大きすぎる区間は 413（AI へ送らない）
+  stores.blobStore.objects.set(`${stored.audioPrefix}0000.webm`, { body: Buffer.alloc(VOICE_MAX_SEGMENT_BYTES + 1), contentType: "audio/webm", size: VOICE_MAX_SEGMENT_BYTES + 1 });
+  const large = await transcribe(stores, doctor, session.sessionId, 0);
+  assert.equal(large.statusCode, 413);
+  assert.equal(large.body.error, "voice_segment_too_large");
+  assert.equal(stores.voiceEngine.requests.length, 0);
+
+  // 長すぎる文脈は切り詰めて送る
+  await uploadSegment(stores, doctor, session.sessionId, 1);
+  const context = chartContext();
+  context.fields.history = { current: "経".repeat(6000), previous: "" };
+  context.prescriptions = Array.from({ length: 50 }, (_, index) => `薬${index}`);
+  assert.equal((await transcribe(stores, doctor, session.sessionId, 1, context)).statusCode, 200);
+  const drafted = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context }, doctor);
+  assert.equal(drafted.statusCode, 200);
+  const text = stores.voiceEngine.requests.at(-1).contents[0].parts[0].text;
+  assert.ok(text.includes("経".repeat(4000)) && !text.includes("経".repeat(4001)));
+  assert.ok(text.includes("薬29") && !text.includes("薬30"));
+
+  // 区間の番号は 0〜159（チャンクの URL も同じ）
+  assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/chunks`, { index: 159, contentType: "audio/webm" }, doctor)).statusCode, 200);
+  assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/chunks`, { index: 160, contentType: "audio/webm" }, doctor)).statusCode, 400);
+});
+
+test("the segmented flow through the Gemini adapter with a fake fetch posts only to Tokyo with thinking 0", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    const isAudio = body.contents[0].parts.some((part) => part.inlineData);
+    const text = isAudio ? "1: 眼圧は右22です。" : JSON.stringify({ findings: { add: "眼圧 右22", conflicts: [], unchanged: false, evidence: [0] } });
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }) };
+  };
+  const stores = createStores();
+  stores.voiceEngine = new GeminiVoiceEngine({ project: "halunasu-eye-stg", fetchImpl, tokenProvider: async () => "t" });
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  await uploadSegment(stores, doctor, session.sessionId, 0);
+  assert.equal((await transcribe(stores, doctor, session.sessionId, 0, chartContext())).statusCode, 200);
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 1, durationSec: 20, context: chartContext() }, doctor);
+  assert.equal(finished.body.session.status, "ready");
+  assert.equal(finished.body.session.draft.findings.add, "眼圧 右22");
+  assert.equal(finished.body.session.draft.numberChecks, undefined, "matches the exam value");
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.url, TOKYO_URL);
+    assert.deepEqual(call.body.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+    assert.equal(call.body.generationConfig.temperature, 0);
+    assert.equal(call.body.tools, undefined);
+  }
+});
+
+test("the test-audio splitter cuts at the first silence after 15 s, forces a cut at 45 s and keeps no silent tail", () => {
+  const silences = [{ start: 4, end: 5.4 }, { start: 16, end: 17 }, { start: 20, end: 21 }, { start: 33, end: 34 }, { start: 98.9, end: 100 }];
+  const plan = planSegments(100, silences);
+  assert.deepEqual(plan.map((segment) => [Number(segment.start.toFixed(1)), Number(segment.end.toFixed(1))]), [[0, 16.5], [16.5, 33.5], [33.5, 78.5], [78.5, 100]]);
+  assert.equal(plan[0].cutSilenceSec, 1);
+  assert.equal(plan[2].cutSilenceSec, 0, "forced cut");
+  assert.equal(plan.at(-1).cutSilenceSec, null);
+  // 無音がなければ 45 秒ごと
+  assert.deepEqual(planSegments(100, []).map((segment) => segment.end), [45, 90, 100]);
+});
+
+// --- helpers ---
+
+// 画面から送る文脈（氏名・番号・生年月日は入れない決まり。memo はテストで混ぜる）
+function chartContext({ memo = "", extra = {} } = {}) {
+  return {
+    fields: {
+      chiefComplaint: { current: memo, previous: "" },
+      history: { current: "", previous: "" },
+      findings: { current: "", previous: "" },
+      assessment: { current: "", previous: "" },
+      plan: { current: "キサラタン 両眼 1日1回 継続", previous: "キサラタン 両眼 1日1回 継続" },
+      counselling: { current: "", previous: "" },
+      nextVisit: { current: "", previous: "4週後" }
+    },
+    prescriptions: ["キサラタン 両眼 1日1回", "ヒアレイン 両眼 1日4回"],
+    diagnoses: ["緑内障"],
+    exam: { va: { R: "0.3 (1.2)", L: "0.7" }, iop: { R: "22", L: "16" }, refraction: { R: "", L: "" } },
+    ...extra
+  };
+}
+
+const ROLE_PROFILES = {
+  doctor: { loginId: "eye-doctor", globalRoles: [], productRoles: { eye: ["doctor"] } },
+  viewer: { loginId: "eye-viewer", globalRoles: [], productRoles: { eye: ["viewer"] } }
+};
+
+function createStores() {
+  const counters = new Map();
+  const idFactory = (prefix) => {
+    const next = (counters.get(prefix) || 0) + 1;
+    counters.set(prefix, next);
+    return `${prefix}_${String(next).padStart(3, "0")}`;
+  };
+  const now = () => NOW;
+  const platformStore = new MemoryPlatformStore({ now, idFactory, tokenFactory: idFactory });
+  const eyeStore = new MemoryEyeStore({ now, idFactory });
+  const organization = platformStore.createOrganization({ organizationCode: "Asaoka", displayName: "あさおか眼科" });
+  for (const profile of Object.values(ROLE_PROFILES)) {
+    platformStore.createMember(organization.orgId, { loginId: profile.loginId, displayName: profile.loginId, globalRoles: profile.globalRoles, productRoles: profile.productRoles, password: "correct horse battery staple" });
+  }
+  platformStore.upsertProductEntitlement(organization.orgId, { productId: "eye", status: "trialing" });
+  return { platformStore, eyeStore, blobStore: new MemoryBlobStore(), voiceEngine: new FakeVoiceEngine(), voiceConfig: { monthlyMinutes: 6000 } };
+}
+
+async function signedHeaders(platformStore, profileName) {
+  const profile = ROLE_PROFILES[profileName];
+  const initial = platformStore.getLoginIdentity("asaoka", profile.loginId);
+  const identity = initial.mfaRequired && !initial.mfaEnrolled
+    ? platformStore.completeMfaEnrollment(platformStore.beginMfaEnrollment(initial, "MZXW6YTBOI======"))
+    : initial;
+  const { token, session } = createSignedSession({
+    orgId: identity.orgId,
+    memberId: identity.memberId,
+    organizationCode: identity.organizationCode,
+    loginId: identity.loginId,
+    tokenVersion: identity.tokenVersion,
+    globalRoles: profile.globalRoles,
+    productRoles: profile.productRoles,
+    mfaRequired: true,
+    mfaEnrolled: true,
+    mfaVerified: true,
+    csrfToken: `csrf_${profile.loginId}`
+  }, { now: NOW, sessionSecret: "test-session-secret" });
+  return { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${CSRF_COOKIE_NAME}=${session.csrfToken}`, "x-csrf-token": session.csrfToken };
+}
+
+async function createEncounter(stores, headers) {
+  const created = await request(stores, "POST", "/v1/eye/patients", { displayName: "鈴木 一郎", displayNameKana: "スズキ イチロウ", birthDate: "1950-04-01", sex: "male", primaryPatientNumber: "000123" }, headers);
+  assert.equal(created.statusCode, 201);
+  const patient = created.body.patient;
+  const encounter = await request(stores, "POST", "/v1/eye/encounters", { patientId: patient.patientId, encounterDate: "2026-12-07" }, headers);
+  assert.equal(encounter.statusCode, 201, JSON.stringify(encounter.body));
+  return { patient, encounter: encounter.body.encounter };
+}
+
+async function startSegmented(stores, headers) {
+  const { patient, encounter } = await createEncounter(stores, headers);
+  await request(stores, "PUT", `/v1/eye/patients/${patient.patientId}/voice-consent`, { consented: true }, headers);
+  const started = await request(stores, "POST", `/v1/eye/encounters/${encounter.encounterId}/voice-sessions`, { mimeType: "audio/webm;codecs=opus", segmented: true }, headers);
+  assert.equal(started.statusCode, 201, JSON.stringify(started.body));
+  return { patient, encounter, session: started.body.session };
+}
+
+// 区間の音声（fake の AI は「fake-transcript:」の後ろを書き起こしとして返す）
+async function uploadSegment(stores, headers, sessionId, index, lines = SEGMENTS[index]) {
+  const issued = await request(stores, "POST", `/v1/eye/voice-sessions/${sessionId}/chunks`, { index, contentType: "audio/webm" }, headers);
+  assert.equal(issued.statusCode, 200, JSON.stringify(issued.body));
+  const body = Buffer.from(`${FAKE_AUDIO_PREFIX}${lines.join("\n")}`);
+  const put = await request(stores, "PUT", `/${issued.body.uploadUrl}`, undefined, { ...headers, ...issued.body.headers }, { rawBody: body });
+  assert.equal(put.statusCode, 200, JSON.stringify(put.body));
+}
+
+function transcribe(stores, headers, sessionId, index, context) {
+  return request(stores, "POST", `/v1/eye/voice-sessions/${sessionId}/segments/${index}/transcribe`, context ? { context } : {}, headers);
+}
+
+function request(stores, method, path, body, headers = {}, extra = {}) {
+  return handleEyeApiRequest({
+    method,
+    path,
+    body,
+    headers,
+    platformStore: stores.platformStore,
+    eyeStore: stores.eyeStore,
+    blobStore: stores.blobStore,
+    voiceEngine: stores.voiceEngine,
+    voiceConfig: stores.voiceConfig,
+    now: () => NOW,
+    sessionSecret: "test-session-secret",
+    ...extra
+  });
+}
