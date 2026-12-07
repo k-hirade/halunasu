@@ -3,7 +3,7 @@
 // 使い方:
 //   EYE_VOICE_ENGINE=gemini EYE_VOICE_PROJECT=halunasu-eye-stg \
 //     node services/eye-api/scripts/voice-try.mjs <audio.webm|audio.mp4|audio.m4a> [--age 70代] [--sex male|female]
-//   区切り録音（無音で区間に切り、録音中の書き起こし・下書き → ［完了］を本番と同じ voice.js で流す。ffmpeg が要る）:
+//   区切り録音（無音で区間に切り、録音中の書き起こし → ［完了］（下書き 1 回）を本番と同じ voice.js で流す。ffmpeg が要る）:
 //     ... voice-try.mjs <audio> --segmented [--context context.json] [--segments-dir <dir>]
 //     context.json は画面が送る文脈と同じ形（{ fields: { plan: { current, previous } }, prescriptions, diagnoses, exam }）。
 // 認証は `gcloud auth print-access-token`（ローカルの gcloud のログイン）。患者の情報は渡さない（年代・性別は任意で指定）。
@@ -60,7 +60,7 @@ async function main() {
   console.log(`合計:       input ${transcribed.usage.inputTokens + drafted.usage.inputTokens} (audio ${transcribed.usage.audioTokens}) / output ${transcribed.usage.outputTokens + drafted.usage.outputTokens}`);
 }
 
-// 区切り録音: 無音で切った区間を、録音中の書き起こし・下書き → ［完了］の順に流す
+// 区切り録音: 無音で切った区間を、録音中の書き起こし → ［完了］（下書き 1 回）の順に流す
 async function segmented(engine, file, option) {
   const contextFile = option("context");
   const context = contextFile ? JSON.parse(await readFile(contextFile, "utf8")) : null;
@@ -81,10 +81,8 @@ async function segmented(engine, file, option) {
   console.log("\n== 下書き ==");
   console.log(JSON.stringify(session.draft, null, 2));
   const transcribeMs = steps.filter((step) => step.kind === "transcribe").map((step) => step.ms);
-  const draftMs = steps.filter((step) => step.kind === "draft").map((step) => step.ms);
   console.log("\n== 時間・使った量 ==");
   console.log(`録音中の書き起こし: ${transcribeMs.length} 回 平均 ${average(transcribeMs)}ms 最大 ${Math.max(0, ...transcribeMs)}ms`);
-  console.log(`録音中の下書き:     ${draftMs.length} 回 平均 ${average(draftMs)}ms 最大 ${Math.max(0, ...draftMs)}ms`);
   console.log(`［完了］→ 下書き:   ${finishMs}ms（版 ${session.draftRevision}、${session.draftBasedOn} 行）`);
   console.log(`使った量: ${JSON.stringify(session.usage)} 約 ${yen(session.usage).toFixed(2)} 円`);
 }

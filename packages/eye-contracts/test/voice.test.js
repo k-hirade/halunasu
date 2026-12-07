@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  applyVoiceTranscriptFixes,
   auditEventCategory,
+  isNumberOnlyFix,
+  normalizeVoiceTranscriptFixes,
+  VOICE_ROLE_SPEAKERS,
   isVoiceConsentActive,
   normalizeVoiceDraft,
   normalizeVoiceMimeType,
@@ -61,7 +65,9 @@ test("session updates accept speaker roles, closing statuses and draft fields on
   assert.deepEqual(validateUpdateVoiceSessionInput({ speakerRoles: { 1: "patient", 2: "doctor" } }), { speakerRoles: { 1: "patient", 2: "doctor" } });
   assert.deepEqual(validateUpdateVoiceSessionInput({ status: "imported", importedFields: ["plan", "plan", "history"] }), { status: "imported", importedFields: ["plan", "history"] });
   assert.throws(() => validateUpdateVoiceSessionInput({ status: "ready" }), /status/u);
-  assert.throws(() => validateUpdateVoiceSessionInput({ speakerRoles: { 4: "doctor" } }), /speakerRoles/u);
+  // 4 は付け直した後のスタッフの番号（受ける）。5 以上は無い
+  assert.deepEqual(validateUpdateVoiceSessionInput({ speakerRoles: { 4: "family" } }), { speakerRoles: { 4: "family" } });
+  assert.throws(() => validateUpdateVoiceSessionInput({ speakerRoles: { 5: "doctor" } }), /speakerRoles/u);
   assert.throws(() => validateUpdateVoiceSessionInput({ speakerRoles: { 1: "nurse" } }), /speakerRoles/u);
   assert.throws(() => validateUpdateVoiceSessionInput({ importedFields: ["diagnoses"] }), /importedFields/u);
   assert.throws(() => validateUpdateVoiceSessionInput({}), /nothing/u);
@@ -191,4 +197,40 @@ test("voice audit events are categorized", () => {
   assert.equal(auditEventCategory("eye.voice_imported"), "change");
   assert.equal(auditEventCategory("eye.voice_discarded"), "change");
   assert.equal(auditEventCategory("eye.voice_started"), "other");
+});
+
+test("transcript fixes from the draft response: speakerMap relabels per line, numberFixes apply only to number notation", () => {
+  assert.deepEqual(VOICE_ROLE_SPEAKERS, { doctor: "1", patient: "2", family: "3", staff: "4" });
+  const fixes = normalizeVoiceTranscriptFixes({
+    speakerMap: { 0: "医師", 1: "患者", 2: "スタッフ", 3: "職員", 4: "看護", 9: "医師", x: "医師" },
+    numberFixes: { 1: "視力は0.4", 2: "  ", 9: "1" },
+    chiefComplaint: { add: "" }
+  }, { lines: [0, 1, 2, 3, 4] });
+  assert.deepEqual(fixes, { speakerMap: { 0: "doctor", 1: "patient", 2: "staff", 3: "staff" }, numberFixes: { 1: "視力は0.4" } });
+  assert.deepEqual(normalizeVoiceTranscriptFixes(null), { speakerMap: {}, numberFixes: {} });
+  assert.deepEqual(normalizeVoiceTranscriptFixes({ speakerMap: [], numberFixes: "x" }), { speakerMap: {}, numberFixes: {} });
+
+  // 数の書き方だけの直し
+  assert.equal(isNumberOnlyFix("視力は右丸4です", "視力は右0.4です"), true);
+  assert.equal(isNumberOnlyFix("屈折はマイナス1 5です", "屈折は-1.50です"), true);
+  assert.equal(isNumberOnlyFix("眼圧は二十二", "眼圧は22"), true);
+  assert.equal(isNumberOnlyFix("右は22", "左は22"), false, "a side change is not a number fix");
+  assert.equal(isNumberOnlyFix("そうですか", "そうなんですね"), false);
+  assert.equal(isNumberOnlyFix("0.4です", "0.4です"), false, "no change");
+  assert.equal(isNumberOnlyFix("丸4です", "丸です"), false, "a fix must keep a digit");
+
+  const lines = [
+    { i: 0, segment: 0, speaker: "1", text: "今日は" },
+    { i: 1, segment: 1, speaker: "1", text: "視力は丸4" },
+    { i: 2, segment: 1, speaker: "2", text: "はい" },
+    { i: 3, segment: 1, speaker: "3", text: "そうですか" }
+  ];
+  const applied = applyVoiceTranscriptFixes(lines, { speakerMap: { 0: "doctor", 1: "patient", 2: "staff" }, numberFixes: { 1: "視力は0.4", 3: "そうなんですね" } });
+  assert.deepEqual(applied, [
+    { i: 0, segment: 0, speaker: "1", role: "doctor", text: "今日は" },
+    { i: 1, segment: 1, speaker: "2", role: "patient", text: "視力は0.4" },
+    { i: 2, segment: 1, speaker: "4", role: "staff", text: "はい" },
+    { i: 3, segment: 1, speaker: "3", text: "そうですか" }
+  ]);
+  assert.equal(lines[1].text, "視力は丸4", "the input lines are not changed");
 });

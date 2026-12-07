@@ -2,8 +2,11 @@
 // generate.mjs で作った音声を、本番と同じ経路（東京の Gemini）で文字起こし → 下書きし、scripts.json の採点表で採点する。
 // 実際に AI を呼ぶので費用がかかる（5本で数円）。EYE_VOICE_ENGINE=fake なら AI を呼ばずに流れだけを確かめられる（採点は意味がない）。
 // 使い方: EYE_VOICE_ENGINE=gemini EYE_VOICE_PROJECT=halunasu-eye-stg node audio_treatment/eye/evaluate.mjs [slug ...] [options]
-//   --segmented          無音で区間に切り（ffmpeg の silencedetect）、録音中の書き起こし・下書き → ［完了］を本番と同じ voice.js で流す。
+//   --segmented          無音で区間に切り（ffmpeg の silencedetect。画面と同じ 30 秒以上で次の 0.7 秒の無音・45 秒で必ず切る）、
+//                        録音中の区間の書き起こし → ［完了］（下書き 1 回。録音中の下書きはない）を本番と同じ voice.js で流す。
 //                        区間ごとの時間、［完了］から下書きまでの時間、費用を出す。区間は audio/segments/<slug>/ に置く。
+//   どちらの流れも、下書きの応答の話し手（speakerMap）と数の直し（numberFixes）を書き起こしに当て、左右の見張りも本番と同じにする。
+//   話者の採点は付け直した後（speakers）と、元の書き起こし（speakersRaw）の両方を出す。
 //   --context MODE       架空のカルテ（scripts.json の context）を画面と同じ形で渡す。MODE:
 //                          none = 渡さない（既定）、do = 前回の記載を写した状態、memo = 医師のメモだけ、both = 写し＋メモ
 //                        採点: 写した文（Do）を下書きで繰り返していないか、メモを繰り返していないか、
@@ -17,12 +20,14 @@ import { promisify } from "node:util";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
-const { createVoiceEngineFromEnv, parseDraft, parseTranscript } = await import(join(root, "services/eye-api/src/voice-engine.js"));
+const { createVoiceEngineFromEnv, parseDraftResponse, parseTranscript } = await import(join(root, "services/eye-api/src/voice-engine.js"));
 const { buildDraftRequest, buildTranscriptionRequest, mergeVoiceContext, transcriptionHints, VOICE_PROMPT_VERSION } = await import(join(root, "services/eye-api/src/voice-prompts.js"));
 const { cutAtSilences, replayRolling, yen } = await import(join(root, "services/eye-api/scripts/voice-rolling-replay.mjs"));
-const { validateVoiceContext, VOICE_DRAFT_FIELDS } = await import(join(root, "packages/eye-contracts/src/index.js"));
+const { applyVoiceTranscriptFixes, validateVoiceContext, VOICE_DRAFT_FIELDS } = await import(join(root, "packages/eye-contracts/src/index.js"));
+const { guardVoiceDraftSides } = await import(join(root, "packages/eye-core/src/index.js"));
 
-const ROLE_NUMBER = { doctor: "1", patient: "2", family: "3", staff: "?" };
+// 付け直した後の番号（VOICE_ROLE_SPEAKERS と同じ）
+const ROLE_NUMBER = { doctor: "1", patient: "2", family: "3", staff: "4" };
 const CONTEXT_MODES = ["none", "do", "memo", "both"];
 
 const argv = process.argv.slice(2);
@@ -87,28 +92,30 @@ async function wholeFile(scenario, context) {
   const t0 = Date.now();
   const transcribed = await generate(buildTranscriptionRequest({ audioBase64: audio.toString("base64"), mimeType: "audio/webm", hints: transcriptionHints(merged) }));
   const t1 = Date.now();
-  const transcript = parseTranscript(transcribed.text);
-  const drafted = await generate(buildDraftRequest({ transcript, context: merged }));
+  const raw = parseTranscript(transcribed.text);
+  const drafted = await generate(buildDraftRequest({ transcript: raw, context: merged }));
   const t2 = Date.now();
-  const draft = parseDraft(drafted.text, { lines: transcript.map((line) => line.i) });
+  const parsed = parseDraftResponse(drafted.text, { lines: raw.map((line) => line.i) });
+  // 本番（voice.js の runDraft）と同じ: 左右の見張り、話し手・数の直しを書き起こしに当てる
+  const draft = guardVoiceDraftSides(parsed.draft, merged.fields).draft;
+  const transcript = applyVoiceTranscriptFixes(raw, parsed.fixes);
   const cost = yen(transcribed.usage || {}) + yen(drafted.usage || {});
-  return { transcript, draft, ms: { transcribe: t1 - t0, draft: t2 - t1 }, usage: { transcribe: transcribed.usage, draft: drafted.usage }, cost };
+  return { transcript, transcriptRaw: raw, draft, ms: { transcribe: t1 - t0, draft: t2 - t1 }, usage: { transcribe: transcribed.usage, draft: drafted.usage }, cost };
 }
 
 // 区切り録音: 無音で切り、voice.js の録音中の流れを再生する
 async function rolling(scenario, context) {
   const segments = cutAtSilences(join(audioDir, `${scenario.slug}.webm`), join(audioDir, "segments", scenario.slug));
   console.log(`  区間 ${segments.length}: ${segments.map((segment) => `${(segment.end - segment.start).toFixed(1)}s`).join(" ")}`);
-  const { session, steps, finishMs } = await replayRolling({ engine, segments, context, log: (line) => console.log(line) });
+  const { session, steps, finishMs, raw } = await replayRolling({ engine, segments, context, log: (line) => console.log(line) });
   if (session.status !== "ready") throw new Error(`session ${session.status}: ${session.error?.code || ""}`);
   const transcribeSteps = steps.filter((step) => step.kind === "transcribe");
-  const draftSteps = steps.filter((step) => step.kind === "draft");
   return {
     transcript: session.transcript,
+    transcriptRaw: raw?.transcriptRaw || session.transcript,
     draft: session.draft,
     ms: {
       segments: transcribeSteps.map((step) => step.ms),
-      rollingDrafts: draftSteps.map((step) => step.ms),
       finishToDraft: finishMs
     },
     segments: segments.map((segment) => ({ start: Number(segment.start.toFixed(2)), end: Number(segment.end.toFixed(2)), cutSilenceSec: segment.cutSilenceSec === null ? null : Number(segment.cutSilenceSec.toFixed(2)) })),
@@ -157,28 +164,32 @@ for (const scenario of scenarios) {
   const wrong = scenario.keys.mustNotAppear.filter((pattern) => hit(addAll, pattern));
   // 話者: 台本の発言数と、話者番号の並び（医師=1、患者=2、家族=3）がどれだけ合うか
   const expected = turns.turns.map((turn) => ROLE_NUMBER[turn.role]);
-  const got = transcript.map((line) => line.speaker);
-  const speakerMatch = expected.filter((role, index) => role !== "?" && role === got[index]).length;
+  const matchOf = (lines) => {
+    const got = lines.map((line) => line.speaker);
+    return expected.filter((role, index) => role === got[index]).length;
+  };
+  const speakerMatch = matchOf(transcript);
+  const speakerMatchRaw = matchOf(outcome.transcriptRaw || transcript);
   const contextScore = scoreContext(scenario, draft, contextMode);
 
   const result = {
     slug: scenario.slug, segmented, context: contextMode, seconds: Number(turns.seconds.toFixed(1)), lines: { script: turns.turns.length, transcript: transcript.length },
     transcriptKeys: `${transcriptKeys.filter((key) => key.ok).length}/${transcriptKeys.length}`,
     draftKeys: `${draftKeys.filter((key) => key.ok).length}/${draftKeys.length}`,
-    wrong, speakers: `${speakerMatch}/${expected.filter((role) => role !== "?").length}`,
+    wrong, speakers: `${speakerMatch}/${expected.length}`, speakersRaw: `${speakerMatchRaw}/${expected.length}`,
     contextScore,
     numberChecks: draft.numberChecks || {},
     ms: outcome.ms, usage: outcome.usage, yen: Number(outcome.cost.toFixed(2)), yenPer5min: Number((outcome.cost / turns.seconds * 300).toFixed(2)),
     ...(outcome.segments ? { segments: outcome.segments, draftRevision: outcome.draftRevision } : {}),
     missedTranscript: transcriptKeys.filter((key) => !key.ok).map((key) => key.pattern),
     missedDraft: draftKeys.filter((key) => !key.ok).map((key) => `${key.field}:${key.pattern}`),
-    transcript, draft
+    transcript, transcriptRaw: outcome.transcriptRaw, draft
   };
   results.push(result);
   const timing = segmented
-    ? `区間 平均 ${average(outcome.ms.segments)}ms・録音中の下書き ${outcome.ms.rollingDrafts.length} 回 平均 ${average(outcome.ms.rollingDrafts)}ms・［完了］→下書き ${outcome.ms.finishToDraft}ms`
+    ? `区間 ${outcome.ms.segments.length + 1} 平均 ${average(outcome.ms.segments)}ms・録音中の下書き なし・［完了］→下書き ${outcome.ms.finishToDraft}ms`
     : `${outcome.ms.transcribe + outcome.ms.draft}ms`;
-  console.log(`  文字起こし ${result.transcriptKeys} 下書き ${result.draftKeys} 誤り ${wrong.length} 話者 ${result.speakers} ${timing} ${result.yen}円（5分換算 ${result.yenPer5min}円）`);
+  console.log(`  文字起こし ${result.transcriptKeys} 下書き ${result.draftKeys} 誤り ${wrong.length} 話者 ${result.speakers}（付け直す前 ${result.speakersRaw}）${timing} ${result.yen}円（5分換算 ${result.yenPer5min}円）`);
   if (contextScore) {
     const reported = contextScore.conflicts.filter((item) => item.reported).length;
     const kept = contextScore.conflicts.filter((item) => item.memoKept).length;

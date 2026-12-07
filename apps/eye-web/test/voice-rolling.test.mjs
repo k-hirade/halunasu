@@ -1,7 +1,8 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { createSegmenter, createSegmentSequencer, SEGMENT_MAX_MS, SEGMENT_MIN_MS, SEGMENT_SILENCE_MS } from "../lib/voice-segmenter.js";
-import { createRollingQueue, DRAFT_INTERVAL_MS, DRAFT_PAUSE_MS, isRetryableError, mergeTranscriptLines, shouldRequestDraft } from "../lib/voice-rolling.js";
+import * as rolling from "../lib/voice-rolling.js";
+import { createRollingQueue, isRetryableError, mergeTranscriptLines } from "../lib/voice-rolling.js";
 import { createVoiceRecorder } from "../lib/voice-recorder.js";
 
 const noSleep = async () => {};
@@ -22,16 +23,25 @@ function feed(segmenter, samples, from = 0) {
 }
 const repeat = (level, ms) => Array(Math.round(ms / 100)).fill(level);
 
-test("区切り: 15 秒を超えてから 0.7 秒の無音で区切る。15 秒より前の無音では区切らない", () => {
-  assert.deepEqual([SEGMENT_MIN_MS, SEGMENT_SILENCE_MS, SEGMENT_MAX_MS], [15_000, 700, 45_000]);
+test("区切り: 30 秒を超えてから 0.7 秒の無音で区切る。30 秒より前の無音では区切らない", () => {
+  assert.deepEqual([SEGMENT_MIN_MS, SEGMENT_SILENCE_MS, SEGMENT_MAX_MS], [30_000, 700, 45_000]);
   const segmenter = createSegmenter();
   segmenter.start(0);
-  // 5 秒話して 2 秒黙る（15 秒前なので区切らない）→ 10 秒話す → 0.7 秒黙る
-  const { cuts } = feed(segmenter, [...repeat(0.3, 5000), ...repeat(0, 2000), ...repeat(0.3, 10_000), ...repeat(0.01, 1000)]);
+  // 10 秒話して 2 秒黙る → 8 秒話して 1 秒黙る（どちらも 30 秒前なので区切らない）→ 12 秒話す → 0.7 秒黙る
+  const { cuts } = feed(segmenter, [...repeat(0.3, 10_000), ...repeat(0, 2000), ...repeat(0.3, 8000), ...repeat(0, 1000), ...repeat(0.3, 12_000), ...repeat(0.01, 1000)]);
   assert.equal(cuts.length, 1);
   const [at, reason] = cuts[0];
   assert.equal(reason, "silence");
-  assert.ok(at >= 17_000 + 700 && at <= 17_000 + 800, `cut in the silence after 15 s (${at})`);
+  assert.ok(at >= 33_000 + 700 && at <= 33_000 + 800, `cut in the silence after 30 s (${at})`);
+});
+
+test("区切り: 30 秒ちょうどに続いている無音でも 0.7 秒たてば区切る（30 秒の前から黙っていても良い）", () => {
+  const segmenter = createSegmenter();
+  segmenter.start(0);
+  const { cuts } = feed(segmenter, [...repeat(0.3, 29_500), ...repeat(0, 2000)]);
+  assert.equal(cuts.length, 1);
+  assert.equal(cuts[0][1], "silence");
+  assert.ok(cuts[0][0] >= 30_000 && cuts[0][0] <= 30_300, `cut right after 30 s (${cuts[0][0]})`);
 });
 
 test("区切り: 無音が来なければ 45 秒で区切る。話し声の無い区切りは無音では区切らない", () => {
@@ -48,16 +58,16 @@ test("区切り: 無音が来なければ 45 秒で区切る。話し声の無�
 test("区切り: 話の間（pauseMs）は区切ったあとも数え続け、再開で数え直す", () => {
   const segmenter = createSegmenter();
   segmenter.start(0);
-  feed(segmenter, repeat(0.3, 16_000));
+  feed(segmenter, repeat(0.3, 31_000));
   let step;
-  for (let at = 16_000; at <= 17_600; at += 100) {
+  for (let at = 31_000; at <= 32_600; at += 100) {
     step = segmenter.update(0, at);
     if (step.cut) segmenter.cut(at);
   }
   assert.equal(step.pauseMs, 1600);
   assert.equal(step.cut, false);
   segmenter.resume();
-  assert.equal(segmenter.update(0, 17_700).pauseMs, 0, "resume starts counting the pause again");
+  assert.equal(segmenter.update(0, 32_700).pauseMs, 0, "resume starts counting the pause again");
 });
 
 test("区切りの並び: stop の知らせが前後しても作った順に番号を振り、空の区切りは飛ばす", () => {
@@ -74,17 +84,10 @@ test("区切りの並び: stop の知らせが前後しても作った順に番�
   assert.equal(sequencer.waiting(), 0);
 });
 
-test("下書きの読み直し: 話の間 1.5 秒・新しい行・前の頼みから 30 秒・頼んでいる途中でない", () => {
-  assert.equal(DRAFT_PAUSE_MS, 1500);
-  assert.equal(DRAFT_INTERVAL_MS, 30_000);
-  const base = { pauseMs: 1500, lineCount: 4, draftedLines: 2, lastRequestAt: null, now: 100_000, inFlight: false };
-  assert.equal(shouldRequestDraft(base), true);
-  assert.equal(shouldRequestDraft({ ...base, pauseMs: 1400 }), false, "pause too short");
-  assert.equal(shouldRequestDraft({ ...base, lineCount: 2 }), false, "no new lines");
-  assert.equal(shouldRequestDraft({ ...base, lastRequestAt: 75_000 }), false, "less than 30 s since the last request");
-  assert.equal(shouldRequestDraft({ ...base, lastRequestAt: 70_000 }), true);
-  assert.equal(shouldRequestDraft({ ...base, inFlight: true }), false, "never two in flight");
-  assert.equal(shouldRequestDraft({ ...base, pauseMs: Infinity }), true, "paused counts as a pause");
+test("録音中の下書きの合図は無い（下書きは finish で 1 回だけ）", () => {
+  assert.equal(rolling.shouldRequestDraft, undefined);
+  assert.equal(rolling.DRAFT_PAUSE_MS, undefined);
+  assert.equal(rolling.DRAFT_INTERVAL_MS, undefined);
 });
 
 test("頼みごとの順番待ち: 1 つずつ。429・5xx・通信切れはやり直し、ほかの誤りはやり直さない。drop で並びを捨てる", async () => {
@@ -184,7 +187,7 @@ function fakeSegmentEnv() {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 130));
 
-test("区切りの録音: 無音で区切って送り、区切りごとに文字起こし、話の間で下書き、完了で finish（カルテの中身を添える）", async () => {
+test("区切りの録音: 無音で区切って送り、区切りごとに文字起こし、録音中は下書きを頼まず、完了で finish（カルテの中身を添える）", async () => {
   const calls = [];
   const puts = [];
   let draftRequests = 0;
@@ -208,16 +211,26 @@ test("区切りの録音: 無音で区切って送り、区切りごとに文字
   await recorder.start();
   assert.equal(recorder.snapshot().segmented, true);
   assert.equal(recorders[0].timeslice, undefined, "one file per segment (no timeslice)");
-  // 16 秒話す → 黙る（0.7 秒で区切る）
+  // 20 秒話して 2 秒黙る（30 秒前なので区切らない）
   audio.level = 0.5;
-  clock = 8_000;
+  clock = 10_000;
   await tick();
-  clock = 16_000;
+  clock = 20_000;
   await tick();
   audio.level = 0;
-  clock = 16_100;
+  clock = 20_100;
   await tick();
-  clock = 16_900;
+  clock = 22_000;
+  await tick();
+  assert.equal(recorders.length, 1, "no cut before 30 s");
+  // 31 秒まで話す → 黙る（0.7 秒で区切る）
+  audio.level = 0.5;
+  clock = 31_000;
+  await tick();
+  audio.level = 0;
+  clock = 31_100;
+  await tick();
+  clock = 31_900;
   await tick();
   assert.equal(recorders.length, 2, "a new MediaRecorder starts at the cut");
   assert.equal(recorders[0].state, "inactive");
@@ -227,22 +240,23 @@ test("区切りの録音: 無音で区切って送り、区切りごとに文字
   assert.equal(recorder.snapshot().lineCount, 2, "segment 0 is transcribed while recording");
   const transcribeCall = calls.find(([, path]) => path.endsWith("/segments/0/transcribe"));
   assert.deepEqual(transcribeCall[2], { context });
-  // 話の間が 1.5 秒を超えたら下書きを頼む（1 回だけ）
-  clock = 17_700;
+  // 話の間が長くても、一時停止しても、録音中は下書きを頼まない
+  clock = 34_000;
   await tick();
+  recorder.pause();
+  await tick();
+  await tick();
+  recorder.resume();
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(draftRequests, 1);
-  assert.deepEqual(calls.find(([, path]) => path.endsWith("/draft"))[2], { context });
-  clock = 19_000;
-  await tick();
-  assert.equal(draftRequests, 1, "no new lines → no new draft");
+  assert.equal(draftRequests, 0, "no draft while recording");
   // 完了: 最後の区切りを送り、finish（区切りの数・カルテの中身）
-  clock = 20_000;
+  clock = 40_000;
   const session = await recorder.stop();
   assert.equal(session.status, "ready");
   assert.deepEqual(puts, [["u0", "seg0"], ["u1", "seg1"]]);
   assert.equal(calls.filter(([, path]) => path.includes("/segments/1/")).length, 0, "the last segment is left to finish");
-  assert.deepEqual(calls.at(-1), ["POST", "/v1/eye/voice-sessions/vs/finish", { chunkCount: 2, durationSec: 20, context }]);
+  assert.deepEqual(calls.at(-1), ["POST", "/v1/eye/voice-sessions/vs/finish", { chunkCount: 2, durationSec: 40, context }]);
+  assert.equal(draftRequests, 0, "the draft is made once by finish, not by the web");
 });
 
 test("区切りの録音: 区切りの文字起こしの受け口が無い（404）ときは録音しながらの文字起こしをやめ、finish に任せる", async () => {

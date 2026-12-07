@@ -3,11 +3,15 @@
 // 音声本体は取り込み・破棄のときに消す（7 日で消える GCS のライフサイクル設定は別に入れる）。
 //
 // 区切り録音（segmented、2026-12 オーナー判断）: 画面は無音のところで録音を区切り、区間ごとにアップロードして
-// POST /voice-sessions/:id/segments/:index/transcribe で書き起こしを頼む（録音中に進める）。録音中も
-// POST /voice-sessions/:id/draft で下書きを作り直し、［完了］のあとは残りの区間と最後の下書きだけを行う。
+// POST /voice-sessions/:id/segments/:index/transcribe で書き起こしを頼む（録音中に進める）。
+// 下書きは［完了］（finish）で 1 回だけ作る（2026-12-07 の調整: 費用を抑えるため画面は録音中に頼まない）。
+// POST /voice-sessions/:id/draft はやり直し・手動用に残す。
+// 下書きの応答は、行ごとの話し手（speakerMap）と数の書き方の直し（numberFixes）も返す。これを書き起こしに当てて保存し
+// （transcript）、元の書き起こしは transcriptRaw に残す（監査用。画面へは返さない）。
 // 区切りのない古い録音（segmented なし）は、これまでどおり終了のときに全部をつないで書き起こす。
 import { createHash } from "node:crypto";
 import {
+  applyVoiceTranscriptFixes,
   EYE_FINALIZE_ROLES,
   EYE_READ_ROLES,
   isLegacyVoiceDraft,
@@ -26,12 +30,13 @@ import {
   VOICE_DEFAULT_SPEAKER_ROLES,
   VOICE_DRAFT_FIELDS,
   VOICE_MAX_DRAFTS_PER_SESSION,
-  VOICE_MAX_SEGMENT_BYTES
+  VOICE_MAX_SEGMENT_BYTES,
+  VOICE_ROLE_SPEAKERS
 } from "../../../packages/eye-contracts/src/index.js";
-import { checkVoiceNumbers } from "../../../packages/eye-core/src/index.js";
+import { checkVoiceNumbers, guardVoiceDraftSides } from "../../../packages/eye-core/src/index.js";
 import { japanDate } from "./dates.js";
 import { createId } from "./ids.js";
-import { addUsage, parseDraft, parseTranscript } from "./voice-engine.js";
+import { addUsage, parseDraftResponse, parseTranscript } from "./voice-engine.js";
 import {
   buildDraftRequest,
   buildTranscriptionRequest,
@@ -372,39 +377,58 @@ async function transcribeSegment(session, index, merged, deps) {
     return {
       usage,
       transcript: orderTranscript([...existing, ...lines]),
+      // 下書きで話し手を付け直したあと（手動の下書きのあと）に届いた区間は、元の書き起こしにも足す
+      ...(latest.transcriptRaw ? { transcriptRaw: orderTranscript([...latest.transcriptRaw, ...lines]) } : {}),
       transcribedSegments: [...new Set([...(latest.transcribedSegments || []), index])].sort((a, b) => a - b)
     };
   });
 }
 
 // 下書きを作る（書き起こしの文だけを送る）。前回と同じ入力（書き起こし・話者・文脈）なら作り直さない。
-// counted: 録音中に画面から頼まれたもの（回数の上限に数える）。終了・やり直しの最後の下書きは数えない。
+// counted: 画面から POST /draft で頼まれたもの（回数の上限に数える）。終了・やり直しの下書きは数えない。
+// 送るのは元の書き起こし（transcriptRaw。まだ付け直していなければ transcript）。応答の話し手・数の直しを当てた行を transcript にする。
 async function runDraft(session, merged, deps, { counted }) {
   const { voiceEngine, now } = deps;
-  const transcript = session.transcript || [];
+  const transcript = session.transcriptRaw || session.transcript || [];
+  const promptRoles = session.speakerRolesRaw || session.speakerRoles;
   const basedOn = transcript.length;
-  const inputHash = draftInputHash(transcript, session.speakerRoles, merged);
+  const inputHash = draftInputHash(transcript, promptRoles, merged);
   if (session.draft && session.draftInputHash === inputHash) return session;
   if (counted && (session.draftCalls || 0) >= VOICE_MAX_DRAFTS_PER_SESSION) {
     throw voiceError("VoiceDraftLimitError", 429, "この録音で作れる下書きの回数を超えました。");
   }
-  const result = await voiceEngine.generate(buildDraftRequest({ transcript, speakerRoles: session.speakerRoles, context: merged }));
+  const result = await voiceEngine.generate(buildDraftRequest({ transcript, speakerRoles: promptRoles, context: merged }));
   let draft;
+  let fixes;
   try {
-    draft = parseDraft(result.text, { lines: transcript.map((line) => line.i) });
+    ({ draft, fixes } = parseDraftResponse(result.text, { lines: transcript.map((line) => line.i) }));
   } catch (error) {
     // 読めなかった応答も使った量は残す
     await updateLatest(deps, session.sessionId, (latest) => ({ usage: addUsage(latest.usage, result.usage), draftCalls: (latest.draftCalls || 0) + (counted ? 1 : 0) }));
     throw error;
   }
+  // 今の記載が片方の眼だけの欄で、反対の眼だけを書いた文は add に入れず要確認へ移す（決まった規則。AI の指示の取りこぼしを防ぐ）
+  draft = guardVoiceDraftSides(draft, merged.fields).draft;
   const numberChecks = draftNumberChecks(draft, merged.examValues);
   if (Object.keys(numberChecks).length) draft.numberChecks = numberChecks;
+  const relabel = Object.keys(fixes.speakerMap).length > 0 || Object.keys(fixes.numberFixes).length > 0;
   return updateLatest(deps, session.sessionId, (latest) => {
     const patch = { usage: addUsage(latest.usage, result.usage), draftCalls: (latest.draftCalls || 0) + (counted ? 1 : 0) };
     // もっと多くの行から作った下書きが先に入っていれば、そちらを残す
     if ((latest.draftBasedOn || 0) > basedOn) return patch;
+    // 話し手・数の直しを元の書き起こしに当てる（元は transcriptRaw に残す）。話し手を付け直したら番号は役割ごと（1 医師・2 患者・3 家族・4 スタッフ）
+    const raw = latest.transcriptRaw || latest.transcript || [];
+    const transcriptPatch = relabel
+      ? {
+        transcriptRaw: raw,
+        transcript: applyVoiceTranscriptFixes(raw, fixes),
+        speakerRolesRaw: latest.speakerRolesRaw || latest.speakerRoles || { ...VOICE_DEFAULT_SPEAKER_ROLES },
+        ...(Object.keys(fixes.speakerMap).length ? { speakerRoles: Object.fromEntries(Object.entries(VOICE_ROLE_SPEAKERS).map(([role, speaker]) => [speaker, role])) } : {})
+      }
+      : {};
     return {
       ...patch,
+      ...transcriptPatch,
       draft,
       draftRevision: (latest.draftRevision || (latest.draft ? 1 : 0)) + 1,
       draftBasedOn: basedOn,
@@ -525,7 +549,8 @@ async function updateLatest({ eyeStore, orgId, now }, sessionId, mutate) {
 // 画面へ返す形（音声の保管場所・下書きの入力の印は出さない）。古い録音の下書き（欄が文字列）は新しい形にして返す。
 export function sessionView(session) {
   if (!session) return null;
-  const { audioPrefix, draftInputHash, ...view } = session;
+  // 元の書き起こし（transcriptRaw）・付け直す前の話者の役割は監査用に保存だけする（画面へは返さない）
+  const { audioPrefix, draftInputHash, transcriptRaw, speakerRolesRaw, ...view } = session;
   return {
     ...view,
     segmented: Boolean(session.segmented),

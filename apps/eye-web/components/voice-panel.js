@@ -97,7 +97,7 @@ export function VoiceStepsView({ phase, status, quick = false }) {
           </li>
         ))}
       </ol>
-      <p className="small muted">{quick ? "数秒で下書きができます。" : "10〜20秒ほどで下書きができます。"}このまま診察を続けられます。</p>
+      <p className="small muted">{quick ? "10秒ほどで下書きができます。" : "10〜20秒ほどで下書きができます。"}このまま診察を続けられます。</p>
     </div>
   );
 }
