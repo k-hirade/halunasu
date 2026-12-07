@@ -67,9 +67,73 @@ export function nextVisitPlan(text, content = {}) {
   return { weeks, planText: rest ? `次回: ${value}` : "" };
 }
 
-// 欄の文。空・空白だけは "" にする
+// 下書きの 1 欄（2026-12 の形）: { add（足す文）, conflicts（要確認: [{ text, reason }]）, unchanged（変わりなし）, evidence（根拠の行）}。
+// 前の形（欄が文字列・根拠は draft.evidence）の下書きも同じ形にそろえて読む（古い録音もそのまま出す）
+export function draftField(draft, key) {
+  const value = draft?.[key] ?? draft?.fields?.[key];
+  const legacyEvidence = Array.isArray(draft?.evidence?.[key]) ? draft.evidence[key] : [];
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const conflicts = (Array.isArray(value.conflicts) ? value.conflicts : [])
+      .map((item) => (typeof item === "string" ? { text: item, reason: "" } : { text: String(item?.text ?? "").trim(), reason: String(item?.reason ?? "").trim() }))
+      .filter((item) => item.text || item.reason);
+    return {
+      add: String(value.add ?? "").trim(),
+      conflicts,
+      unchanged: value.unchanged === true,
+      evidence: Array.isArray(value.evidence) ? value.evidence : legacyEvidence
+    };
+  }
+  return { add: String(typeof value === "string" ? value : "").trim(), conflicts: [], unchanged: false, evidence: legacyEvidence };
+}
+
+// 欄の文（足す文）。空・空白だけは "" にする
 export function draftText(draft, key) {
-  return String(draft?.[key] ?? "").trim();
+  return draftField(draft, key).add;
+}
+
+// 「変更なし」の欄（足す文も要確認も無く、AI が変わりなしとした欄）のキー
+export function unchangedFields(draft) {
+  return VOICE_DRAFT_FIELDS.filter((field) => {
+    const item = draftField(draft, field.key);
+    return item.unchanged && !item.add && !item.conflicts.length;
+  }).map((field) => field.key);
+}
+
+// 医師が窓の中で直した文（PATCH の edits。サーバーは doctorEdits に { text, editedAt } か文字列で持つ）。無ければ null
+export function doctorEditText(session, key) {
+  const value = session?.doctorEdits?.[key];
+  if (typeof value === "string") return value;
+  if (value && typeof value.text === "string") return value.text;
+  return null;
+}
+
+// 直したときの AI の文（サーバーは doctorEdits に aiText として残す）。無ければ null
+export function doctorEditBase(session, key) {
+  const value = session?.doctorEdits?.[key];
+  return value && typeof value.aiText === "string" ? value.aiText : null;
+}
+
+// 医師が直した欄に、あとから新しい AI の文が来たか（直し始めたときの AI の文 base と、いまの AI の文 add が違う）。
+// 直した欄は上書きしない。「新しい内容があります［反映］」を出す
+export function hasNewerDraft({ touched, base, add }) {
+  return Boolean(touched) && String(add || "").trim() !== "" && String(base ?? "").trim() !== String(add || "").trim();
+}
+
+// 取り込む文（医師が直していればその文、直していなければ AI の文）の下書き。applyVoiceDraft に渡す形（欄 → 文字列）
+export function effectiveDraft(draft, edits = {}) {
+  const result = {};
+  for (const field of VOICE_DRAFT_FIELDS) {
+    result[field.key] = typeof edits[field.key] === "string" ? edits[field.key] : draftText(draft, field.key);
+  }
+  return result;
+}
+
+// 数値の照合（@halunasu/eye-core の checkVoiceNumbers）の結果を短い文にする。text は下書きに書かれたままの数値
+export function numberWarningText(warning = {}) {
+  const eye = warning.eye === "R" ? "右" : warning.eye === "L" ? "左" : "";
+  const shown = `${eye ? `${eye} ` : ""}${warning.text ?? ""}`;
+  if (warning.status === "missing") return `「${shown}」検査の欄に記録がありません`;
+  return `「${shown}」検査の値と違います（検査：${eye ? `${eye} ` : ""}${warning.examValue ?? ""}）`;
 }
 
 // 取り込める欄（文があるもの）のキー
@@ -80,7 +144,7 @@ export function importableFields(draft) {
 // 欄の根拠（文字起こしの行）。evidence の行番号のうち、文字起こしにある行だけを順に返す
 export function evidenceLines(session, key) {
   const lines = session?.transcript || [];
-  const wanted = new Set((session?.draft?.evidence?.[key] || []).map(Number));
+  const wanted = new Set(draftField(session?.draft || {}, key).evidence.map(Number));
   return lines.filter((line) => wanted.has(Number(line.i)));
 }
 

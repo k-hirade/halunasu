@@ -5,6 +5,10 @@
 //   finish の前にもう一度送る。送れないまま finish は呼ばない（途中の欠けた音声で文字起こししない）。
 // - 録音は始めたカルテ（encounterId・sessionId）に結び付く。画面を離れても、止めた録音は同じセッションで finish する。
 // DOM・ブラウザの部品（MediaRecorder・getUserMedia・AudioContext）は env で受け取り、それ以外は純粋な関数にしてテストする。
+// 2026-12: 話の切れ目で区切った独立の音声ファイル（区切り）にして、録音しながら文字起こし・下書きを進める（createVoiceRecorder の説明）。
+
+import { createSegmenter, createSegmentSequencer } from "./voice-segmenter.js";
+import { createRollingQueue, mergeTranscriptLines, shouldRequestDraft } from "./voice-rolling.js";
 
 export const TIMESLICE_MS = 30_000;
 export const MAX_RECORDING_SEC = 20 * 60;
@@ -142,10 +146,10 @@ function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// 塊のアップロードの順番待ち。1 つずつ順に送り、送れなかった塊は pending に残す。
+// 塊（区切り）のアップロードの順番待ち。1 つずつ順に送り、送れなかった塊は pending に残す。送れたら onUploaded(index)。
 // requestUrl(index) → { uploadUrl, method, headers }（毎回新しい URL。開発用のメモリ保管は 1 回きりのトークン）
 // put(grant, blob) → 失敗なら throw
-export function createChunkUploader({ requestUrl, put, sleep = defaultSleep, retries = UPLOAD_RETRIES, onChange = () => {} }) {
+export function createChunkUploader({ requestUrl, put, sleep = defaultSleep, retries = UPLOAD_RETRIES, onChange = () => {}, onUploaded = () => {} }) {
   const pending = new Map();
   // 送った塊も録音が終わるまで持っておく（サーバーが「届いていない」と返したとき送り直す）
   const blobs = new Map();
@@ -164,8 +168,12 @@ export function createChunkUploader({ requestUrl, put, sleep = defaultSleep, ret
       uploaded.add(index);
     } catch {
       // 残しておき、finish の前（flush）にもう一度送る
+      onChange();
+      return;
     }
     onChange();
+    // 送れた区切りの文字起こしを頼む（区切りの録音のとき）
+    onUploaded(index);
   };
   return {
     add(index, blob) {
@@ -258,12 +266,26 @@ export function isGatewayError(error) {
   return !error?.status || GATEWAY_STATUSES.has(Number(error.status));
 }
 
-// 録音 1 回分。api は useEyeApi の関数、transfer は useEyeFileTransfer の関数。
+
+// 区切りの音声をまとめる（MediaRecorder が 1 つの区切りで dataavailable を何度か出したとき）
+function joinParts(parts, env, mimeType) {
+  if (parts.length <= 1) return parts[0] || null;
+  return env.Blob ? new env.Blob(parts, { type: parts[0].type || chunkContentType(mimeType) }) : parts[0];
+}
+
+// 録音 1 回分。api は useEyeApi の関数、transfer は useEyeFileTransfer の関数、getContext はカルテの中身（lib/voice-context.js）を返す関数。
 // 状態 phase: idle → starting → recording ⇄ paused → uploading → transcribing → done（session に結果）| error（error に理由。retryFinish でやり直せる）
 //            recording / paused → cancelling → cancelled（中止: 送らずに止め、セッションを discarded にする）
-// 録音中の表示用: levels（直近 3 秒の入力の大きさ）・silent（10 秒音が無い）・micLabel・uploaded / produced（保存できた塊 / できた塊）
-export function createVoiceRecorder({ api, transfer, encounterId, onChange = () => {}, env = globalThis, now = () => Date.now(), sleep = defaultSleep }) {
-  const state = { phase: "idle", elapsedSec: 0, level: 0, levels: [], silent: false, micLabel: "", uploaded: 0, produced: 0, session: null, error: "", autoStopped: false, pending: 0 };
+// 録音中の表示用: levels（直近 3 秒の入力の大きさ）・silent（10 秒音が無い）・micLabel・uploaded / produced（保存できた区切り / できた区切り）・
+// lineCount（文字起こしできた行の数）
+// 区切りの録音（2026-12）: セッションを { segmented: true } で作り、サーバーが segmented を返したら、話の切れ目（lib/voice-segmenter.js）で
+// MediaRecorder を止めて次を始め、区切りごとに独立した音声ファイルにする。送ったら区切りの文字起こしを頼み、話の間で下書きを読み直す。
+// サーバーが segmented を返さない（古い eye-api）ときは、前のとおり 30 秒ごとの塊を送り、finish でまとめて文字起こしする。
+export function createVoiceRecorder({ api, transfer, encounterId, onChange = () => {}, env = globalThis, now = () => Date.now(), sleep = defaultSleep, getContext = () => undefined }) {
+  const state = {
+    phase: "idle", elapsedSec: 0, level: 0, levels: [], silent: false, micLabel: "", uploaded: 0, produced: 0, session: null, error: "", autoStopped: false, pending: 0,
+    segmented: false, lineCount: 0
+  };
   let stream = null;
   let recorder = null;
   let audio = null;
@@ -272,18 +294,129 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   let nextIndex = 0;
   let stopping = null;
   let mimeType = "";
+  let segmented = false;
+  let segmentSeq = 0;
+  // 止めたがまだ stop の知らせが来ていない区切りの録音（完了の前に待つ）
+  const live = new Set();
+  const settlers = new WeakMap();
+  // 録音しながらの文字起こし・下書き
+  let lines = [];
+  let draftedLines = 0;
+  let lastDraftAt = null;
+  let rollingOff = false;
+  let draftOff = false;
   const silence = createSilenceDetector();
+  const segmenter = createSegmenter();
   const emit = () => onChange({ ...state });
   const set = (patch) => {
     Object.assign(state, patch);
     emit();
   };
+  const contextNow = () => {
+    try {
+      return getContext?.() || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const withContext = (body) => {
+    const context = contextNow();
+    return context ? { ...body, context } : body;
+  };
+  const sessionPath = (suffix = "") => `/v1/eye/voice-sessions/${state.session.sessionId}${suffix}`;
+  const rolling = createRollingQueue({
+    sleep,
+    // 区切りの文字起こしの受け口が無い（404・405）ときは、録音しながらの文字起こしをやめる（finish がまとめて文字起こしする）
+    // 下書きの回数の上限（voice_draft_limit）に達したら録音しながらの下書きをやめる（finish の最後の下書きは作られる）
+    onError: (kind, error) => {
+      if (kind === "transcribe" && [404, 405].includes(Number(error?.status))) rollingOff = true;
+      if (kind === "draft" && voiceErrorCode(error) === "voice_draft_limit") draftOff = true;
+    }
+  });
   const uploader = createChunkUploader({
     sleep,
-    requestUrl: async (index) => api(`/v1/eye/voice-sessions/${state.session.sessionId}/chunks`, { method: "POST", body: { index, contentType: chunkContentType(mimeType) } }),
+    requestUrl: async (index) => api(sessionPath("/chunks"), { method: "POST", body: { index, contentType: chunkContentType(mimeType) } }),
     put: (grant, blob) => transfer(grant.uploadUrl, { method: grant.method || "PUT", headers: grant.headers || { "content-type": chunkContentType(mimeType) }, body: blob }),
+    onUploaded: (index) => { if (segmented) transcribeSegment(index); },
     onChange: () => set({ pending: uploader.pendingCount(), uploaded: uploader.uploadedCount() })
   });
+  const sequencer = createSegmentSequencer((index, blob) => {
+    if (state.phase === "cancelling" || state.phase === "cancelled") return;
+    uploader.add(index, blob);
+    set({ produced: sequencer.count() });
+  });
+
+  // 区切りの文字起こしを頼む（送り終えた区切りから順に）。完了を押したあとは頼まない（finish が残りを文字起こしする）
+  function transcribeSegment(index) {
+    if (rollingOff || stopping) return;
+    rolling.add("transcribe", async () => {
+      if (rollingOff) return;
+      const payload = await api(sessionPath(`/segments/${index}/transcribe`), { method: "POST", body: withContext({}) });
+      lines = mergeTranscriptLines(lines, [...(payload?.session?.transcript || []), ...(payload?.lines || [])]);
+      set({ lineCount: lines.length });
+    });
+  }
+
+  // 話の間に下書きを読み直す（lib/voice-rolling.js の shouldRequestDraft）。2 つ同時には頼まない
+  function maybeDraft(pauseMs) {
+    if (!segmented || rollingOff || draftOff || stopping) return;
+    const at = now();
+    if (!shouldRequestDraft({ pauseMs, lineCount: lines.length, draftedLines, lastRequestAt: lastDraftAt, now: at, inFlight: rolling.has("draft") })) return;
+    lastDraftAt = at;
+    const used = lines.length;
+    rolling.add("draft", async () => {
+      const payload = await api(sessionPath("/draft"), { method: "POST", body: withContext({}) });
+      const basedOn = Number(payload?.session?.draftBasedOn);
+      draftedLines = Number.isFinite(basedOn) ? basedOn : used;
+      if (payload?.session && !stopping) set({ session: payload.session });
+    });
+  }
+
+  // 区切りの録音を 1 つ始める。止めたら（stop の知らせ）その区切りの音声を順番に並べて送る
+  const startSegment = () => {
+    const seq = segmentSeq;
+    segmentSeq += 1;
+    const instance = new env.MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND });
+    const parts = [];
+    let settle;
+    const done = new Promise((resolve) => {
+      settle = () => {
+        if (!live.has(done)) return;
+        live.delete(done);
+        sequencer.put(seq, joinParts(parts, env, mimeType));
+        resolve();
+      };
+    });
+    live.add(done);
+    settlers.set(instance, settle);
+    instance.addEventListener("dataavailable", (event) => { if (event.data && event.data.size) parts.push(event.data); });
+    instance.addEventListener("stop", () => settle());
+    instance.addEventListener("error", () => settle());
+    instance.start();
+    return instance;
+  };
+
+  const stopInstance = (instance) => {
+    try {
+      if (instance.state !== "inactive") instance.stop();
+      else settlers.get(instance)?.();
+    } catch {
+      settlers.get(instance)?.();
+    }
+  };
+
+  // 話の切れ目で区切る: 次の録音を先に始めてから前の録音を止める（間は無音の中なので言葉は欠けない）
+  const cutSegment = (atMs) => {
+    const previous = recorder;
+    try {
+      recorder = startSegment();
+    } catch {
+      recorder = previous;
+      return;
+    }
+    segmenter.cut(atMs);
+    stopInstance(previous);
+  };
 
   const releaseDevices = () => {
     if (timer) clearInterval(timer);
@@ -295,7 +428,11 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   };
 
   const tick = () => {
-    // 一時停止中は経過も波形も止める
+    // 一時停止中は経過も波形も止める（話の間とみなし、新しい行があれば下書きを読み直す）
+    if (state.phase === "paused") {
+      maybeDraft(Infinity);
+      return;
+    }
     if (state.phase !== "recording") return;
     const at = now();
     const elapsedSec = elapsedSeconds(clock, at);
@@ -307,7 +444,17 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     // 大きさを測れない環境（AudioContext が無い）では無音の警告を出さない
     const silent = audio?.analyser ? silence.update(level, at) : false;
     set({ elapsedSec, level, levels: pushLevel(state.levels, level), silent });
-    if (elapsedSec >= MAX_RECORDING_SEC) stop({ auto: true }).catch(() => {});
+    if (elapsedSec >= MAX_RECORDING_SEC) {
+      stop({ auto: true }).catch(() => {});
+      return;
+    }
+    if (segmented) {
+      // 大きさを測れない環境では無音で区切らない（45 秒で区切る）
+      const atMs = elapsedSec * 1000;
+      const step = segmenter.update(audio?.analyser ? level : 1, atMs);
+      if (step.cut) cutSegment(atMs);
+      maybeDraft(audio?.analyser ? step.pauseMs : 0);
+    }
   };
 
   async function start() {
@@ -318,15 +465,9 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       if (!mimeType || !env.navigator?.mediaDevices?.getUserMedia) throw Object.assign(new Error("unsupported"), { code: "voice_unsupported" });
       // マイクの許可が返ってこないまま止まることがある（許可の窓を閉じたまま・機器の取り合いなど）。10 秒で諦めて理由を出す
       stream = await withTimeout(env.navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }), MIC_TIMEOUT_MS, (late) => late?.getTracks?.().forEach((track) => track.stop()));
-      const payload = await api(`/v1/eye/encounters/${encounterId}/voice-sessions`, { method: "POST", body: { mimeType } });
+      const payload = await api(`/v1/eye/encounters/${encounterId}/voice-sessions`, { method: "POST", body: { mimeType, segmented: true } });
       state.session = payload.session;
-      recorder = new env.MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND });
-      recorder.addEventListener("dataavailable", (event) => {
-        if (!event.data || !event.data.size || state.phase === "cancelling" || state.phase === "cancelled") return;
-        uploader.add(nextIndex, event.data);
-        nextIndex += 1;
-        set({ produced: nextIndex });
-      });
+      segmented = payload.session?.segmented === true;
       try {
         const Context = env.AudioContext || env.webkitAudioContext;
         if (Context) {
@@ -339,11 +480,23 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       } catch {
         audio = null;
       }
-      recorder.start(TIMESLICE_MS);
+      if (segmented) {
+        recorder = startSegment();
+        segmenter.start(0);
+      } else {
+        recorder = new env.MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND });
+        recorder.addEventListener("dataavailable", (event) => {
+          if (!event.data || !event.data.size || state.phase === "cancelling" || state.phase === "cancelled") return;
+          uploader.add(nextIndex, event.data);
+          nextIndex += 1;
+          set({ produced: nextIndex });
+        });
+        recorder.start(TIMESLICE_MS);
+      }
       clock = { accumulatedMs: 0, startedAt: now() };
       timer = setInterval(tick, TICK_MS);
       const micLabel = stream.getAudioTracks?.()?.[0]?.label || "";
-      set({ phase: "recording", elapsedSec: 0, micLabel });
+      set({ phase: "recording", elapsedSec: 0, micLabel, segmented });
       return state.session;
     } catch (error) {
       releaseDevices();
@@ -375,20 +528,25 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     }
     clock = resumeClock(clock, now());
     silence.reset();
+    segmenter.resume();
     set({ phase: "recording" });
   }
 
   const stopRecorder = async () => {
     if (recorder && recorder.state !== "inactive") {
+      const current = recorder;
       await new Promise((resolve) => {
-        recorder.addEventListener("stop", resolve, { once: true });
+        current.addEventListener("stop", resolve, { once: true });
         try {
-          recorder.stop();
+          current.stop();
         } catch {
+          settlers.get(current)?.();
           resolve();
         }
       });
     }
+    // 区切りで止めた前の録音の知らせも待つ（最後の区切りまで並べてから送る）
+    await Promise.all([...live]);
     releaseDevices();
   };
 
@@ -398,6 +556,8 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     if (state.phase !== "recording" && state.phase !== "paused") return Promise.resolve(state.session);
     stopping = (async () => {
       clock = pauseClock(clock, now());
+      // 録音しながらの頼みごとは、まだ始めていないものを捨てる（finish が残りの文字起こしと最後の下書きをまとめてする）
+      rolling.drop();
       set({ phase: "uploading", autoStopped: auto, elapsedSec: clock.accumulatedMs / 1000, level: 0, silent: false });
       await stopRecorder();
       return finish();
@@ -413,11 +573,13 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     stopping = (async () => {
       clock = pauseClock(clock, now());
       set({ phase: "cancelling", level: 0, silent: false });
+      rolling.drop();
       uploader.abort();
       await stopRecorder();
       await uploader.idle();
+      await rolling.idle();
       try {
-        const payload = await api(`/v1/eye/voice-sessions/${state.session.sessionId}`, { method: "PATCH", body: { status: "discarded" } });
+        const payload = await api(sessionPath(), { method: "PATCH", body: { status: "discarded" } });
         set({ phase: "cancelled", session: payload.session });
       } catch (error) {
         set({ phase: "cancelled", error: describeStartError(error) || "録音を破棄できませんでした。" });
@@ -435,11 +597,13 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       set({ phase: "error", error: `送れなかった音声があります（${result.missing.length}件）。通信を確かめて［再送］を押してください。` });
       return state.session;
     }
+    // いま動いている文字起こし・下書きの 1 つが終わるのを待つ（同じセッションに同時に書かない）
+    await rolling.idle();
     set({ phase: "transcribing" });
     try {
-      const payload = await api(`/v1/eye/voice-sessions/${state.session.sessionId}/finish`, {
+      const payload = await api(sessionPath("/finish"), {
         method: "POST",
-        body: { chunkCount: nextIndex, durationSec: recordedDurationSec(clock, now()) }
+        body: withContext({ chunkCount: segmented ? sequencer.count() : nextIndex, durationSec: recordedDurationSec(clock, now()) })
       });
       set({ phase: "done", session: payload.session });
     } catch (error) {

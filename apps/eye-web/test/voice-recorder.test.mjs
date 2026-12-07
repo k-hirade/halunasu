@@ -139,7 +139,7 @@ test("録音: 始める → 30 秒ごとの塊を送る → 止める → 残り
   assert.equal(FakeRecorder.last.timeslice, 30_000);
   assert.equal(FakeRecorder.last.options.mimeType, "audio/webm;codecs=opus");
   assert.equal(FakeRecorder.last.options.audioBitsPerSecond, 32_000, "keeps 20 minutes well under the 14MB server cap");
-  assert.deepEqual(calls[0], ["POST", "/v1/eye/encounters/enc1/voice-sessions", { mimeType: "audio/webm;codecs=opus" }]);
+  assert.deepEqual(calls[0], ["POST", "/v1/eye/encounters/enc1/voice-sessions", { mimeType: "audio/webm;codecs=opus", segmented: true }], "asks for a segmented session; the old API ignores the flag");
   FakeRecorder.last.emit("dataavailable", { data: { size: 10, tag: "c0" } });
   FakeRecorder.last.emit("dataavailable", { data: { size: 0, tag: "empty" } });
   FakeRecorder.last.emit("dataavailable", { data: { size: 10, tag: "c1" } });
