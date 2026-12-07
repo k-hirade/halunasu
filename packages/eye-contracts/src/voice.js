@@ -7,11 +7,12 @@ export const VOICE_FILE_EXTENSIONS = Object.freeze({ "audio/webm": "webm", "audi
 // recording → transcribing → drafting → ready | failed、そのあと医師が imported | discarded にする
 export const VOICE_STATUSES = Object.freeze(["recording", "transcribing", "drafting", "ready", "failed", "imported", "discarded"]);
 export const VOICE_CLOSED_STATUSES = Object.freeze(["imported", "discarded"]);
-// 書き起こしの話者の番号。AI の書き起こしは 1〜3。下書きの応答の話し手（speakerMap）で付け直した行は、役割ごとの番号
-// （VOICE_ROLE_SPEAKERS: 医師 1・患者 2・家族 3・スタッフ 4）になる。
+// 書き起こしの話者の番号。2026-12-07.3 からは AI が行ごとに役割（医/患/家/ス）を付け、番号は役割で決まる
+// （VOICE_ROLE_SPEAKERS: 医師 1・患者 2・家族 3・スタッフ 4。下書きの応答の話し手（speakerMap）で付け直した行も同じ）。
+// それより前の録音は、区間ごとに AI が付けた 1〜3 の番号のまま（役割は話者の役割の表 speakerRoles で決まる）。
 export const VOICE_SPEAKERS = Object.freeze(["1", "2", "3", "4"]);
 export const VOICE_SPEAKER_ROLES = Object.freeze(["doctor", "patient", "family", "staff"]);
-export const VOICE_DEFAULT_SPEAKER_ROLES = Object.freeze({ 1: "doctor", 2: "patient", 3: "family" });
+export const VOICE_DEFAULT_SPEAKER_ROLES = Object.freeze({ 1: "doctor", 2: "patient", 3: "family", 4: "staff" });
 export const VOICE_ROLE_SPEAKERS = Object.freeze({ doctor: "1", patient: "2", family: "3", staff: "4" });
 // 下書きの欄（画面での取り込み先: 主訴・現病歴・所見の自由記載・評価・方針・説明・次回）
 export const VOICE_DRAFT_FIELDS = Object.freeze(["chiefComplaint", "history", "findings", "assessment", "plan", "counselling", "nextVisit"]);
@@ -251,14 +252,15 @@ export function normalizeVoiceDraft(raw, { lineCount = Infinity, lines = null } 
 }
 
 // 下書きの応答で、書き起こしの行を直すもの（同じ呼び出しで返す。2026-12-07）。
-// speakerMap: { "<行番号>": "医師" | "患者" | "家族" | "スタッフ" }（区間ごとにずれた話者の番号を、行ごとの役割にそろえる）
+// speakerMap: { "<行番号>": "医" | "患" | "家" | "ス" }（2026-12-07.3 から。区間ごとの書き起こしで付け違えた行だけ。
+//   「医師」「患者」などの長い書き方・古い応答の全行の表も読む）
 // numberFixes: { "<行番号>": "数の書き方だけ直した行の全文" }（丸4 → 0.4、マイナス1 5 → -1.50 など）
 // 知らない行番号・役割は捨てる。戻り値 { speakerMap: { <i>: role }, numberFixes: { <i>: text } }
 const ROLE_NAMES = Object.freeze({
-  医師: "doctor", ドクター: "doctor", 先生: "doctor", doctor: "doctor",
-  患者: "patient", 本人: "patient", patient: "patient",
-  家族: "family", 付き添い: "family", family: "family",
-  スタッフ: "staff", 職員: "staff", 看護師: "staff", 検査員: "staff", 視能訓練士: "staff", staff: "staff"
+  医: "doctor", 医師: "doctor", ドクター: "doctor", 先生: "doctor", doctor: "doctor",
+  患: "patient", 患者: "patient", 本人: "patient", patient: "patient",
+  家: "family", 家族: "family", 付き添い: "family", family: "family",
+  ス: "staff", スタッフ: "staff", 職員: "staff", 看護師: "staff", 検査員: "staff", 視能訓練士: "staff", staff: "staff"
 });
 const MAX_LINE_TEXT = 2000;
 export function normalizeVoiceTranscriptFixes(raw, { lines = null } = {}) {

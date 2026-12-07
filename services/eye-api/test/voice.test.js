@@ -96,7 +96,7 @@ test("chunks get upload URLs, finish concatenates them and stores transcript + d
   assert.equal(session.mimeType, "audio/webm");
   assert.equal(session.patientId, patient.patientId);
   assert.equal(session.audioPrefix, undefined, "the audio path is not exposed");
-  assert.deepEqual(session.speakerRoles, { 1: "doctor", 2: "patient", 3: "family" });
+  assert.deepEqual(session.speakerRoles, { 1: "doctor", 2: "patient", 3: "family", 4: "staff" });
   const stored = await stores.eyeStore.getVoiceSession(session.orgId, session.sessionId);
   assert.equal(stored.audioPrefix, `voice/orgs/${session.orgId}/sessions/${session.sessionId}/`);
 
@@ -123,7 +123,8 @@ test("chunks get upload URLs, finish concatenates them and stores transcript + d
   assert.equal(ready.durationSec, 75);
   assert.equal(ready.chunkCount, 3);
   assert.equal(ready.transcript.length, 8);
-  assert.deepEqual(ready.transcript[1], { i: 1, speaker: "2", text: "右眼がかすんで見えにくいです。" });
+  // 書き起こしは役割の印（医:/患:）で、番号は役割で決まる
+  assert.deepEqual(ready.transcript[1], { i: 1, speaker: "2", role: "patient", text: "右眼がかすんで見えにくいです。" });
   assert.equal(ready.draft.format, 2);
   assert.equal(ready.draft.chiefComplaint.add, "右眼のかすみ");
   assert.equal(ready.draft.assessment.add, "");
@@ -151,7 +152,7 @@ test("chunks get upload URLs, finish concatenates them and stores transcript + d
   assert.match(transcribe.contents[0].parts.at(-1).text, /眼圧/u);
   assert.equal(draft.generationConfig.responseMimeType, "application/json");
   assert.ok(!draft.contents[0].parts.some((part) => part.inlineData), "the draft call sends text only");
-  assert.match(draft.contents[0].parts[0].text, /\[1\] 2: 右眼がかすんで見えにくいです。/u);
+  assert.match(draft.contents[0].parts[0].text, /\[1\] 患: 右眼がかすんで見えにくいです。/u);
 
   const listed = await request(stores, "GET", `/v1/eye/encounters/${encounter.encounterId}/voice-sessions`, undefined, doctor);
   assert.equal(listed.body.sessions[0].sessionId, session.sessionId);
@@ -185,10 +186,9 @@ test("AI requests never contain the patient's name, number, birth date or ids (o
     assert.ok(!sent.includes(secret), `the request must not contain ${secret}`);
   }
   const draftText = stores.voiceEngine.requests[1].contents[0].parts[0].text;
-  assert.match(draftText, /年代: 70代/u);
-  assert.match(draftText, /性別: 男性/u);
+  assert.match(draftText, /参考: 70代・男性/u);
   assert.match(draftText, /右眼 裸眼 0\.3 \/ 矯正 \(1\.2\) \/ 屈折 S-1\.25 C-0\.50 Ax180 \/ 眼圧 15、左眼 眼圧 16/u);
-  assert.match(draftText, /これまでの病名: 緑内障、白内障/u);
+  assert.match(draftText, /病名: 緑内障、白内障/u);
   // 監査記録の安全な内容にも氏名・内容は入れない
   const audits = await stores.eyeStore.listAuditLogs(orgId);
   const payloads = JSON.stringify(audits.filter((entry) => entry.eventType.startsWith("eye.voice_")).map((entry) => entry.safePayload));
@@ -252,7 +252,7 @@ test("import and discard delete the audio objects and set audioDeletedAt", async
   assert.equal((await stores.blobStore.listObjects(prefix)).length, 2);
 
   const roles = await request(stores, "PATCH", `/v1/eye/voice-sessions/${ready.sessionId}`, { speakerRoles: { 1: "patient", 2: "doctor" } }, doctor);
-  assert.deepEqual(roles.body.session.speakerRoles, { 1: "patient", 2: "doctor", 3: "family" });
+  assert.deepEqual(roles.body.session.speakerRoles, { 1: "patient", 2: "doctor", 3: "family", 4: "staff" });
   assert.equal(roles.body.session.audioDeletedAt, null);
   assert.equal((await request(stores, "PATCH", `/v1/eye/voice-sessions/${ready.sessionId}`, { importedFields: ["plan"] }, doctor)).statusCode, 400, "fields come with the imported status");
 
