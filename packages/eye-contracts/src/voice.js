@@ -7,9 +7,12 @@ export const VOICE_FILE_EXTENSIONS = Object.freeze({ "audio/webm": "webm", "audi
 // recording → transcribing → drafting → ready | failed、そのあと医師が imported | discarded にする
 export const VOICE_STATUSES = Object.freeze(["recording", "transcribing", "drafting", "ready", "failed", "imported", "discarded"]);
 export const VOICE_CLOSED_STATUSES = Object.freeze(["imported", "discarded"]);
-export const VOICE_SPEAKERS = Object.freeze(["1", "2", "3"]);
+// 書き起こしの話者の番号。AI の書き起こしは 1〜3。下書きの応答の話し手（speakerMap）で付け直した行は、役割ごとの番号
+// （VOICE_ROLE_SPEAKERS: 医師 1・患者 2・家族 3・スタッフ 4）になる。
+export const VOICE_SPEAKERS = Object.freeze(["1", "2", "3", "4"]);
 export const VOICE_SPEAKER_ROLES = Object.freeze(["doctor", "patient", "family", "staff"]);
 export const VOICE_DEFAULT_SPEAKER_ROLES = Object.freeze({ 1: "doctor", 2: "patient", 3: "family" });
+export const VOICE_ROLE_SPEAKERS = Object.freeze({ doctor: "1", patient: "2", family: "3", staff: "4" });
 // 下書きの欄（画面での取り込み先: 主訴・現病歴・所見の自由記載・評価・方針・説明・次回）
 export const VOICE_DRAFT_FIELDS = Object.freeze(["chiefComplaint", "history", "findings", "assessment", "plan", "counselling", "nextVisit"]);
 // 1 回の録音は最大 20 分（画面が自動で止める）。チャンクは 30 秒ごと（区切り録音では無音で区切った 1 区間が 1 チャンク）。
@@ -17,11 +20,12 @@ export const VOICE_MAX_DURATION_SEC = 20 * 60;
 // 自動停止の遅れ・端数のための猶予
 export const VOICE_DURATION_GRACE_SEC = 30;
 export const VOICE_CHUNK_SECONDS = 30;
-// 区切り録音の区間は 15 秒以上（無音で区切る）・最長 45 秒。一時停止でも区切るため、20 分で 80 区間＋一時停止の分を見込む。
+// 区切り録音の区間は 30 秒以上（無音で区切る）・最長 45 秒。一時停止でも区切るため、20 分で 40 区間＋一時停止の分を見込む
+// （上限は 15 秒のときのまま余裕を残す）。
 export const VOICE_MAX_CHUNKS = 160;
 // 1 区間の音声の上限（45 秒なら 128kbps でも約 0.7MB）
 export const VOICE_MAX_SEGMENT_BYTES = 4 * 1024 * 1024;
-// 1 回の録音で頼める下書きの回数（録音中の更新は 30 秒に 1 回まで。20 分で 40 回＋α）。終了のときの下書きは数えない。
+// 1 回の録音で頼める下書きの回数（POST /draft。画面は録音中には頼まない（finish で 1 回）。やり直し・手動用の上限）。終了のときの下書きは数えない。
 export const VOICE_MAX_DRAFTS_PER_SESSION = 60;
 // 下書きの形の版（2 = 欄ごとに { add, conflicts, unchanged, evidence }）。1（欄が文字列）は古い録音にだけある。
 export const VOICE_DRAFT_FORMAT = 2;
@@ -244,6 +248,65 @@ export function normalizeVoiceDraft(raw, { lineCount = Infinity, lines = null } 
   // 数値の照らし合わせの結果（API が監査用に残す。画面は自分でも計算する）
   if (isPlainObject(source.numberChecks)) draft.numberChecks = source.numberChecks;
   return draft;
+}
+
+// 下書きの応答で、書き起こしの行を直すもの（同じ呼び出しで返す。2026-12-07）。
+// speakerMap: { "<行番号>": "医師" | "患者" | "家族" | "スタッフ" }（区間ごとにずれた話者の番号を、行ごとの役割にそろえる）
+// numberFixes: { "<行番号>": "数の書き方だけ直した行の全文" }（丸4 → 0.4、マイナス1 5 → -1.50 など）
+// 知らない行番号・役割は捨てる。戻り値 { speakerMap: { <i>: role }, numberFixes: { <i>: text } }
+const ROLE_NAMES = Object.freeze({
+  医師: "doctor", ドクター: "doctor", 先生: "doctor", doctor: "doctor",
+  患者: "patient", 本人: "patient", patient: "patient",
+  家族: "family", 付き添い: "family", family: "family",
+  スタッフ: "staff", 職員: "staff", 看護師: "staff", 検査員: "staff", 視能訓練士: "staff", staff: "staff"
+});
+const MAX_LINE_TEXT = 2000;
+export function normalizeVoiceTranscriptFixes(raw, { lines = null } = {}) {
+  const source = isPlainObject(raw) ? raw : {};
+  const known = Array.isArray(lines) ? new Set(lines.map(Number)) : null;
+  const lineOf = (key) => {
+    const line = /^\d{1,5}$/u.test(String(key).trim()) ? Number(String(key).trim()) : NaN;
+    return Number.isInteger(line) && (!known || known.has(line)) ? line : null;
+  };
+  const speakerMap = {};
+  for (const [key, value] of Object.entries(isPlainObject(source.speakerMap) ? source.speakerMap : {})) {
+    const line = lineOf(key);
+    const role = ROLE_NAMES[String(value ?? "").trim()];
+    if (line !== null && role) speakerMap[line] = role;
+  }
+  const numberFixes = {};
+  for (const [key, value] of Object.entries(isPlainObject(source.numberFixes) ? source.numberFixes : {})) {
+    const line = lineOf(key);
+    const text = cleanText(value, MAX_LINE_TEXT);
+    if (line !== null && text) numberFixes[line] = text;
+  }
+  return { speakerMap, numberFixes };
+}
+
+// 直しが「数の書き方だけ」か（数字・小数点・符号・漢数字・丸／点／マイナスなどの読みを除けば、前後が同じ文）。
+// 言い換え・書き足しの直しは当てない。
+const NUMBER_NOTATION = /マイナス|プラス|コンマ|ゼロ|れい|まる|てん|[0-9０-９.．,，、・\-−－‐+＋丸点〇零一二三四五六七八九十\s]/gu;
+export function isNumberOnlyFix(before, after) {
+  const left = String(before ?? "").normalize("NFKC");
+  const right = String(after ?? "").normalize("NFKC");
+  if (!right.trim() || left === right || !/\d/u.test(right)) return false;
+  return left.replace(NUMBER_NOTATION, "") === right.replace(NUMBER_NOTATION, "");
+}
+
+// 書き起こしの行に話し手と数の直しを当てる（元の行は変えずに新しい配列を返す）。
+// 話し手が決まった行は speaker を役割の番号（VOICE_ROLE_SPEAKERS）にし、role を付ける。数の直しは isNumberOnlyFix のものだけ当てる。
+export function applyVoiceTranscriptFixes(lines = [], { speakerMap = {}, numberFixes = {} } = {}) {
+  return lines.map((line) => {
+    const next = { ...line };
+    const role = speakerMap[line.i];
+    if (role && VOICE_ROLE_SPEAKERS[role]) {
+      next.speaker = VOICE_ROLE_SPEAKERS[role];
+      next.role = role;
+    }
+    const fixed = numberFixes[line.i];
+    if (typeof fixed === "string" && isNumberOnlyFix(line.text, fixed)) next.text = fixed;
+    return next;
+  });
 }
 
 // 古い形（欄が文字列）の下書きか

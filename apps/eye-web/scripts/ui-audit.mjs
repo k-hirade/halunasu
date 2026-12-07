@@ -138,7 +138,7 @@ const voiceMock = async (page, { status = "ready", consent = true, open = false,
     ? json(route, { session: { ...VOICE_SESSION, encounterId, status: "recording", draft: null, transcript: [] } }, 201)
     : json(route, { sessions: session ? [session] : [] })));
   await page.route("**/api/eye/v1/eye/patients/*/voice-consent", (route) => json(route, { consent: consent || route.request().method() === "PUT" ? { consentedAt: "2026-11-29T09:00:00.000Z", method: "verbal", withdrawnAt: null } : null }));
-  // 区切りの文字起こし・下書きの読み直し（録音中）と、直した文の保存（PATCH の edits）
+  // 区切りの文字起こし（録音中）と、直した文の保存（PATCH の edits）。録音中に下書きは頼まない（finish で 1 回）
   await page.route("**/api/eye/v1/eye/voice-sessions/**", (route) => {
     const url = route.request().url();
     const body = route.request().postDataJSON?.() || {};

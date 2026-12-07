@@ -2,7 +2,7 @@
 // グローバルのエンドポイント・ほかのリージョン・ほかの会社の AI には送らない（設定がそうなっていれば起動しない）。
 // 開発・テストは fake（決まった文を返す。要求の本文は本物と同じものを記録する）。
 // fake は音声が「fake-transcript:」で始まる文なら、その後ろを書き起こしとして返す（区切り録音のテスト・試験台本の再生用）。
-import { normalizeVoiceDraft, VOICE_SPEAKERS } from "../../../packages/eye-contracts/src/index.js";
+import { normalizeVoiceDraft, normalizeVoiceTranscriptFixes, VOICE_SPEAKERS } from "../../../packages/eye-contracts/src/index.js";
 
 export const VOICE_LOCATION = "asia-northeast1";
 export const VOICE_DEFAULT_MODEL = "gemini-3.5-flash";
@@ -168,6 +168,11 @@ export function parseTranscript(text) {
 
 // 下書きの JSON を読む（```json の囲みがあっても読む）。options は normalizeVoiceDraft と同じ（{ lines } か { lineCount }。数だけでも可）。
 export function parseDraft(text, options = {}) {
+  return parseDraftResponse(text, options).draft;
+}
+
+// 下書きの応答の全部: { draft, fixes: { speakerMap, numberFixes } }（fixes は書き起こしの行の話し手と数の直し）
+export function parseDraftResponse(text, options = {}) {
   const body = String(text || "").trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "");
   let parsed;
   try {
@@ -175,7 +180,8 @@ export function parseDraft(text, options = {}) {
   } catch {
     throw engineError("engine_bad_json");
   }
-  return normalizeVoiceDraft(parsed, typeof options === "number" ? { lineCount: options } : options);
+  const normalized = typeof options === "number" ? { lineCount: options } : options;
+  return { draft: normalizeVoiceDraft(parsed, normalized), fixes: normalizeVoiceTranscriptFixes(parsed, { lines: normalized.lines || null }) };
 }
 
 export function addUsage(left = {}, right = {}) {

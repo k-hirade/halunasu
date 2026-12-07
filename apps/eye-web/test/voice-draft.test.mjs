@@ -115,6 +115,10 @@ test("根拠の行・話者の名前", () => {
   assert.equal(speakerLabel("1", { 1: "doctor" }), "医師");
   assert.equal(speakerLabel("2", { 1: "doctor" }), "話者2");
   assert.deepEqual(speakersOf(session.transcript), ["1", "2"]);
+  // 下書きで話し手を付け直した書き起こし（4 = スタッフ）
+  const relabeled = { 1: "doctor", 2: "patient", 3: "family", 4: "staff" };
+  assert.equal(speakerLabel("4", relabeled), "スタッフ");
+  assert.deepEqual(speakersOf([{ speaker: "4" }, { speaker: "1" }, { speaker: "2" }]), ["1", "2", "4"]);
 });
 
 test("止まった文字起こし: transcribing / drafting のまま 6 分を超えたら止まっている", () => {

@@ -3094,8 +3094,8 @@ async function callApi(page, method, path, body) {
 // 診察の録音 → 文字起こし → AIの下書き（2026-11）。eye-api が GET /voice-sessions に 200 を返すときだけ通す（偽のエンジンで動く）。
 // 発振音の偽のマイクで録り、見出しのマイク → 同意 → 録音の窓（録音中・移動の確認・一時停止・Esc・再開）→ 完了 → 進み具合 → 窓の中の下書き → 取り込み、
 // 2 回目は［中止］→ 破棄 を確かめる。
-// 区切りの録音（2026-12）: 16 秒録ってから発振音を消し（無音）、話の切れ目で区切って送る → 区切りの文字起こし（話した内容の行数）→
-// 話の間の下書きの読み直し → 完了 → 欄の文を直して取り込む（PATCH の edits）。eye-api が区切りの録音に対応していなければ
+// 区切りの録音（2026-12）: 31 秒録ってから発振音を消し（無音）、話の切れ目で区切って送る → 区切りの文字起こし（話した内容の行数）→
+// 録音中は下書きを頼まない → 完了（finish で下書きを 1 回）→ 欄の文を直して取り込む（PATCH の edits）。eye-api が区切りの録音に対応していなければ
 // （セッションが segmented を返さない・区切りの文字起こしが 404）、録音を中止して飛ばす。
 async function runVoiceFlow() {
   const browser = await launchBrowser(["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]);
@@ -3200,13 +3200,15 @@ async function runVoiceFlow() {
     await panel.getByRole("button", { name: "再開", exact: true }).click();
     await recording.waitFor();
     assert.ok((await page.title()).startsWith("● 録音中 "), "title is back to recording");
-    // 区切り: 録った時間が 16 秒を超えるまで話し（発振音）、そこで黙る → 0.7 秒の無音で区切って送り、区切りを文字起こしする
+    // 区切り: 録った時間が 31 秒を超えるまで話し（発振音）、そこで黙る → 0.7 秒の無音で区切って送り、区切りを文字起こしする
+    // 録音中は下書きを頼まない（finish で 1 回だけ）ので、下書きの要求を数えておく
+    const draftRequests = [];
+    page.on("request", (request) => { if (/\/voice-sessions\/[^/]+\/draft$/u.test(request.url()) && request.method() === "POST") draftRequests.push(request.url()); });
     await page.waitForFunction(() => {
       const [minutes, seconds] = (document.querySelector("#voice-panel .voice-rec-time strong")?.textContent || "0:0").split(":").map(Number);
-      return minutes * 60 + seconds >= 16;
-    }, null, { timeout: 40_000 });
+      return minutes * 60 + seconds >= 31;
+    }, null, { timeout: 60_000 });
     const transcribed = page.waitForResponse((response) => /\/segments\/0\/transcribe$/u.test(response.url()), { timeout: 30_000 });
-    const drafted = page.waitForResponse((response) => /\/voice-sessions\/[^/]+\/draft$/u.test(response.url()) && response.request().method() === "POST", { timeout: 45_000 }).catch(() => null);
     await page.evaluate(() => window.__voiceMute?.(true));
     const segmentResponse = await transcribed;
     if (segmentResponse.status() === 404 || segmentResponse.status() === 405) {
@@ -3223,10 +3225,9 @@ async function runVoiceFlow() {
     assert.ok(segmentBody?.context?.fields, "the chart context goes with the segment transcription");
     assert.ok(!JSON.stringify(segmentBody.context).includes("音声 試験"), "no patient name in the context");
     await panel.locator(".voice-rec-lines").filter({ hasText: /話した内容（\d+行）/u }).waitFor({ timeout: 15_000 });
-    // 黙ったまま（話の間 1.5 秒以上・新しい行あり）なら下書きを読み直す
-    const draftResponse = await drafted;
-    assert.ok(draftResponse, "a rolling draft is requested during a pause");
-    assert.equal(draftResponse.status(), 200, `rolling draft ${draftResponse.status()}`);
+    // 黙ったまま（話の間が長くても）録音中は下書きを頼まない
+    await page.waitForTimeout(2500);
+    assert.deepEqual(draftRequests, [], "no draft is requested while recording");
     await page.evaluate(() => window.__voiceMute?.(false));
     await page.waitForTimeout(1200);
     // 完了 → 進み具合（✓録音 → ●文字起こし → ○下書き）→ 窓の中に下書き。進み具合が見えるよう finish の応答を少し遅らせる
@@ -3244,6 +3245,9 @@ async function runVoiceFlow() {
     const before = (await callApi(page, "GET", sessionsPath)).sessions[0];
     assert.equal(before.status, "ready");
     assert.equal(before.encounterId, encounterId);
+    // 下書きはサーバーの finish が 1 回だけ作る（画面は /draft を呼ばない）
+    assert.deepEqual(draftRequests, [], "the web never calls /draft; finish makes the draft once");
+    assert.equal(before.draftRevision, 1, "one draft, made by finish");
     // 一時停止の時間（2.5 秒以上）は録音の長さに入れない
     assert.ok(before.durationSec <= Math.round((finishedAt - startedAt) / 1000) - 2, `durationSec ${before.durationSec} excludes the pause (wall ${Math.round((finishedAt - startedAt) / 1000)}s)`);
     await head.getByRole("button", { name: "AIの下書き", exact: true }).waitFor();
@@ -3305,7 +3309,7 @@ async function runVoiceFlow() {
     assert.ok(!(await page.title()).includes("録音中"), "title restored after 中止");
     assert.deepEqual(pageErrors, []);
     await context.close();
-    console.log("Voice flow passed (panel: record, pause, resume, silence cut, segment transcribe, rolling draft, finish, steps, draft, edit, import, cancel)");
+    console.log("Voice flow passed (panel: record, pause, resume, silence cut, segment transcribe, no draft while recording, finish, steps, draft, edit, import, cancel)");
   } finally {
     await browser.close().catch(() => null);
   }

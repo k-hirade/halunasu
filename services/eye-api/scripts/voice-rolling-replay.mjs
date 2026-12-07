@@ -1,15 +1,14 @@
 // 区切り録音の試験台: 音声ファイルを無音で区間に切り（ffmpeg の silencedetect）、本番と同じ voice.js の処理
-// （区間の書き起こし → 録音中の下書き → 終了）を、メモリの保管で順に流す。voice-try.mjs と audio_treatment/eye/evaluate.mjs から使う。
-// 区切りの決まりは画面と同じ: 区間が 15 秒を超えたら次の 0.7 秒以上の無音（の真ん中）で切る。無音がなくても 45 秒で切る。
-// 録音中の下書きは、新しい行があり、前の下書きから（音声の時間で）30 秒以上たった区間の後に頼む（画面の「1.5 秒の間」は台本の音声では
-// 区間の切れ目と重なるため省く）。終了では最後の区間の書き起こしと最後の下書きを行い、その時間を「完了後の待ち時間」として測る。
+// （区間の書き起こし → 終了）を、メモリの保管で順に流す。voice-try.mjs と audio_treatment/eye/evaluate.mjs から使う。
+// 区切りの決まりは画面と同じ（2026-12-07 の調整）: 区間が 30 秒を超えたら次の 0.7 秒以上の無音（の真ん中）で切る。無音がなくても 45 秒で切る。
+// 録音中の下書きは頼まない（画面と同じ）。終了では最後の区間の書き起こしと下書き（1 回）を行い、その時間を「完了後の待ち時間」として測る。
 // 実際の AI を呼ぶのは engine が gemini のときだけ（fake なら費用はかからない）。
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { handleVoiceRoute } from "../src/voice.js";
 
-export const SEGMENT_RULES = Object.freeze({ minSec: 15, maxSec: 45, silenceSec: 0.7, noiseDb: -35, draftEverySec: 30 });
+export const SEGMENT_RULES = Object.freeze({ minSec: 30, maxSec: 45, silenceSec: 0.7, noiseDb: -35 });
 
 // 東京の非グローバル料金（Gemini 3.5 Flash、1M トークンあたりの USD）と円の換算
 export const PRICE = Object.freeze({ input: 1.65, output: 9.9 });
@@ -174,18 +173,18 @@ export function createReplay({ engine, patient = {}, encounterContent = {}, onRe
     },
     get session() {
       return session;
-    }
+    },
+    // 保存された元の書き起こし（話し手・数を付け直す前。画面へは返さないので保管から読む）
+    stored: () => (session ? structuredClone(sessions.get(session.sessionId)) : null)
   };
 }
 
-// 区間を順に流す。録音中は区間ごとに書き起こし、決まりに合えば下書きを頼む。最後の区間は［完了］のあとに回す。
-// 戻り値: { session, steps: [{ kind, index?, ms, lines? }], finishMs, segments }
-export async function replayRolling({ engine, segments, context = null, patient = {}, encounterContent = {}, log = () => {}, draftEverySec = SEGMENT_RULES.draftEverySec }) {
+// 区間を順に流す。録音中は区間ごとに書き起こすだけ（下書きは頼まない）。最後の区間は［完了］のあとに回す。
+// 戻り値: { session, steps: [{ kind, index?, ms, lines? }], finishMs, raw: { transcriptRaw } }
+export async function replayRolling({ engine, segments, context = null, patient = {}, encounterContent = {}, log = () => {} }) {
   const replay = createReplay({ engine, patient, encounterContent, onRetry: (attempt) => log(`  429: ${30 * (attempt + 1)} 秒待ってやり直します`) });
   await replay.start();
   const steps = [];
-  let lastDraftAt = 0;
-  let linesAtLastDraft = 0;
   const recording = segments.slice(0, -1);
   const last = segments.at(-1);
   for (const segment of recording) {
@@ -193,19 +192,11 @@ export async function replayRolling({ engine, segments, context = null, patient 
     const result = await replay.transcribe(segment.index, segment.bytes, context);
     steps.push({ kind: "transcribe", index: segment.index, audioSec: Number((segment.end - segment.start).toFixed(1)), ms: Date.now() - t0, lines: result.lines.length });
     log(`  区間 ${segment.index} (${segment.start.toFixed(1)}–${segment.end.toFixed(1)}s) 書き起こし ${Date.now() - t0}ms ${result.lines.length} 行`);
-    const lines = replay.session.transcript.length;
-    if (lines > linesAtLastDraft && segment.end - lastDraftAt >= draftEverySec) {
-      const t1 = Date.now();
-      await replay.draft(context);
-      steps.push({ kind: "draft", afterSegment: segment.index, ms: Date.now() - t1, revision: replay.session.draftRevision, basedOn: replay.session.draftBasedOn });
-      log(`  下書き（${lines} 行まで）${Date.now() - t1}ms 版 ${replay.session.draftRevision}`);
-      lastDraftAt = segment.end;
-      linesAtLastDraft = lines;
-    }
   }
   const t2 = Date.now();
   const session = await replay.finish({ lastIndex: last.index, lastBytes: last.bytes, chunkCount: segments.length, durationSec: Math.round(last.end), context });
   const finishMs = Date.now() - t2;
   log(`  ［完了］→ 下書きまで ${finishMs}ms（${session.status}${session.error ? ` ${session.error.code}` : ""}）`);
-  return { session, steps, finishMs };
+  const stored = replay.stored();
+  return { session, steps, finishMs, raw: { transcriptRaw: stored?.transcriptRaw || null } };
 }

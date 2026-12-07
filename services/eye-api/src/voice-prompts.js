@@ -5,23 +5,33 @@
 import { VOICE_CONTEXT_EYES, VOICE_DRAFT_FIELDS } from "../../../packages/eye-contracts/src/index.js";
 
 // 2026-12-07: 区切り録音（直前の発言・聞き取りの手がかり）、カルテの今の内容を渡し、欄ごとに add / conflicts / unchanged で返す形にした
-export const VOICE_PROMPT_VERSION = "voice-2026-12-07.1";
+// 2026-12-07.2: 書き起こしの指示を 11-29 版に戻し（長い指示・検査値の手がかりで話者と数が崩れたため）、短い 2 行（途中から始まる音声・
+//   数は算用数字）だけを足した。手がかりは薬・病名だけ（検査値は下書きと数値の照合にだけ使う）。
+//   下書きの応答で、行ごとの話し手（speakerMap）と数の書き方の直し（numberFixes）も返す（呼び出しは増やさない）
+export const VOICE_PROMPT_VERSION = "voice-2026-12-07.2";
 
 // 両方の呼び出しで同じ。thinking は費用の約 7 割を占め、言い換えの原因にもなったため 0 にする。検索・ツールは使わない。
 export const VOICE_GENERATION_CONFIG = Object.freeze({ temperature: 0, thinkingConfig: Object.freeze({ thinkingBudget: 0 }) });
 
-// 聞き取りの手がかりにする眼科の語（薬の名前・検査・部位）
+// 聞き取りの手がかりにする眼科の語（薬の名前・検査・部位）。語は 11-29 版と同じ。上限（VOICE_MAX_HINTS）で切るので、
+// 聞き違えやすい薬の名前と、診察で必ず出る短い語（視力・眼圧・左右）を前に置く（カルテの薬・病名はさらに前に入る）。
 export const EYE_VOCABULARY_HINTS = Object.freeze([
-  "視力", "裸眼視力", "矯正視力", "眼圧", "右眼", "左眼", "両眼", "散瞳", "縮瞳", "眼底", "視野", "OCT", "細隙灯",
-  "前房", "水晶体", "硝子体", "網膜", "黄斑", "視神経乳頭", "角膜", "結膜", "白内障", "緑内障", "ドライアイ",
-  "飛蚊症", "眼精疲労", "屈折", "近視", "遠視", "乱視", "老視", "点眼", "眼軟膏",
   "キサラタン", "ラタノプロスト", "タプロス", "ルミガン", "トラバタンズ", "チモプトール", "ミケラン", "コソプト",
   "アイファガン", "グラナテック", "エイベリス", "ヒアレイン", "ジクアス", "ムコスタ", "クラビット", "ガチフロ",
-  "ベガモックス", "フルメトロン", "リンデロン", "ネバナック", "ブロナック", "ミドリンP", "サンピロ", "パタノール", "アレジオン"
+  "ベガモックス", "フルメトロン", "リンデロン", "ネバナック", "ブロナック", "ミドリンP", "サンピロ", "パタノール", "アレジオン",
+  "視力", "眼圧", "右眼", "左眼", "両眼", "散瞳", "縮瞳", "眼底", "視野", "OCT", "細隙灯", "前房", "水晶体", "硝子体", "網膜", "黄斑", "視神経乳頭", "角膜", "結膜",
+  "白内障", "緑内障", "ドライアイ", "飛蚊症", "眼精疲労", "屈折", "近視", "遠視", "乱視", "老視", "点眼", "眼軟膏",
+  "裸眼視力", "矯正視力"
 ]);
 
-// 区切り録音で、話者の番号をそろえるために前の区間から渡す行の数
-export const VOICE_PREVIOUS_LINES = 3;
+// 区切り録音で、話者の番号をそろえるために前の区間から渡す行の数と、1 行の長さ（後ろを残す）
+export const VOICE_PREVIOUS_LINES = 2;
+export const VOICE_PREVIOUS_LINE_CHARS = 60;
+// 聞き取りの手がかりの語の数と、語の並び（「、」でつないだ文）の長さの上限（区間ごとに送る指示を小さく保つ）
+export const VOICE_MAX_HINTS = 40;
+export const VOICE_HINTS_CHARS = 200;
+// 区間の書き起こしの要求の文（指示＋手がかり。音声・直前の発言は除く）の目安の上限。テストで確かめる
+export const VOICE_TRANSCRIPTION_TEXT_BUDGET = 600;
 
 export const VOICE_FIELD_LABELS = Object.freeze({
   chiefComplaint: "主訴",
@@ -33,14 +43,15 @@ export const VOICE_FIELD_LABELS = Object.freeze({
   nextVisit: "次回"
 });
 
+// 11-29 版の指示（全体を 1 回で書き起こしたとき話者・数がよく合った）に、短い 2 行だけを足す。区間ごとに送るので長くしない。
 const TRANSCRIPTION_SYSTEM = [
   "あなたは眼科の診察室の会話を文字に起こす担当です。",
   "聞こえたとおりに一字一句書き起こします。言い換え・要約・補足・訂正・敬語の調整はしません。",
   "1 つの発言を 1 行にし、行の先頭に話者の番号を付けます: 「1:」= 医師（診察を進め、検査結果を説明し、薬や次回を決める人）、「2:」= 患者、「3:」= 家族・付き添い・ほかの職員。",
+  "数は算用数字で書きます（0.4、-1.50、22）。",
   "聞き取れない部分は（不明）と書きます。推測で埋めません。",
-  "音声が診察の途中の一部分のときは、渡された「直前の発言」に続けて同じ人には同じ番号を付けます。直前の発言そのものは書きません。",
-  "「出てくる可能性のある語」は聞き取りの手がかりです。聞こえていない語や数値を書き足しません。",
-  "何も話されていなければ何も出力しません。書き起こし以外（前置き・説明・見出し・記号の飾り）は出力しません。"
+  "音声は会話の途中から始まることがあります。最初の音から書きます。",
+  "書き起こし以外（前置き・説明・見出し・記号の飾り）は出力しません。"
 ].join("\n");
 
 const FIELD_SHAPE = `{"add":"","conflicts":[{"text":"","reason":""}],"unchanged":false,"evidence":[]}`;
@@ -60,41 +71,83 @@ const DRAFT_SYSTEM = [
   "- 文は短く、カルテの書き方（体言止め可）で書きます。",
   "- evidence には、その欄の add・conflicts・unchanged の根拠になった書き起こしの行番号（[n] の n）を配列で入れます。",
   `欄: ${VOICE_DRAFT_FIELDS.map((field) => `${field}=${VOICE_FIELD_LABELS[field]}`).join(", ")}。findings は医師が口頭で述べた所見、plan は治療・処方の継続や変更として話されたこと、counselling は患者への説明・同意、nextVisit は次回の予定（例: 4週後）。`,
-  `出力は次の形の JSON 1 つだけ（7 つの欄すべて）: {${VOICE_DRAFT_FIELDS.map((field) => `"${field}":${FIELD_SHAPE}`).join(",")}}`
+  "- 今の記載と左右・数値が違う内容は add に書かず、その欄の conflicts に書きます。",
+  "- 書き起こしは区間（#区間n）ごとに別々に作ったため、話者の番号は区間ごとに付け直されていて、同じ人でも区間で番号が違うことや付け間違いがあります。内容（質問し・検査結果を説明し・薬や次回を決める＝医師、症状を答える＝患者 など）から各行の話し手を決め、speakerMap に全行を {\"行番号\":\"医師|患者|家族|スタッフ\"} で入れます。",
+  "- 書き起こしで数の書き方が崩れている行（例: 丸4 → 0.4、マイナス1 5 → -1.50）は、numberFixes に {\"行番号\":\"数の書き方だけ直した行の全文\"} で入れます。数の書き方以外は 1 字も変えません。なければ {}。欄の数もこの書き方で書きます。",
+  `出力は次の形の JSON 1 つだけ（7 つの欄すべて）: {"speakerMap":{"0":"医師"},"numberFixes":{},${VOICE_DRAFT_FIELDS.map((field) => `"${field}":${FIELD_SHAPE}`).join(",")}}`
 ].join("\n");
 
-// audioBase64: 音声、previousLines: 前の区間の最後の数行（[{ speaker, text }]）、hints: 聞き取りの手がかり（カルテの文脈から）
+// audioBase64: 音声、previousLines: 前の区間の最後の数行（[{ speaker, text }]）、hints: 聞き取りの手がかり（薬・病名の名前）
+// 音声以外は短い 1 つの文: 直前の発言（最後の 2 行・各行の後ろ 60 字）と、手がかりの語（重複なし・40 語・200 字まで、1 行）
 export function buildTranscriptionRequest({ audioBase64, mimeType, previousLines = [], hints = [] }) {
-  const words = [...new Set([...hints, ...EYE_VOCABULARY_HINTS].map((word) => String(word || "").trim()).filter(Boolean))];
-  const previous = previousLines.length
-    ? `直前の発言（話者の番号をそろえるための参考。書き起こしには含めない）:\n${previousLines.map((line) => `${line.speaker}: ${line.text}`).join("\n")}\n\n`
-    : "";
+  const words = hintWords(hints);
+  const lines = previousLines.slice(-VOICE_PREVIOUS_LINES).map((line) => `${line.speaker}: ${tail(line.text, VOICE_PREVIOUS_LINE_CHARS)}`);
+  const previous = lines.length ? `直前の発言（番号合わせ用。書かない）:\n${lines.join("\n")}\n` : "";
   return {
     systemInstruction: { parts: [{ text: TRANSCRIPTION_SYSTEM }] },
     contents: [{
       role: "user",
       parts: [
         { inlineData: { mimeType, data: audioBase64 } },
-        { text: `${previous}この音声を書き起こしてください。出てくる可能性のある語（事実として書き足さない）: ${words.join("、")}` }
+        { text: `${previous}この音声を書き起こしてください。出てくる可能性のある語: ${words.join("、")}` }
       ]
     }],
     generationConfig: { ...VOICE_GENERATION_CONFIG }
   };
 }
 
-// 聞き取りの手がかり: 処方の薬の名前・病名・今日の検査値（「眼圧 右22 左16」）。会話に出やすい語として渡すだけ。
+// 聞き取りの手がかりの語: 薬・病名 → 眼科の語の順に、空白をそろえて重複を除き、40 語・200 字まで
+export function hintWords(hints = []) {
+  const words = [];
+  const seen = new Set();
+  let length = 0;
+  for (const raw of [...hints, ...EYE_VOCABULARY_HINTS]) {
+    const word = String(raw ?? "").replace(/[\s　]+/gu, " ").trim().slice(0, 30);
+    const key = word.normalize("NFKC").replace(/\s/gu, "");
+    if (!word || seen.has(key)) continue;
+    if (words.length >= VOICE_MAX_HINTS || length + word.length + (words.length ? 1 : 0) > VOICE_HINTS_CHARS) break;
+    seen.add(key);
+    length += word.length + (words.length ? 1 : 0);
+    words.push(word);
+  }
+  return words;
+}
+
+// 区間の書き起こしの要求の文の長さ（音声を除く指示・直前の発言・手がかり）。費用の見張り用
+export function transcriptionTextLength(body) {
+  const system = (body?.systemInstruction?.parts || []).map((part) => part.text || "").join("");
+  const user = (body?.contents || []).flatMap((content) => content.parts || []).map((part) => (typeof part.text === "string" ? part.text : "")).join("");
+  return system.length + user.length;
+}
+
+function tail(text, limit) {
+  const value = String(text ?? "").replace(/\s+/gu, " ").trim();
+  return value.length > limit ? `…${value.slice(value.length - limit)}` : value;
+}
+
+// 聞き取りの手がかり: 処方の薬の名前・病名だけ。会話に出やすい語として渡すだけ。
+// 検査値は入れない（数の聞き取りが崩れたため。2026-12-07 の測定）。検査値は下書きと数値の照合にだけ使う。
 export function transcriptionHints(context) {
   if (!context) return [];
   const drugs = (context.prescriptions || []).map((item) => String(item).split(/[\s　]/u)[0]).filter(Boolean);
-  const exam = examPhrases(context.examValues);
-  return [...new Set([...drugs, ...(context.diagnoses || []), ...exam])].slice(0, 60);
+  return [...new Set([...drugs, ...(context.diagnoses || [])])].slice(0, VOICE_MAX_HINTS);
 }
 
-// transcript は [{ i, speaker, text }]、speakerRoles は { "1": "doctor", ... }、context は mergeVoiceContext の結果
+// transcript は [{ i, segment?, speaker, text }]、speakerRoles は { "1": "doctor", ... }、context は mergeVoiceContext の結果
+// 区切り録音の行は、区間が変わるところに「#区間n」を入れる（話者の番号は区間ごとに付け直されているため）
 export function buildDraftRequest({ transcript, speakerRoles = {}, context = {} }) {
   const roleLabels = { doctor: "医師", patient: "患者", family: "家族", staff: "職員" };
   const speakers = Object.entries(speakerRoles).map(([speaker, role]) => `${speaker}=${roleLabels[role] || role}`).join("、");
-  const lines = transcript.map((line) => `[${line.i}] ${line.speaker}: ${line.text}`).join("\n");
+  let segment = null;
+  const lines = transcript.flatMap((line) => {
+    const out = [];
+    if (Number.isInteger(line.segment) && line.segment !== segment) {
+      segment = line.segment;
+      out.push(`#区間${segment}`);
+    }
+    out.push(`[${line.i}] ${line.speaker}: ${line.text}`);
+    return out;
+  }).join("\n");
   const reference = [
     context.ageBand ? `年代: ${context.ageBand}` : "",
     context.sex ? `性別: ${context.sex}` : "",
@@ -108,7 +161,7 @@ export function buildDraftRequest({ transcript, speakerRoles = {}, context = {} 
       role: "user",
       parts: [{
         text: [
-          `話者: ${speakers || "1=医師、2=患者、3=家族"}`,
+          `話者の番号（目安）: ${speakers || "1=医師、2=患者、3=家族"}`,
           reference ? `参考情報:\n${reference}` : "参考情報: なし",
           chartSection(context.fields),
           `書き起こし:\n${lines}`
@@ -235,16 +288,6 @@ function webExamSummary(exam) {
     const parts = ["va", "refraction", "iop"].map((kind) => (exam[kind]?.[eye] ? `${labels[kind]} ${exam[kind][eye]}` : "")).filter(Boolean);
     return parts.length ? `${label} ${parts.join(" / ")}` : "";
   }).filter(Boolean).join("、");
-}
-
-// 聞き取りの手がかりの検査値の言い方（「眼圧 右22 左16」）
-function examPhrases(exam) {
-  if (!exam) return [];
-  const labels = { va: "視力", iop: "眼圧", refraction: "屈折" };
-  return ["va", "iop", "refraction"].map((kind) => {
-    const sides = [["R", "右"], ["L", "左"]].map(([eye, label]) => (exam[kind]?.[eye] ? `${label}${exam[kind][eye]}` : "")).filter(Boolean);
-    return sides.length ? `${labels[kind]} ${sides.join(" ")}` : "";
-  }).filter(Boolean);
 }
 
 function examSummary(exam) {

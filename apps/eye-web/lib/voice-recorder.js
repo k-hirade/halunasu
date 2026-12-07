@@ -5,10 +5,11 @@
 //   finish の前にもう一度送る。送れないまま finish は呼ばない（途中の欠けた音声で文字起こししない）。
 // - 録音は始めたカルテ（encounterId・sessionId）に結び付く。画面を離れても、止めた録音は同じセッションで finish する。
 // DOM・ブラウザの部品（MediaRecorder・getUserMedia・AudioContext）は env で受け取り、それ以外は純粋な関数にしてテストする。
-// 2026-12: 話の切れ目で区切った独立の音声ファイル（区切り）にして、録音しながら文字起こし・下書きを進める（createVoiceRecorder の説明）。
+// 2026-12: 話の切れ目で区切った独立の音声ファイル（区切り）にして、録音しながら文字起こしを進める（createVoiceRecorder の説明）。
+// 下書きは録音中には頼まず、完了の finish で 1 回だけ作る（2026-12-07 の調整: 費用を抑えるため）。
 
 import { createSegmenter, createSegmentSequencer } from "./voice-segmenter.js";
-import { createRollingQueue, mergeTranscriptLines, shouldRequestDraft } from "./voice-rolling.js";
+import { createRollingQueue, mergeTranscriptLines } from "./voice-rolling.js";
 
 export const TIMESLICE_MS = 30_000;
 export const MAX_RECORDING_SEC = 20 * 60;
@@ -279,7 +280,7 @@ function joinParts(parts, env, mimeType) {
 // 録音中の表示用: levels（直近 3 秒の入力の大きさ）・silent（10 秒音が無い）・micLabel・uploaded / produced（保存できた区切り / できた区切り）・
 // lineCount（文字起こしできた行の数）
 // 区切りの録音（2026-12）: セッションを { segmented: true } で作り、サーバーが segmented を返したら、話の切れ目（lib/voice-segmenter.js）で
-// MediaRecorder を止めて次を始め、区切りごとに独立した音声ファイルにする。送ったら区切りの文字起こしを頼み、話の間で下書きを読み直す。
+// MediaRecorder を止めて次を始め、区切りごとに独立した音声ファイルにする。送ったら区切りの文字起こしを頼む（下書きは finish で 1 回）。
 // サーバーが segmented を返さない（古い eye-api）ときは、前のとおり 30 秒ごとの塊を送り、finish でまとめて文字起こしする。
 export function createVoiceRecorder({ api, transfer, encounterId, onChange = () => {}, env = globalThis, now = () => Date.now(), sleep = defaultSleep, getContext = () => undefined }) {
   const state = {
@@ -299,12 +300,9 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   // 止めたがまだ stop の知らせが来ていない区切りの録音（完了の前に待つ）
   const live = new Set();
   const settlers = new WeakMap();
-  // 録音しながらの文字起こし・下書き
+  // 録音しながらの文字起こし
   let lines = [];
-  let draftedLines = 0;
-  let lastDraftAt = null;
   let rollingOff = false;
-  let draftOff = false;
   const silence = createSilenceDetector();
   const segmenter = createSegmenter();
   const emit = () => onChange({ ...state });
@@ -327,10 +325,8 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   const rolling = createRollingQueue({
     sleep,
     // 区切りの文字起こしの受け口が無い（404・405）ときは、録音しながらの文字起こしをやめる（finish がまとめて文字起こしする）
-    // 下書きの回数の上限（voice_draft_limit）に達したら録音しながらの下書きをやめる（finish の最後の下書きは作られる）
     onError: (kind, error) => {
       if (kind === "transcribe" && [404, 405].includes(Number(error?.status))) rollingOff = true;
-      if (kind === "draft" && voiceErrorCode(error) === "voice_draft_limit") draftOff = true;
     }
   });
   const uploader = createChunkUploader({
@@ -354,21 +350,6 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       const payload = await api(sessionPath(`/segments/${index}/transcribe`), { method: "POST", body: withContext({}) });
       lines = mergeTranscriptLines(lines, [...(payload?.session?.transcript || []), ...(payload?.lines || [])]);
       set({ lineCount: lines.length });
-    });
-  }
-
-  // 話の間に下書きを読み直す（lib/voice-rolling.js の shouldRequestDraft）。2 つ同時には頼まない
-  function maybeDraft(pauseMs) {
-    if (!segmented || rollingOff || draftOff || stopping) return;
-    const at = now();
-    if (!shouldRequestDraft({ pauseMs, lineCount: lines.length, draftedLines, lastRequestAt: lastDraftAt, now: at, inFlight: rolling.has("draft") })) return;
-    lastDraftAt = at;
-    const used = lines.length;
-    rolling.add("draft", async () => {
-      const payload = await api(sessionPath("/draft"), { method: "POST", body: withContext({}) });
-      const basedOn = Number(payload?.session?.draftBasedOn);
-      draftedLines = Number.isFinite(basedOn) ? basedOn : used;
-      if (payload?.session && !stopping) set({ session: payload.session });
     });
   }
 
@@ -428,11 +409,7 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   };
 
   const tick = () => {
-    // 一時停止中は経過も波形も止める（話の間とみなし、新しい行があれば下書きを読み直す）
-    if (state.phase === "paused") {
-      maybeDraft(Infinity);
-      return;
-    }
+    // 一時停止中は経過も波形も止める
     if (state.phase !== "recording") return;
     const at = now();
     const elapsedSec = elapsedSeconds(clock, at);
@@ -453,7 +430,6 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       const atMs = elapsedSec * 1000;
       const step = segmenter.update(audio?.analyser ? level : 1, atMs);
       if (step.cut) cutSegment(atMs);
-      maybeDraft(audio?.analyser ? step.pauseMs : 0);
     }
   };
 
@@ -556,7 +532,7 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     if (state.phase !== "recording" && state.phase !== "paused") return Promise.resolve(state.session);
     stopping = (async () => {
       clock = pauseClock(clock, now());
-      // 録音しながらの頼みごとは、まだ始めていないものを捨てる（finish が残りの文字起こしと最後の下書きをまとめてする）
+      // 録音しながらの文字起こしは、まだ始めていないものを捨てる（finish が残りの文字起こしと下書きをまとめてする）
       rolling.drop();
       set({ phase: "uploading", autoStopped: auto, elapsedSec: clock.accumulatedMs / 1000, level: 0, silent: false });
       await stopRecorder();
@@ -597,7 +573,7 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
       set({ phase: "error", error: `送れなかった音声があります（${result.missing.length}件）。通信を確かめて［再送］を押してください。` });
       return state.session;
     }
-    // いま動いている文字起こし・下書きの 1 つが終わるのを待つ（同じセッションに同時に書かない）
+    // いま動いている文字起こしの 1 つが終わるのを待つ（同じセッションに同時に書かない）
     await rolling.idle();
     set({ phase: "transcribing" });
     try {

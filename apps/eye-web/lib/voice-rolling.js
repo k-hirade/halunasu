@@ -1,24 +1,13 @@
-// 録音しながらの文字起こし・下書き（2026-12 オーナー判断）。DOM を使わない部分。
+// 録音しながらの文字起こし（2026-12 オーナー判断）。DOM を使わない部分。
 // - 区切りの音声を送ったら、その区切りの文字起こしを頼む（POST /voice-sessions/:id/segments/:index/transcribe）。
-//   頼みごと（文字起こし・下書き）はセッションごとに 1 つずつ順に送る。429・5xx・通信の切れは待ち時間を延ばしてやり直す。
-// - 下書きの読み直し（POST /voice-sessions/:id/draft）は、話の間が 1.5 秒以上・前の下書きのあとに新しい行がある・
-//   前の頼みから 30 秒以上、のときだけ。2 つ同時には頼まない。完了したら finish が必ず最後の下書きを作る。
+//   頼みごとはセッションごとに 1 つずつ順に送る。429・5xx・通信の切れは待ち時間を延ばしてやり直す。
+// - 下書きは録音中には頼まない（2026-12-07 の調整: 費用を抑えるため）。完了したら finish が 1 回だけ作る。
+//   POST /voice-sessions/:id/draft はサーバーに残してある（やり直し・手動用）。
 
-export const DRAFT_PAUSE_MS = 1_500;
-export const DRAFT_INTERVAL_MS = 30_000;
 export const ROLLING_RETRIES = 3;
 
-// 下書きを読み直す時か。pauseMs: いまの話の間（一時停止中は Infinity）、lineCount: いま分かっている文字起こしの行数、
-// draftedLines: 前の下書きに使った行数、lastRequestAt: 前に頼んだ時刻（まだなら null）、inFlight: 頼んでいる途中か
-export function shouldRequestDraft({ pauseMs = 0, lineCount = 0, draftedLines = 0, lastRequestAt = null, now = 0, inFlight = false } = {}) {
-  if (inFlight) return false;
-  if (!(pauseMs >= DRAFT_PAUSE_MS)) return false;
-  if (!(lineCount > draftedLines)) return false;
-  return lastRequestAt === null || now - lastRequestAt >= DRAFT_INTERVAL_MS;
-}
-
 // やり直してよい誤りか（混んでいる 429・サーバーの 5xx・通信の切れ（status なし））。
-// 下書きの回数の上限（429 voice_draft_limit）はやり直さない
+// 下書きの回数の上限（429 voice_draft_limit）・月の上限はやり直さない
 export const NO_RETRY_CODES = Object.freeze(["voice_draft_limit", "voice_monthly_cap"]);
 export function isRetryableError(error) {
   const status = Number(error?.status || 0);
@@ -71,7 +60,7 @@ export function createRollingQueue({ sleep = defaultSleep, retries = ROLLING_RET
       queue = result.catch(() => {});
       return result;
     },
-    // その種類の頼みごとが並んでいる・動いているか（下書きは 2 つ同時に頼まない）
+    // その種類の頼みごとが並んでいる・動いているか
     has: (kind) => (queued.get(kind) || 0) > 0,
     drop() {
       generation += 1;
