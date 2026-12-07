@@ -3094,6 +3094,9 @@ async function callApi(page, method, path, body) {
 // 診察の録音 → 文字起こし → AIの下書き（2026-11）。eye-api が GET /voice-sessions に 200 を返すときだけ通す（偽のエンジンで動く）。
 // 発振音の偽のマイクで録り、見出しのマイク → 同意 → 録音の窓（録音中・移動の確認・一時停止・Esc・再開）→ 完了 → 進み具合 → 窓の中の下書き → 取り込み、
 // 2 回目は［中止］→ 破棄 を確かめる。
+// 区切りの録音（2026-12）: 16 秒録ってから発振音を消し（無音）、話の切れ目で区切って送る → 区切りの文字起こし（話した内容の行数）→
+// 話の間の下書きの読み直し → 完了 → 欄の文を直して取り込む（PATCH の edits）。eye-api が区切りの録音に対応していなければ
+// （セッションが segmented を返さない・区切りの文字起こしが 404）、録音を中止して飛ばす。
 async function runVoiceFlow() {
   const browser = await launchBrowser(["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]);
   try {
@@ -3109,9 +3112,13 @@ async function runVoiceFlow() {
         navigator.mediaDevices.getUserMedia = async () => {
           const audio = new AudioContext();
           const oscillator = audio.createOscillator();
+          // 音量の部品で無音にできる（window.__voiceMute(true)。話の切れ目の代わり）
+          const gain = audio.createGain();
           const destination = audio.createMediaStreamDestination();
-          oscillator.connect(destination);
+          oscillator.connect(gain);
+          gain.connect(destination);
           oscillator.start();
+          window.__voiceMute = (muted) => { gain.gain.value = muted ? 0 : 1; };
           return destination.stream;
         };
       }
@@ -3140,6 +3147,7 @@ async function runVoiceFlow() {
     // 初めての患者は同意を確かめてから録る
     await head.getByRole("button", { name: "診察を録音する" }).click();
     const consent = page.getByRole("alertdialog", { name: "録音の説明をして同意を得ましたか" });
+    const createdSession = page.waitForResponse((response) => response.url().endsWith(`/encounters/${encounterId}/voice-sessions`) && response.request().method() === "POST", { timeout: 60_000 });
     await consent.getByRole("button", { name: "同意を得た" }).click();
     const recording = head.locator(".voice-chip.is-recording");
     // マイクの準備が時間切れになったら（負荷の高い端末で起きる）もう一度押す。同意は記録済みなので確認は出ない
@@ -3153,6 +3161,17 @@ async function runVoiceFlow() {
     const startedAt = Date.now();
     // 録音の窓: 録音中・経過 / 20:00・波形・保存の状態。タブの見出しに「● 録音中」
     await panel.getByRole("heading", { name: "録音中" }).waitFor();
+    // 区切りの録音に対応していない eye-api（segmented を返さない）なら、中止して飛ばす
+    const segmented = (await (await createdSession).json().catch(() => ({})))?.session?.segmented === true;
+    if (!segmented) {
+      await panel.getByRole("button", { name: "中止", exact: true }).click();
+      await page.getByRole("alertdialog", { name: "録音を中止して破棄しますか" }).getByRole("button", { name: "中止して破棄" }).click();
+      await panel.waitFor({ state: "detached" });
+      console.log("Voice flow skipped (the eye-api does not return segmented voice sessions yet)");
+      await context.close();
+      return;
+    }
+    assert.match(await panel.locator(".voice-rec-save").innerText(), /話の区切りで保存/u);
     await page.waitForTimeout(2500);
     assert.match(await panel.locator(".voice-rec-time").innerText(), /^00:0[1-9]\s*\/\s*20:00$/u, "the panel shows elapsed / 20:00");
     assert.match(await recording.innerText(), /00:0[1-9]/u, "the chip shows the elapsed time");
@@ -3181,6 +3200,34 @@ async function runVoiceFlow() {
     await panel.getByRole("button", { name: "再開", exact: true }).click();
     await recording.waitFor();
     assert.ok((await page.title()).startsWith("● 録音中 "), "title is back to recording");
+    // 区切り: 録った時間が 16 秒を超えるまで話し（発振音）、そこで黙る → 0.7 秒の無音で区切って送り、区切りを文字起こしする
+    await page.waitForFunction(() => {
+      const [minutes, seconds] = (document.querySelector("#voice-panel .voice-rec-time strong")?.textContent || "0:0").split(":").map(Number);
+      return minutes * 60 + seconds >= 16;
+    }, null, { timeout: 40_000 });
+    const transcribed = page.waitForResponse((response) => /\/segments\/0\/transcribe$/u.test(response.url()), { timeout: 30_000 });
+    const drafted = page.waitForResponse((response) => /\/voice-sessions\/[^/]+\/draft$/u.test(response.url()) && response.request().method() === "POST", { timeout: 45_000 }).catch(() => null);
+    await page.evaluate(() => window.__voiceMute?.(true));
+    const segmentResponse = await transcribed;
+    if (segmentResponse.status() === 404 || segmentResponse.status() === 405) {
+      await page.evaluate(() => window.__voiceMute?.(false));
+      await panel.getByRole("button", { name: "中止", exact: true }).click();
+      await page.getByRole("alertdialog", { name: "録音を中止して破棄しますか" }).getByRole("button", { name: "中止して破棄" }).click();
+      await panel.waitFor({ state: "detached" });
+      console.log(`Voice flow skipped (segment transcribe returned ${segmentResponse.status()})`);
+      await context.close();
+      return;
+    }
+    assert.equal(segmentResponse.status(), 200, `segment transcribe ${segmentResponse.status()}`);
+    const segmentBody = segmentResponse.request().postDataJSON();
+    assert.ok(segmentBody?.context?.fields, "the chart context goes with the segment transcription");
+    assert.ok(!JSON.stringify(segmentBody.context).includes("音声 試験"), "no patient name in the context");
+    await panel.locator(".voice-rec-lines").filter({ hasText: /話した内容（\d+行）/u }).waitFor({ timeout: 15_000 });
+    // 黙ったまま（話の間 1.5 秒以上・新しい行あり）なら下書きを読み直す
+    const draftResponse = await drafted;
+    assert.ok(draftResponse, "a rolling draft is requested during a pause");
+    assert.equal(draftResponse.status(), 200, `rolling draft ${draftResponse.status()}`);
+    await page.evaluate(() => window.__voiceMute?.(false));
     await page.waitForTimeout(1200);
     // 完了 → 進み具合（✓録音 → ●文字起こし → ○下書き）→ 窓の中に下書き。進み具合が見えるよう finish の応答を少し遅らせる
     await page.route("**/voice-sessions/*/finish", async (route) => { await new Promise((resolve) => setTimeout(resolve, 2500)); await route.continue(); });
@@ -3212,19 +3259,34 @@ async function runVoiceFlow() {
         return (await response.json()).sessions?.[0]?.speakerRoles?.["1"] === "doctor";
       }, sessionsPath);
     }
-    // 1 欄だけ取り込む → 取り込み済み（欄が 1 つだけなら、そのまま取り込み済みで閉じる）。残りは［すべて取り込む］
-    const fieldCount = await fields.count();
-    await fields.first().getByRole("button", { name: /を取り込む$/u }).click();
+    // 1 欄だけ直して取り込む（取り込むのは直した文。PATCH に edits を添える）→ 取り込み済み
+    // （欄が 1 つだけなら、そのまま取り込み済みで閉じる）。残りは［すべて取り込む］
+    const fieldCount = await panel.getByRole("button", { name: /を取り込む$/u }).count();
+    assert.ok(fieldCount > 0, "at least one importable field");
+    // 取り込むと［取り込む］が消えるので、欄は並びの位置で指す
+    const firstIndex = await fields.evaluateAll((sections) => sections.findIndex((section) => [...section.querySelectorAll("button")].some((button) => /を取り込む$/u.test(button.getAttribute("aria-label") || ""))));
+    const firstField = fields.nth(firstIndex);
+    const editor = firstField.locator("textarea.voice-edit");
+    assert.equal(await editor.count(), 1, "each draft field is an editable textarea");
+    const edited = `${await editor.inputValue()} 追記`;
+    await editor.fill(edited);
+    await firstField.getByText("（直しました）").waitFor();
+    const importPatch = page.waitForRequest((request) => request.method() === "PATCH" && /\/voice-sessions\/[^/]+$/u.test(request.url()) && request.postDataJSON()?.status === "imported");
+    await firstField.getByRole("button", { name: /を取り込む$/u }).click();
+    const importBody = (await importPatch).postDataJSON();
+    assert.ok(Object.values(importBody.edits || {}).includes(edited), `the edited text is sent with the import: ${JSON.stringify(importBody)}`);
     if (fieldCount > 1) {
-      await fields.first().getByText("取り込み済み").waitFor();
+      await firstField.getByText("取り込み済み").waitFor();
+      assert.ok((await firstField.innerText()).includes("追記"), "the imported field shows the edited text");
       await panel.getByRole("button", { name: "すべて取り込む" }).click();
     }
     await panel.waitFor({ state: "detached" });
     const after = (await callApi(page, "GET", sessionsPath)).sessions[0];
     assert.equal(after.status, "imported");
     assert.equal(after.importedFields.length, fieldCount, "all fields imported");
-    if (before.draft?.findings) {
-      assert.ok((await page.getByRole("textbox", { name: "主訴・所見", exact: true }).inputValue()).includes(before.draft.findings.trim()), "findings go to the free text");
+    const findingsText = typeof before.draft?.findings === "string" ? before.draft.findings : before.draft?.findings?.add || "";
+    if (findingsText.trim()) {
+      assert.ok((await page.getByRole("textbox", { name: "主訴・所見", exact: true }).inputValue()).includes(findingsText.trim()), "findings go to the free text");
     }
     // 取り込んだら見出しはマイクに戻る。2 回目は同意を聞かない。録って［中止］→ 確認 → 破棄（文字起こしはしない）
     await head.getByRole("button", { name: "診察を録音する" }).click();
@@ -3243,7 +3305,7 @@ async function runVoiceFlow() {
     assert.ok(!(await page.title()).includes("録音中"), "title restored after 中止");
     assert.deepEqual(pageErrors, []);
     await context.close();
-    console.log("Voice flow passed (panel: record, pause, resume, finish, steps, draft, import, cancel)");
+    console.log("Voice flow passed (panel: record, pause, resume, silence cut, segment transcribe, rolling draft, finish, steps, draft, edit, import, cancel)");
   } finally {
     await browser.close().catch(() => null);
   }

@@ -110,28 +110,46 @@ const VOICE_SESSION = {
     { i: 6, speaker: "1", text: "白内障の手術について説明しました。点眼は1日4回で続けて、4週後にまた来てください。" }
   ],
   speakerRoles: { 1: "doctor", 2: "patient" },
+  // 下書きは欄ごとに「足す文」（add）・要確認（conflicts）・変更なし（unchanged）・根拠（2026-12 の形）。
+  // 所見の数値は検査の値と照合して警告が出る（撮影のカルテの検査値と違う・無い）
   draft: {
-    chiefComplaint: "右眼のかすみ、夜間の見えにくさ",
-    history: "左眼は変化なし",
-    findings: "視力 右0.6 左1.2、眼圧 右15 左14 mmHg。前房清明、右水晶体混濁あり。充血なし。",
-    assessment: "右白内障",
-    plan: "点眼1日4回継続",
-    counselling: "白内障手術について説明",
-    nextVisit: "4週後",
-    evidence: { chiefComplaint: [2], history: [2], findings: [3, 4], assessment: [4], plan: [6], counselling: [5, 6], nextVisit: [6] }
+    chiefComplaint: { add: "右眼のかすみ、夜間の見えにくさ", conflicts: [], unchanged: false, evidence: [2] },
+    history: { add: "", conflicts: [], unchanged: true, evidence: [] },
+    findings: { add: "視力 右0.6 左1.2、眼圧 右15 左14 mmHg。前房清明、右水晶体混濁あり。", conflicts: [{ text: "充血なし", reason: "メモは「右眼充血」" }], unchanged: false, evidence: [3, 4] },
+    assessment: { add: "", conflicts: [], unchanged: true, evidence: [] },
+    plan: { add: "点眼1日4回継続", conflicts: [], unchanged: false, evidence: [6] },
+    counselling: { add: "白内障手術について説明", conflicts: [], unchanged: false, evidence: [5, 6] },
+    nextVisit: { add: "4週後", conflicts: [], unchanged: false, evidence: [6] }
   },
+  draftRevision: 3,
+  draftBasedOn: 6,
+  segmented: true,
+  doctorEdits: {},
   importedFields: [],
   error: null
 };
-const voiceMock = async (page, { status = "ready", consent = true, open = false, silent = false } = {}) => {
+// 医師が方針を直したあとに新しい下書きが来た（PATCH の答えが新しい版）。「新しい内容があります［反映］」の撮影用
+const VOICE_REFRESHED_PLAN = { add: "点眼1日4回継続。左眼も同じ点眼を開始", conflicts: [], unchanged: false, evidence: [6] };
+const voiceMock = async (page, { status = "ready", consent = true, open = false, silent = false, refreshOnPatch = false } = {}) => {
   const encounterId = new URL(page.url()).pathname.split("/").at(-1);
-  const session = status ? { ...VOICE_SESSION, encounterId, status, ...(status === "failed" ? { draft: null, transcript: [], error: { code: "transcribe_failed" } } : {}), ...(status === "transcribing" || status === "drafting" ? { draft: null } : {}) } : null;
+  let session = status ? { ...VOICE_SESSION, encounterId, status, ...(status === "failed" ? { draft: null, transcript: [], error: { code: "transcribe_failed" } } : {}), ...(status === "transcribing" || status === "drafting" ? { draft: null } : {}) } : null;
   const json = (route, body, statusCode = 200) => route.fulfill({ status: statusCode, contentType: "application/json", body: JSON.stringify(body) });
   await page.route("**/api/eye/v1/eye/encounters/*/voice-sessions", (route) => (route.request().method() === "POST"
     ? json(route, { session: { ...VOICE_SESSION, encounterId, status: "recording", draft: null, transcript: [] } }, 201)
     : json(route, { sessions: session ? [session] : [] })));
   await page.route("**/api/eye/v1/eye/patients/*/voice-consent", (route) => json(route, { consent: consent || route.request().method() === "PUT" ? { consentedAt: "2026-11-29T09:00:00.000Z", method: "verbal", withdrawnAt: null } : null }));
-  await page.route("**/api/eye/v1/eye/voice-sessions/**", (route) => json(route, { session: session || VOICE_SESSION }));
+  // 区切りの文字起こし・下書きの読み直し（録音中）と、直した文の保存（PATCH の edits）
+  await page.route("**/api/eye/v1/eye/voice-sessions/**", (route) => {
+    const url = route.request().url();
+    const body = route.request().postDataJSON?.() || {};
+    if (/\/segments\/\d+\/transcribe$/u.test(url)) return json(route, { lines: VOICE_SESSION.transcript.slice(0, 2).map((line) => ({ ...line, segment: 0 })), session: { ...VOICE_SESSION, encounterId, status: "recording", draft: null } });
+    if (route.request().method() === "PATCH" && body.edits && session) {
+      const doctorEdits = { ...(session.doctorEdits || {}) };
+      for (const [key, text] of Object.entries(body.edits)) doctorEdits[key] = { text, editedAt: "2026-12-07T10:00:00.000Z" };
+      session = { ...session, doctorEdits, ...(refreshOnPatch ? { draftRevision: 4, draft: { ...session.draft, plan: VOICE_REFRESHED_PLAN } } : {}) };
+    }
+    return json(route, { session: session || VOICE_SESSION });
+  });
   // silent: 音の無いマイク（無音の警告の撮影用）
   await page.addInitScript((quiet) => {
     if (!navigator.mediaDevices) return;
@@ -581,6 +599,17 @@ const STATES = {
     }
   },
   "editor-voice-draft-dark": { path: editorPath, run: (page) => voiceMock(page, { status: "ready", open: true }) },
+  // 欄を直した（方針）→ 新しい下書きが来た → 「新しい内容があります［反映］」。直した文は上書きしない
+  "editor-voice-draft-edited": {
+    path: editorPath,
+    run: async (page) => {
+      await voiceMock(page, { status: "ready", open: true, refreshOnPatch: true });
+      const plan = page.locator("#voice-panel #voice-edit-plan");
+      await plan.fill("点眼1日4回継続（右眼のみ）");
+      await page.locator("#voice-panel .voice-fresh").waitFor({ timeout: 5000 });
+      await page.locator("#voice-panel .voice-fresh").scrollIntoViewIfNeeded();
+    }
+  },
   "editor-voice-failed": { path: editorPath, run: (page) => voiceMock(page, { status: "failed", open: true }) },
   "editor-bottom": { path: editorPath, run: async (page) => { await page.evaluate(() => { for (const el of document.querySelectorAll(".chart-center, .chart-columns, main, body, html")) el.scrollTop = el.scrollHeight; window.scrollTo(0, document.documentElement.scrollHeight); }); await page.waitForTimeout(300); } },
 

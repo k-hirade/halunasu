@@ -1024,7 +1024,7 @@ export function EncounterEditor({ encounterId }) {
               <span className="chart-tab" title={dirtyMark ? "保存していない変更があります" : undefined}>{dirtyMark}外来 {VISIT_TYPE_LABELS[meta.visitType] || ""}</span>
               <span className="chart-head-spacer" />
               {context?.canFinalize && editable ? (
-                <VoiceChip content={content} encounterDate={meta.encounterDate} encounterId={encounterId} key={encounterId} onImport={importVoiceDraft} patientId={encounter.patientId} patientName={patient?.displayName} setNotice={setNotice} />
+                <VoiceChip content={content} diagnoses={profile?.diagnoses || []} encounterDate={meta.encounterDate} encounterId={encounterId} key={encounterId} onImport={importVoiceDraft} patient={patient} patientId={encounter.patientId} patientName={patient?.displayName} previousContent={previous?.content || null} setNotice={setNotice} />
               ) : null}
               {editable ? <SaveIndicator onRetry={save} state={saveState} /> : null}
               {detail.versions.length ? <span className="chart-head-version muted small" title="版履歴は「…」から開けます">v{detail.versions.length}</span> : null}

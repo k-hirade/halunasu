@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useEyeApi, useEyeFileTransfer } from "./eye-api";
@@ -11,6 +11,7 @@ import { VoiceDraftView, VoicePanel, VoiceRecordingView, VoiceStepsView } from "
 import { createVoiceRecorder, describeStartError, formatElapsed, isConsentRequired, stripVoiceTitle, voiceTitle } from "../lib/voice-recorder";
 import { importableFields, isStaleSession } from "../lib/voice-draft";
 import { guardedLinkTarget, setNavigationGuard } from "../lib/voice-guard";
+import { buildVoiceContext, examContext } from "../lib/voice-context";
 
 // 診察の録音 → 文字起こし → AIの下書き（2026-11）。カルテの見出しの小さなボタン 1 つと、右下の録音の窓（components/voice-panel.js）。
 // - 医師（canFinalize）の編集できるカルテだけに出す（出し分けは呼ぶ側）。
@@ -19,6 +20,8 @@ import { guardedLinkTarget, setNavigationGuard } from "../lib/voice-guard";
 // - 窓は閉じなくても診察を続けられる（モーダルにしない）。Esc はたたむだけで録音は止めない。
 // - 録音中・一時停止中に画面を離れようとしたら止めるか聞く。録音は始めたカルテに結び付く（離れても同じセッションで文字起こしまで進める）。
 // - 取り込みは医師が押した欄だけ。取り込んだら取り込み済みにする（音声はサーバーで消す）。
+// - 録音しながら話の区切りごとに文字起こしし、話の間に下書きを読み直す（2026-12。lib/voice-recorder.js）。そのたびにカルテのいまの中身
+//   （各欄・前回の同じ欄・薬・病名・今日の検査の値・年代・性別。氏名や番号は入れない。lib/voice-context.js）を添える。
 const LEAVE_TEXT = "録音中です。録音を止めて移動しますか？";
 const POLL_MS = 4000;
 // 完了を押してから下書きができるまで（finish の応答待ち）は、進み具合を少し早めに読み直す
@@ -26,7 +29,7 @@ const STEP_POLL_MS = 2000;
 const WORKING = new Set(["transcribing", "drafting"]);
 const RECORDING_PHASES = new Set(["starting", "recording", "paused"]);
 
-export function VoiceChip({ encounterId, patientId, patientName, encounterDate, content, onImport, setNotice }) {
+export function VoiceChip({ encounterId, patientId, patientName, encounterDate, content, previousContent = null, diagnoses = [], patient = null, onImport, setNotice }) {
   const api = useEyeApi();
   const transfer = useEyeFileTransfer();
   // 「止めて移動」の移動（見張りを通さない）。画面の中の移動なので、止めた録音の残りの送信・文字起こしはそのまま続く
@@ -47,6 +50,12 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
   openRef.current = open;
   // 窓の高さ（狭い画面で、トーストを窓の上に出すため）
   const panelRef = useMeasuredHeight("--voice-panel-h");
+  // 頼むたびにいまのカルテの中身を添える（録音の部品は作ったときの props を持たないので、参照で渡す）
+  const contextInputRef = useRef(null);
+  contextInputRef.current = { content, previous: previousContent, diagnoses, patient: { birthDate: patient?.birthDate, sex: patient?.sex }, encounterDate };
+  const getContext = useCallback(() => buildVoiceContext(contextInputRef.current), []);
+  // 下書きの数値の照合に使う今日の検査の値
+  const exam = useMemo(() => examContext(content?.exam || {}), [content?.exam]);
 
   const load = useCallback(async () => {
     try {
@@ -127,7 +136,7 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
   }, []);
 
   async function begin() {
-    const recorder = createVoiceRecorder({ api, transfer, encounterId, onChange: setRec });
+    const recorder = createVoiceRecorder({ api, transfer, encounterId, onChange: setRec, getContext });
     recorderRef.current = recorder;
     setOpen(true);
     try {
@@ -341,7 +350,7 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
       );
     } else if (view === "steps") {
       title = "AIの下書きを作っています";
-      body = <VoiceStepsView phase={phase} status={stepStatus} />;
+      body = <VoiceStepsView phase={phase} quick={Boolean(rec?.segmented || latest?.segmented)} status={stepStatus} />;
     } else {
       tone = latest.status === "failed" || stale ? "failed" : "";
       title = "AIの下書き";
@@ -350,12 +359,13 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
           content={content}
           encounterDate={encounterDate}
           encounterId={encounterId}
+          exam={exam}
           key={latest.sessionId}
           onClose={collapse}
           onImport={onImport}
           onPatch={patch}
           onRetry={async () => {
-            const payload = await api(`/v1/eye/voice-sessions/${latest.sessionId}/retry`, { method: "POST", body: {} });
+            const payload = await api(`/v1/eye/voice-sessions/${latest.sessionId}/retry`, { method: "POST", body: { context: getContext() } });
             setLatest(payload.session);
             return payload.session;
           }}

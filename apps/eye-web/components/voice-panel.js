@@ -1,17 +1,21 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ChevronIcon, MicIcon } from "./chart-icons";
 import { ConfirmBox } from "./modal";
 import { formatDate } from "../lib/format";
 import { formatElapsed, MAX_RECORDING_SEC } from "../lib/voice-recorder";
-import { allImported, draftText, evidenceLines, importableFields, isStaleSession, mergeImported, nextVisitPlan, speakerLabel, speakersOf, SPEAKER_ROLES, VOICE_DRAFT_FIELDS, voiceSteps } from "../lib/voice-draft";
+import {
+  doctorEditBase, doctorEditText, draftField, draftText, effectiveDraft, evidenceLines, hasNewerDraft, isStaleSession, mergeImported, nextVisitPlan, numberWarningText, speakerLabel, speakersOf,
+  SPEAKER_ROLES, unchangedFields, VOICE_DRAFT_FIELDS, voiceSteps
+} from "../lib/voice-draft";
+import { checkVoiceNumbers } from "@halunasu/eye-core";
 import { FLAG_LABELS, flagSegments } from "../lib/voice-flags";
 
 // 録音の窓（2026-12 オーナー承認）。カルテの右下（右のオーダー欄の上・下の操作帯の上）に重ねる、閉じなくても診察を続けられる窓。
 // 狭い画面（640px 以下）は下からの引き出し（components/voice-chip.js が body に出し、置き場所は CSS）。
 // 中身は状態で変わる: 録音中・一時停止中 → 文字起こし・下書きの進み具合 → AIの下書き（欄ごとの取り込み）／失敗（やり直す）。
-// 文字起こしの途中経過は出さない（リアルタイムの文字起こしはしない）。
+// 文字起こしの途中経過（文）は出さない。録音しながら文字起こしするとき（2026-12）は、できた行の数だけを小さく出す。
 const WORKING = new Set(["transcribing", "drafting"]);
 
 // 窓の枠。見出しの右の［たたむ］は録音を止めない（Esc も同じ。components/voice-chip.js）
@@ -43,7 +47,7 @@ export function VoiceWaveform({ levels = [] }) {
   );
 }
 
-// 録音中・一時停止中: 経過 / 上限、波形、マイクの名前、保存できた塊、無音の警告、［一時停止｜再開］［中止］［完了］
+// 録音中・一時停止中: 経過 / 上限、波形、マイクの名前、保存できた塊（区切り）、話した内容の行数、無音の警告、［一時停止｜再開］［中止］［完了］
 export function VoiceRecordingView({ rec, onPause, onResume, onCancel, onFinish }) {
   const paused = rec.phase === "paused";
   const cancelling = rec.phase === "cancelling";
@@ -60,8 +64,9 @@ export function VoiceRecordingView({ rec, onPause, onResume, onCancel, onFinish 
         <p className="voice-rec-meta small">
           <span className="voice-rec-mic"><MicIcon size={14} /><span>{rec.micLabel || "マイク"}</span></span>
           <span className={uploaded < produced ? "voice-rec-save is-pending" : "voice-rec-save"}>
-            {produced ? `${uploaded < produced ? "保存中" : "✓ 保存済み"} ${uploaded}/${produced}` : "30秒ごとに保存"}
+            {produced ? `${uploaded < produced ? "保存中" : "✓ 保存済み"} ${uploaded}/${produced}` : rec.segmented ? "話の区切りで保存" : "30秒ごとに保存"}
           </span>
+          {rec.lineCount ? <span className="voice-rec-lines">話した内容（{rec.lineCount}行）</span> : null}
         </p>
         {rec.silent && !paused ? <p className="alert alert-warn voice-silence" role="alert">音が入っていません。マイクを確かめてください</p> : null}
       </div>
@@ -79,7 +84,7 @@ export function VoiceRecordingView({ rec, onPause, onResume, onCancel, onFinish 
 }
 
 // 完了のあと: ✓録音 → ●文字起こし → ○下書き。閉じても診察を続けられる
-export function VoiceStepsView({ phase, status }) {
+export function VoiceStepsView({ phase, status, quick = false }) {
   const steps = voiceSteps(phase, status);
   return (
     <div className="voice-panel-body">
@@ -92,7 +97,7 @@ export function VoiceStepsView({ phase, status }) {
           </li>
         ))}
       </ol>
-      <p className="small muted">10〜20秒ほどで下書きができます。このまま診察を続けられます。</p>
+      <p className="small muted">{quick ? "数秒で下書きができます。" : "10〜20秒ほどで下書きができます。"}このまま診察を続けられます。</p>
     </div>
   );
 }
@@ -106,16 +111,52 @@ export function FlaggedText({ text }) {
   ));
 }
 
-// AIの下書き（窓の中身）。上に患者名と日付（取り違えを防ぐ）、欄ごとに下書きと根拠と［取り込む］、話者、文字起こし、［破棄］［すべて取り込む］。
-// 失敗・途中で止まったものは理由と［やり直す］
-export function VoiceDraftView({ session, content, encounterId, patientName, encounterDate, onClose, onImport, onPatch, onRetry, setNotice }) {
+// 直した文を保存するまでの待ち（打ち終わってから PATCH の edits で送る）
+const EDIT_SAVE_MS = 800;
+
+// 欄の文の高さ（行の数。2〜8 行）
+function rowsFor(text) {
+  const lines = String(text || "").split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 28)), 0);
+  return Math.min(8, Math.max(2, lines));
+}
+
+// サーバーに残っている医師の直し（窓を開き直したとき）
+function initialEdits(session) {
+  const edits = {};
+  for (const field of VOICE_DRAFT_FIELDS) {
+    const text = doctorEditText(session, field.key);
+    if (text !== null) edits[field.key] = text;
+  }
+  return edits;
+}
+
+// AIの下書き（窓の中身）。上に患者名と日付（取り違えを防ぐ）、欄ごとに下書き（直せる）・数値の警告・要確認・根拠と［取り込む］、
+// 変更なしの欄、話者、文字起こし、［破棄］［すべて取り込む］。失敗・途中で止まったものは理由と［やり直す］。
+// - 下書きは欄ごとに「足す文」（いまのカルテに無いことだけ）。医師は窓の中で直してから取り込める（取り込むのは直した文）。
+// - 直した欄は新しい下書きが来ても上書きしない。「新しい内容があります［反映］」を出し、押したら新しい文に置き換える。
+// - 食い違い（メモは右・会話は左など）は「要確認」の行（取り込まない）。数値は今日の検査の値と照合して警告する（AI ではなく決まった規則）。
+// exam は今日の検査の値（lib/voice-context.js の examContext の形）
+export function VoiceDraftView({ session, content, exam, encounterId, patientName, encounterDate, onClose, onImport, onPatch, onRetry, setNotice }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [setWeeks, setSetWeeks] = useState(true);
   const draft = session.draft || {};
+  // 医師の直し（欄 → 文）と、直し始めたときの AI の文（新しい内容が来たかを見る）
+  const [edits, setEdits] = useState(() => initialEdits(session));
+  const [bases, setBases] = useState(() => Object.fromEntries(Object.keys(initialEdits(session)).map((key) => [key, doctorEditBase(session, key) ?? draftText(session.draft || {}, key)])));
+  const pendingRef = useRef({});
+  const timerRef = useRef(null);
+  const patchRef = useRef(onPatch);
+  patchRef.current = onPatch;
   const imported = session.importedFields || [];
-  const fields = importableFields(draft);
+  const flat = effectiveDraft(draft, edits);
+  const shownFields = VOICE_DRAFT_FIELDS.filter((field) => {
+    const item = draftField(draft, field.key);
+    return item.add || item.conflicts.length || field.key in edits;
+  });
+  const fields = shownFields.filter((field) => String(flat[field.key] || "").trim()).map((field) => field.key);
+  const unchanged = unchangedFields(draft).filter((key) => !(key in edits));
   const remaining = fields.filter((key) => !imported.includes(key));
   const stale = isStaleSession(session);
   const failed = session.status === "failed" || stale;
@@ -125,7 +166,36 @@ export function VoiceDraftView({ session, content, encounterId, patientName, enc
   const roles = session.speakerRoles || {};
   const transcript = session.transcript || [];
   const speakers = speakersOf(transcript);
-  const weeksOffer = draftText(draft, "nextVisit") ? nextVisitPlan(draft.nextVisit, content || {}).weeks : null;
+  const weeksOffer = String(flat.nextVisit || "").trim() ? nextVisitPlan(flat.nextVisit, content || {}).weeks : null;
+
+  // 直した文を送る（まとめて 1 回の PATCH）。失敗しても取り込みには直した文を使う
+  const saveEdits = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const body = pendingRef.current;
+    pendingRef.current = {};
+    if (!Object.keys(body).length) return Promise.resolve();
+    return Promise.resolve(patchRef.current({ edits: body })).catch(() => setError("直した文を保存できませんでした。取り込みには直した文を使います。"));
+  }, []);
+  // 窓をたたむ・閉じるときは、まだ送っていない直しを送る
+  useEffect(() => () => { saveEdits(); }, [saveEdits]);
+
+  function editField(key, text) {
+    setEdits((current) => ({ ...current, [key]: text }));
+    setBases((current) => (key in current ? current : { ...current, [key]: draftText(draft, key) }));
+    pendingRef.current = { ...pendingRef.current, [key]: text };
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(saveEdits, EDIT_SAVE_MS);
+  }
+
+  // ［反映］: 新しい AI の文に置き換える
+  function reflect(key) {
+    const add = draftText(draft, key);
+    setEdits((current) => ({ ...current, [key]: add }));
+    setBases((current) => ({ ...current, [key]: add }));
+    pendingRef.current = { ...pendingRef.current, [key]: add };
+    saveEdits();
+  }
 
   async function run(task) {
     setBusy(true);
@@ -140,11 +210,17 @@ export function VoiceDraftView({ session, content, encounterId, patientName, enc
   }
 
   const importKeys = (keys, closeAfter) => run(async () => {
-    const result = onImport(draft, keys, { setWeeks });
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const result = onImport(flat, keys, { setWeeks });
     const merged = mergeImported(imported, result.imported);
+    // 直した文も一緒に送る（サーバーは取り込んだ文が直したものかを記録する）
+    const body = { ...pendingRef.current };
+    for (const key of keys) if (key in edits) body[key] = edits[key];
+    pendingRef.current = {};
     // 1 欄でも取り込んだら取り込み済み（サーバーは音声を消す。文字起こしと下書きは残り、この窓では続けて取り込める）
-    await onPatch({ status: "imported", importedFields: merged });
-    if (closeAfter || allImported(draft, merged)) onClose();
+    await onPatch({ status: "imported", importedFields: merged, ...(Object.keys(body).length ? { edits: body } : {}) });
+    if (closeAfter || (fields.length > 0 && fields.every((key) => merged.includes(key)))) onClose();
   });
 
   return (
@@ -162,21 +238,61 @@ export function VoiceDraftView({ session, content, encounterId, patientName, enc
         {working ? <p className="alert alert-info">文字起こし中…</p> : null}
         {!failed && !working ? (
           <>
-            <p className="muted small">AIが会話から作った下書きです。<mark className="voice-flag is-side">左右</mark>・<mark className="voice-flag is-negation">否定</mark>・<mark className="voice-flag is-number">数値</mark>を確かめてから取り込んでください。</p>
-            {fields.length ? null : <p className="muted">下書きにできる内容がありませんでした。</p>}
+            <p className="muted small">AIが会話から作った、いまのカルテに足す文です。直してから取り込めます。左右・否定・数値を確かめてください。</p>
+            {shownFields.length || unchanged.length ? null : <p className="muted">下書きにできる内容がありませんでした。</p>}
             <div className="voice-fields">
-              {VOICE_DRAFT_FIELDS.filter((field) => fields.includes(field.key)).map((field) => {
+              {shownFields.map((field) => {
                 const done = imported.includes(field.key);
+                const item = draftField(draft, field.key);
+                const touched = field.key in edits;
+                const text = flat[field.key] || "";
+                const fresh = !done && hasNewerDraft({ touched, base: bases[field.key], add: item.add });
+                const edited = touched && text !== item.add;
+                const warnings = text.trim() ? checkVoiceNumbers(text, exam || {}) : [];
                 const lines = evidenceLines(session, field.key);
+                const inputId = `voice-edit-${field.key}`;
                 return (
                   <section className={`voice-field${done ? " is-imported" : ""}`} key={field.key}>
                     <div className="voice-field-head">
-                      <strong>{field.label}</strong>
-                      {done ? <span className="tag tag-ok">取り込み済み</span> : (
+                      <label htmlFor={done || !(item.add || touched) ? undefined : inputId}>
+                        <strong>{field.label}</strong>
+                        {edited ? <span className="muted small voice-edited">（直しました）</span> : null}
+                      </label>
+                      {done ? <span className="tag tag-ok">取り込み済み</span> : text.trim() ? (
                         <button aria-label={`${field.label}を取り込む`} className="btn btn-chip" disabled={busy || mismatch} onClick={() => importKeys([field.key], false)} type="button">取り込む</button>
-                      )}
+                      ) : null}
                     </div>
-                    <p className="voice-text"><FlaggedText text={draftText(draft, field.key)} /></p>
+                    {fresh ? (
+                      <p className="voice-fresh small" role="status">
+                        新しい内容があります
+                        <button aria-label={`${field.label}に新しい内容を反映`} className="btn btn-chip" disabled={busy} onClick={() => reflect(field.key)} type="button">反映</button>
+                      </p>
+                    ) : null}
+                    {done ? <p className="voice-text"><FlaggedText text={text} /></p> : item.add || touched ? (
+                      <textarea
+                        className="input voice-edit"
+                        disabled={busy || mismatch}
+                        id={inputId}
+                        onChange={(event) => editField(field.key, event.target.value)}
+                        rows={rowsFor(text)}
+                        value={text}
+                      />
+                    ) : null}
+                    {warnings.length && !done ? (
+                      <ul aria-label={`${field.label}の数値の確認`} className="voice-warnings small">
+                        {warnings.map((warning, index) => <li key={index}><span aria-hidden="true">⚠ </span>{numberWarningText(warning)}</li>)}
+                      </ul>
+                    ) : null}
+                    {item.conflicts.length ? (
+                      <ul aria-label={`${field.label}の要確認`} className="voice-conflicts small">
+                        {item.conflicts.map((conflict, index) => (
+                          <li key={index}>
+                            <span className="tag tag-warn">要確認</span>
+                            <span>{conflict.text}{conflict.reason ? <span className="muted">（{conflict.reason}）</span> : null}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     {field.key === "nextVisit" && weeksOffer !== null && !done ? (
                       <label className="voice-weeks small"><input checked={setWeeks} onChange={(event) => setSetWeeks(event.target.checked)} type="checkbox" /> 次回の週に {weeksOffer}週 を入れる</label>
                     ) : null}
@@ -189,6 +305,9 @@ export function VoiceDraftView({ session, content, encounterId, patientName, enc
                 );
               })}
             </div>
+            {unchanged.length ? (
+              <p className="voice-unchanged small muted"><span className="tag">変更なし</span> {VOICE_DRAFT_FIELDS.filter((field) => unchanged.includes(field.key)).map((field) => field.label).join("・")}</p>
+            ) : null}
           </>
         ) : null}
         {speakers.length ? (
@@ -226,7 +345,7 @@ export function VoiceDraftView({ session, content, encounterId, patientName, enc
           confirmLabel="破棄する"
           danger
           onCancel={() => setConfirmDiscard(false)}
-          onConfirm={() => { setConfirmDiscard(false); run(async () => { await onPatch({ status: "discarded" }); setNotice?.("AIの下書きと録音を破棄しました。"); onClose(); }); }}
+          onConfirm={() => { setConfirmDiscard(false); pendingRef.current = {}; run(async () => { await onPatch({ status: "discarded" }); setNotice?.("AIの下書きと録音を破棄しました。"); onClose(); }); }}
           title="AIの下書きと録音を破棄しますか？"
         >
           <p className="small">カルテに取り込んだ文はそのまま残ります。</p>
