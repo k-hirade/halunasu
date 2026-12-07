@@ -2,13 +2,23 @@
 // 要求には患者の氏名・患者番号・生年月日・各種 ID を入れない（入れてよいのは年代・性別・今日の検査値・病名・処方・カルテの欄の文）。
 // 画面から届いたカルテの文に氏名・番号・生年月日が混ざっていても、送る前に伏せる（redactVoiceContext）。
 // 指示文を変えたら VOICE_PROMPT_VERSION を上げる（下書きに版を残し、あとで比べられるようにする）。
-import { VOICE_CONTEXT_EYES, VOICE_DRAFT_FIELDS } from "../../../packages/eye-contracts/src/index.js";
+import { VOICE_CONTEXT_EYES, VOICE_DRAFT_FIELDS, VOICE_ROLE_SPEAKERS } from "../../../packages/eye-contracts/src/index.js";
 
 // 2026-12-07: 区切り録音（直前の発言・聞き取りの手がかり）、カルテの今の内容を渡し、欄ごとに add / conflicts / unchanged で返す形にした
 // 2026-12-07.2: 書き起こしの指示を 11-29 版に戻し（長い指示・検査値の手がかりで話者と数が崩れたため）、短い 2 行（途中から始まる音声・
 //   数は算用数字）だけを足した。手がかりは薬・病名だけ（検査値は下書きと数値の照合にだけ使う）。
 //   下書きの応答で、行ごとの話し手（speakerMap）と数の書き方の直し（numberFixes）も返す（呼び出しは増やさない）
-export const VOICE_PROMPT_VERSION = "voice-2026-12-07.2";
+// 2026-12-07.3: 区間ごとの番号（1/2/3）では区間をまたいで話者がずれた（70 発言中 39〜47 しか合わない）ため、書き起こしで
+//   役割（医:/患:/家:/ス:）を直接付ける。直前の 2 行も役割付きで渡し、役割の決め方を 1 行で書く。行の番号は役割で決まる（1 医師・2 患者・
+//   3 家族・4 スタッフ）。下書きの speakerMap は控えの直しとして残し、違う行だけを返させる。
+//   下書きの要求を小さくした: 空の欄・今と同じ前回は送らない、各欄は 300 字まで、処方・病名は名前だけ 15 件まで、指示を短く、
+//   応答は書くことのある欄だけ（ない欄は「足すものなし」）。
+export const VOICE_PROMPT_VERSION = "voice-2026-12-07.3";
+
+// 書き起こしの話し手の印と役割（短い印を使う。古い番号の書き起こし・下書きの応答の「医師」なども読む）
+export const VOICE_ROLE_MARKS = Object.freeze({ doctor: "医", patient: "患", family: "家", staff: "ス" });
+// 役割の番号（1〜4）→ 役割
+const SPEAKER_ROLE_BY_NUMBER = Object.freeze(Object.fromEntries(Object.entries(VOICE_ROLE_SPEAKERS).map(([role, speaker]) => [speaker, role])));
 
 // 両方の呼び出しで同じ。thinking は費用の約 7 割を占め、言い換えの原因にもなったため 0 にする。検索・ツールは使わない。
 export const VOICE_GENERATION_CONFIG = Object.freeze({ temperature: 0, thinkingConfig: Object.freeze({ thinkingBudget: 0 }) });
@@ -32,6 +42,13 @@ export const VOICE_MAX_HINTS = 40;
 export const VOICE_HINTS_CHARS = 200;
 // 区間の書き起こしの要求の文（指示＋手がかり。音声・直前の発言は除く）の目安の上限。テストで確かめる
 export const VOICE_TRANSCRIPTION_TEXT_BUDGET = 600;
+// 下書きの要求で、カルテの各欄の今の記載・前回の記載を送る長さ（超えたら先頭と末尾を残して中を略す）と、処方・病名の数・長さ
+export const VOICE_DRAFT_FIELD_CHARS = 300;
+export const VOICE_DRAFT_LIST_ITEMS = 15;
+const VOICE_DRAFT_LIST_ITEM_CHARS = 40;
+// 下書きの要求の文（指示＋参考＋カルテ。書き起こしは除く）の目安の上限（ふつうのカルテ）。テストで確かめる
+// （台本 glaucoma-followup の写し＋メモ: 2026-12-07.2 は 2,637 字 → 2026-12-07.3 は 1,297 字）
+export const VOICE_DRAFT_TEXT_BUDGET = 1400;
 
 export const VOICE_FIELD_LABELS = Object.freeze({
   chiefComplaint: "主訴",
@@ -43,46 +60,57 @@ export const VOICE_FIELD_LABELS = Object.freeze({
   nextVisit: "次回"
 });
 
-// 11-29 版の指示（全体を 1 回で書き起こしたとき話者・数がよく合った）に、短い 2 行だけを足す。区間ごとに送るので長くしない。
+// 11-29 版の指示（全体を 1 回で書き起こしたとき数がよく合った）を元に、話し手は役割の印で付ける（2026-12-07.3）。
+// 区間ごとに送るので 11-29 版より長くしない（テストで確かめる）。
 const TRANSCRIPTION_SYSTEM = [
   "あなたは眼科の診察室の会話を文字に起こす担当です。",
   "聞こえたとおりに一字一句書き起こします。言い換え・要約・補足・訂正・敬語の調整はしません。",
-  "1 つの発言を 1 行にし、行の先頭に話者の番号を付けます: 「1:」= 医師（診察を進め、検査結果を説明し、薬や次回を決める人）、「2:」= 患者、「3:」= 家族・付き添い・ほかの職員。",
+  "1 つの発言を 1 行にし、行の先頭に話し手を付けます: 医:医師、患:患者、家:家族・付き添い、ス:スタッフ。",
+  "医師は質問・説明・指示、患者は症状を話す、家族は患者のことを話す、スタッフは検査値を報告します。",
   "数は算用数字で書きます（0.4、-1.50、22）。",
   "聞き取れない部分は（不明）と書きます。推測で埋めません。",
   "音声は会話の途中から始まることがあります。最初の音から書きます。",
-  "書き起こし以外（前置き・説明・見出し・記号の飾り）は出力しません。"
+  "書き起こし以外は出力しません。"
 ].join("\n");
 
-const FIELD_SHAPE = `{"add":"","conflicts":[{"text":"","reason":""}],"unchanged":false,"evidence":[]}`;
+// 下書きの指示で欄の中身を短く示す（findings は医師が口頭で述べた所見、plan は治療・処方の継続や変更として話されたこと）
+const DRAFT_FIELD_NOTES = Object.freeze({
+  ...VOICE_FIELD_LABELS,
+  findings: "医師が述べた所見",
+  plan: "治療・処方の継続や変更",
+  nextVisit: "次回の予定（例: 4週後）"
+});
 
+// 下書きの指示（2026-12-07.3 で短くした。決まりは同じ: メモを守る・前回の写しは基準・食い違いは conflicts・新しい診断や治療を足さない・
+// 左右と数は会話のとおりで食い違いは conflicts）。応答は書くことのある欄だけ（ない欄は足すものなし）。
 const DRAFT_SYSTEM = [
-  "あなたは眼科医のカルテ記載を手伝う担当です。診察の会話の書き起こしと、カルテの各欄の今の記載から、各欄に「足す文」を JSON で作ります。",
+  "眼科の診察の書き起こしとカルテの今の記載から、各欄に足す文を JSON で作ります。",
   "決まり:",
-  "- 会話で実際に話された内容だけを書きます。話されていないことは書きません。",
-  "- 「今の記載」にすでに書かれている内容は add に書きません（言い換え・要約・繰り返しも書きません）。",
-  "- 「今の記載」を消す・書き換える・並べ替える提案はしません。add は今の記載の後ろに足す文だけです。",
-  "- 「今の記載」のうち「前回の記載」と同じ部分は、前回から写した文です。これを基準とし、会話で変わったこと・新しく分かったことだけを add に書きます。",
-  "- 会話の内容が今の記載と食い違うとき（左右・数値・薬の名前・回数・期間など）は、add に書かず、直しもせず、conflicts に {\"text\": 会話で言われた内容, \"reason\": 今の記載の何と食い違うか} を入れます。",
-  "- その欄の話題が会話に出たが、今の記載から変わりがないときは add を \"\" にして unchanged を true にします。話題が出なければ add は \"\"、unchanged は false です。",
-  "- 会話で言われていない病名・診断・治療・処方・検査を新たに加えたり、推測したりしません。",
-  "- 数値（視力・眼圧・屈折など）と左右（右眼・左眼・両眼）は会話のとおりに写します。参考情報の検査値で直したり補ったりしません。",
-  "- 参考情報（年代・性別・今日の検査値・病名・処方）は会話を読み取る助けにだけ使い、会話にないことを書く根拠にはしません。",
-  "- 文は短く、カルテの書き方（体言止め可）で書きます。",
-  "- evidence には、その欄の add・conflicts・unchanged の根拠になった書き起こしの行番号（[n] の n）を配列で入れます。",
-  `欄: ${VOICE_DRAFT_FIELDS.map((field) => `${field}=${VOICE_FIELD_LABELS[field]}`).join(", ")}。findings は医師が口頭で述べた所見、plan は治療・処方の継続や変更として話されたこと、counselling は患者への説明・同意、nextVisit は次回の予定（例: 4週後）。`,
-  "- 今の記載と左右・数値が違う内容は add に書かず、その欄の conflicts に書きます。",
-  "- 書き起こしは区間（#区間n）ごとに別々に作ったため、話者の番号は区間ごとに付け直されていて、同じ人でも区間で番号が違うことや付け間違いがあります。内容（質問し・検査結果を説明し・薬や次回を決める＝医師、症状を答える＝患者 など）から各行の話し手を決め、speakerMap に全行を {\"行番号\":\"医師|患者|家族|スタッフ\"} で入れます。",
-  "- 書き起こしで数の書き方が崩れている行（例: 丸4 → 0.4、マイナス1 5 → -1.50）は、numberFixes に {\"行番号\":\"数の書き方だけ直した行の全文\"} で入れます。数の書き方以外は 1 字も変えません。なければ {}。欄の数もこの書き方で書きます。",
-  `出力は次の形の JSON 1 つだけ（7 つの欄すべて）: {"speakerMap":{"0":"医師"},"numberFixes":{},${VOICE_DRAFT_FIELDS.map((field) => `"${field}":${FIELD_SHAPE}`).join(",")}}`
+  "- 会話で話された内容だけ。言われていない病名・診断・治療・処方・検査を加えず、推測しない。",
+  "- 今の記載にある内容は書かない（言い換え・要約も）。今の記載を消す・書き換える提案はしない。add は後ろに足す文だけ。",
+  "- 今の記載のうち前回と同じ部分は前回から写した文（基準）。変わったこと・新しく分かったことだけ書く。",
+  "- 今の記載と食い違う内容（左右・数値・薬・回数・期間など）は add に書かず、直さず、conflicts に {\"text\":会話の内容,\"reason\":今の記載の何と違うか}。",
+  "- 話題に出たが変わりがない欄は unchanged を true。",
+  "- 数値・左右は会話のとおり。参考（年代・性別・検査値・病名・処方）は読み取りの助けだけで、直す・補う根拠にしない。",
+  "- 短く、カルテの書き方（体言止め可）。evidence は根拠の行番号（[n] の n）。",
+  `欄: ${VOICE_DRAFT_FIELDS.map((field) => `${field}=${DRAFT_FIELD_NOTES[field]}`).join(", ")}`,
+  "話し手（医/患/家/ス）は短い区間ごとに付けたため誤りがある。内容から決め、違う行だけ speakerMap に {\"行番号\":\"医|患|家|ス\"}。",
+  "数の書き方が崩れた行（丸4→0.4、マイナス1 5→-1.50）は numberFixes に {\"行番号\":\"数だけ直した行の全文\"}。数以外は変えない。欄の数もこの書き方。",
+  "出力は JSON 1 つ。書くことのある欄だけ入れ、空の add・conflicts・evidence・speakerMap・numberFixes と false は省く。例: {\"speakerMap\":{\"3\":\"患\"},\"chiefComplaint\":{\"add\":\"…\",\"evidence\":[1]},\"findings\":{\"conflicts\":[{\"text\":\"…\",\"reason\":\"…\"}],\"evidence\":[4]},\"plan\":{\"unchanged\":true,\"evidence\":[5]}}"
 ].join("\n");
 
-// audioBase64: 音声、previousLines: 前の区間の最後の数行（[{ speaker, text }]）、hints: 聞き取りの手がかり（薬・病名の名前）
-// 音声以外は短い 1 つの文: 直前の発言（最後の 2 行・各行の後ろ 60 字）と、手がかりの語（重複なし・40 語・200 字まで、1 行）
+// 行の話し手の印（医/患/家/ス）。役割は話者の役割の表（医師が直したもの）→ 行の役割 → 番号の決まり（1 医師・2 患者・3 家族・4 スタッフ）の順
+export function speakerMark(line, speakerRoles = {}) {
+  const role = speakerRoles?.[line.speaker] || line.role || SPEAKER_ROLE_BY_NUMBER[line.speaker];
+  return VOICE_ROLE_MARKS[role] || String(line.speaker ?? "");
+}
+
+// audioBase64: 音声、previousLines: 前の区間の最後の数行（[{ speaker, role?, text }]）、hints: 聞き取りの手がかり（薬・病名の名前）
+// 音声以外は短い 1 つの文: 直前の発言（最後の 2 行・役割の印付き・各行の後ろ 60 字）と、手がかりの語（重複なし・40 語・200 字まで、1 行）
 export function buildTranscriptionRequest({ audioBase64, mimeType, previousLines = [], hints = [] }) {
   const words = hintWords(hints);
-  const lines = previousLines.slice(-VOICE_PREVIOUS_LINES).map((line) => `${line.speaker}: ${tail(line.text, VOICE_PREVIOUS_LINE_CHARS)}`);
-  const previous = lines.length ? `直前の発言（番号合わせ用。書かない）:\n${lines.join("\n")}\n` : "";
+  const lines = previousLines.slice(-VOICE_PREVIOUS_LINES).map((line) => `${speakerMark({ speaker: line.speaker, role: line.role })}: ${tail(line.text, VOICE_PREVIOUS_LINE_CHARS)}`);
+  const previous = lines.length ? `直前の発言（話し手の参考。書かない）:\n${lines.join("\n")}\n` : "";
   return {
     systemInstruction: { parts: [{ text: TRANSCRIPTION_SYSTEM }] },
     contents: [{
@@ -133,60 +161,72 @@ export function transcriptionHints(context) {
   return [...new Set([...drugs, ...(context.diagnoses || [])])].slice(0, VOICE_MAX_HINTS);
 }
 
-// transcript は [{ i, segment?, speaker, text }]、speakerRoles は { "1": "doctor", ... }、context は mergeVoiceContext の結果
-// 区切り録音の行は、区間が変わるところに「#区間n」を入れる（話者の番号は区間ごとに付け直されているため）
+// transcript は [{ i, segment?, speaker, role?, text }]、speakerRoles は { "1": "doctor", ... }、context は mergeVoiceContext の結果
+// 行は「[行番号] 医: 文」（話し手は役割の印。古い番号の書き起こしは話者の役割の表で印にする）。区間の印は付けない（役割は区間をまたいでも同じ）。
 export function buildDraftRequest({ transcript, speakerRoles = {}, context = {} }) {
-  const roleLabels = { doctor: "医師", patient: "患者", family: "家族", staff: "職員" };
-  const speakers = Object.entries(speakerRoles).map(([speaker, role]) => `${speaker}=${roleLabels[role] || role}`).join("、");
-  let segment = null;
-  const lines = transcript.flatMap((line) => {
-    const out = [];
-    if (Number.isInteger(line.segment) && line.segment !== segment) {
-      segment = line.segment;
-      out.push(`#区間${segment}`);
-    }
-    out.push(`[${line.i}] ${line.speaker}: ${line.text}`);
-    return out;
-  }).join("\n");
+  const lines = transcript.map((line) => `[${line.i}] ${speakerMark(line, speakerRoles)}: ${line.text}`).join("\n");
+  const profile = [context.ageBand, context.sex].filter(Boolean).join("・");
+  const diagnoses = namesOnly(context.diagnoses);
+  const prescriptions = namesOnly(context.prescriptions);
   const reference = [
-    context.ageBand ? `年代: ${context.ageBand}` : "",
-    context.sex ? `性別: ${context.sex}` : "",
-    context.exam ? `今日の検査値: ${context.exam}` : "",
-    context.diagnoses?.length ? `これまでの病名: ${context.diagnoses.join("、")}` : "",
-    context.prescriptions?.length ? `今の処方: ${context.prescriptions.join("、")}` : ""
+    profile ? `参考: ${profile}` : "",
+    context.exam ? `検査値: ${context.exam}` : "",
+    diagnoses.length ? `病名: ${diagnoses.join("、")}` : "",
+    prescriptions.length ? `処方: ${prescriptions.join("、")}` : ""
   ].filter(Boolean).join("\n");
   return {
     systemInstruction: { parts: [{ text: DRAFT_SYSTEM }] },
     contents: [{
       role: "user",
       parts: [{
-        text: [
-          `話者の番号（目安）: ${speakers || "1=医師、2=患者、3=家族"}`,
-          reference ? `参考情報:\n${reference}` : "参考情報: なし",
-          chartSection(context.fields),
-          `書き起こし:\n${lines}`
-        ].join("\n\n")
+        text: [reference, chartSection(context.fields), `書き起こし:\n${lines}`].filter(Boolean).join("\n\n")
       }]
     }],
     generationConfig: { ...VOICE_GENERATION_CONFIG, responseMimeType: "application/json" }
   };
 }
 
-// カルテの各欄の今の記載と前回の記載。空の欄は「（空）」。
+// 下書きの要求の文の長さ（指示＋参考＋カルテ。書き起こしは除く）。費用の見張り用
+export function draftTextLength(body) {
+  const system = (body?.systemInstruction?.parts || []).map((part) => part.text || "").join("");
+  const user = (body?.contents || []).flatMap((content) => content.parts || []).map((part) => part.text || "").join("");
+  const transcriptAt = user.lastIndexOf("書き起こし:\n");
+  return system.length + (transcriptAt >= 0 ? transcriptAt : user.length);
+}
+
+// 処方・病名は名前だけ（処方の「両眼 1日1回」などは落とす）、重複なし・15 件・各 40 字まで
+function namesOnly(items = []) {
+  const names = (items || []).map((item) => String(item ?? "").trim().split(/[\s　]+/u)[0].slice(0, VOICE_DRAFT_LIST_ITEM_CHARS)).filter(Boolean);
+  return [...new Set(names)].slice(0, VOICE_DRAFT_LIST_ITEMS);
+}
+
+// カルテの各欄の今の記載と前回の記載。空の欄は送らない。前回が今と同じなら「今と同じ」とだけ書く（前回から写した文だと分かるように）。
+// 長い文は 300 字まで（先頭と末尾を残し、中を「…（略）…」にする）。
 function chartSection(fields) {
   // 画面から文脈が届かなかったとき（古い画面・古い録音のやり直し）は、今の記載がないものとして会話の内容を書く
-  if (!fields) return "カルテの今の記載: 渡されていません（会話で話された内容を各欄の add に書きます）。";
-  const filled = VOICE_DRAFT_FIELDS.filter((field) => fields[field]?.current || fields[field]?.previous);
-  if (!filled.length) return "カルテの今の記載: すべての欄が空です。";
-  const blocks = VOICE_DRAFT_FIELDS.map((field) => {
-    const value = fields?.[field] || {};
-    return [
-      `【${field}（${VOICE_FIELD_LABELS[field]}）】`,
-      `今の記載: ${value.current ? `\n${value.current}` : "（空）"}`,
-      `前回の記載: ${value.previous ? `\n${value.previous}` : "（なし）"}`
-    ].join("\n");
+  if (!fields) return "カルテの今の記載: 渡されていない（話された内容を add に書く）";
+  const blocks = VOICE_DRAFT_FIELDS.flatMap((field) => {
+    const current = String(fields[field]?.current || "").trim();
+    const previous = String(fields[field]?.previous || "").trim();
+    if (!current && !previous) return [];
+    return [[
+      `■${field}`,
+      `今: ${current ? clipMiddle(current, VOICE_DRAFT_FIELD_CHARS) : "（空）"}`,
+      ...(previous ? [`前回: ${previous === current ? "今と同じ" : clipMiddle(previous, VOICE_DRAFT_FIELD_CHARS)}`] : [])
+    ].join("\n")];
   });
-  return `カルテの今の記載（今の記載 = いまカルテの欄に入っている文。前回の記載 = 前回の受診の同じ欄）:\n${blocks.join("\n")}`;
+  if (!blocks.length) return "カルテの今の記載: すべての欄が空";
+  return `カルテの今の記載（今=いま欄にある文、前回=前回の受診の同じ欄。ない欄は空）:\n${blocks.join("\n")}`;
+}
+
+// 長い文の中を略す（先頭 2/3・末尾 1/3 を残す。医師が書き足すのは末尾が多いため末尾も残す）。印を含めて limit 字まで
+export function clipMiddle(text, limit) {
+  const value = String(text ?? "");
+  if (value.length <= limit) return value;
+  const mark = "…（略）…";
+  const room = Math.max(0, limit - mark.length);
+  const head = Math.ceil(room * 2 / 3);
+  return `${value.slice(0, head)}${mark}${value.slice(value.length - (room - head))}`;
 }
 
 // 下書きの参考情報（サーバーにある記録から）。氏名・番号・生年月日・ID は入れない（生年月日は年代にしてから渡す）。

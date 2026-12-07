@@ -25,8 +25,8 @@ const SEGMENTS = [
   ["1: 目薬は1日1回です。"]
 ];
 
-test("prompt version is bumped for the tuned prompts (short transcription, speakerMap / numberFixes)", () => {
-  assert.equal(VOICE_PROMPT_VERSION, "voice-2026-12-07.2");
+test("prompt version is bumped for role labels in the transcription and the smaller draft request", () => {
+  assert.equal(VOICE_PROMPT_VERSION, "voice-2026-12-07.3");
 });
 
 test("a segment is transcribed once: a repeated call returns the stored lines without calling the AI", async () => {
@@ -94,9 +94,10 @@ test("out-of-order segment calls are stored in segment order with stable line nu
   assert.deepEqual(third.body.lines.map((line) => line.i), [3, 4]);
   assert.deepEqual(third.body.session.transcribedSegments, [0, 1, 2]);
 
-  // 区間 1 の要求には、それより前の区間（0）の最後の行だけが「直前の発言」として入る（区間 2 の行は入らない）
+  // 区間 1 の要求には、それより前の区間（0）の最後の行だけが「直前の発言」として役割の印付きで入る（区間 2 の行は入らない）。
+  // 古い番号の行（1/2）は番号の決まり（1 医師・2 患者）で印にする
   const segmentOneRequest = stores.voiceEngine.requests[2].contents[0].parts.at(-1).text;
-  assert.match(segmentOneRequest, /直前の発言[^\n]*\n1: 今日はどうされましたか。\n2: 右眼がかすんで見えにくいです。\n/u);
+  assert.match(segmentOneRequest, /直前の発言[^\n]*\n医: 今日はどうされましたか。\n患: 右眼がかすんで見えにくいです。\n/u);
   assert.ok(!segmentOneRequest.includes("今の点眼はそのまま"));
   // 区間 0 の要求には直前の発言がない
   assert.ok(!stores.voiceEngine.requests[1].contents[0].parts.at(-1).text.includes("直前の発言"));
@@ -135,22 +136,28 @@ test("the chart context reaches the prompts (current / previous per field, presc
   assert.ok(!/右22|左16|0\.3 \(1\.2\)/u.test(hints), hints);
 
   const text = draft.contents[0].parts[0].text;
-  assert.match(text, /【plan（方針）】\n今の記載: \nキサラタン 両眼 1日1回 継続\n前回の記載: \nキサラタン 両眼 1日1回 継続/u);
-  assert.match(text, /【chiefComplaint（主訴）】\n今の記載: \n＊＊＊さん（＊＊＊、＊＊＊ 生）右眼のかすみの訴え\n前回の記載: （なし）/u);
-  assert.match(text, /【assessment（評価）】\n今の記載: （空）/u);
-  assert.match(text, /今の処方: キサラタン 両眼 1日1回、ヒアレイン 両眼 1日4回/u);
-  assert.match(text, /今日の検査値: 右眼 視力 0\.3 \(1\.2\) \/ 眼圧 22、左眼 視力 0\.7 \/ 眼圧 16/u);
-  assert.match(text, /これまでの病名: 緑内障/u);
+  // 前回が今と同じ欄は「今と同じ」だけ、前回のない欄は前回の行なし、空の欄（今も前回もない）は送らない
+  assert.match(text, /■plan\n今: キサラタン 両眼 1日1回 継続\n前回: 今と同じ\n/u);
+  assert.match(text, /■chiefComplaint\n今: ＊＊＊さん（＊＊＊、＊＊＊ 生）右眼のかすみの訴え\n■/u);
+  assert.match(text, /■nextVisit\n今: （空）\n前回: 4週後/u);
+  assert.ok(!/■(?:history|findings|assessment|counselling)/u.test(text), "empty fields are not sent");
+  // 処方・病名は名前だけ
+  assert.match(text, /処方: キサラタン、ヒアレイン\n/u);
+  assert.match(text, /検査値: 右眼 視力 0\.3 \(1\.2\) \/ 眼圧 22、左眼 視力 0\.7 \/ 眼圧 16/u);
+  assert.match(text, /病名: 緑内障/u);
   // 年代・性別はサーバーの記録（画面の値は使わない）
-  assert.match(text, /年代: 70代/u);
-  assert.match(text, /性別: 男性/u);
-  assert.match(text, /\[0\] 1: 今日はどうされましたか。/u);
-  // 指示: 今の記載を繰り返さない・消さない、前回からの写しは基準、食い違いは conflicts
+  assert.match(text, /参考: 70代・男性/u);
+  // 書き起こしの行は役割の印、区間の印は付けない
+  assert.match(text, /\[0\] 医: 今日はどうされましたか。/u);
+  assert.ok(!text.includes("#区間"));
+  // 指示: 今の記載を繰り返さない・消さない、前回からの写しは基準、食い違いは conflicts、新しい診断・治療は足さない、左右と数値は conflicts
   const system = draft.systemInstruction.parts[0].text;
-  assert.match(system, /今の記載」にすでに書かれている内容は add に書きません/u);
-  assert.match(system, /消す・書き換える・並べ替える提案はしません/u);
-  assert.match(system, /前回から写した文/u);
-  assert.match(system, /conflicts/u);
+  assert.match(system, /今の記載にある内容は書かない（言い換え・要約も）/u);
+  assert.match(system, /今の記載を消す・書き換える提案はしない/u);
+  assert.match(system, /前回と同じ部分は前回から写した文（基準）/u);
+  assert.match(system, /言われていない病名・診断・治療・処方・検査を加えず/u);
+  assert.match(system, /食い違う内容（左右・数値[^）]*）は add に書かず、直さず、conflicts/u);
+  assert.match(system, /書くことのある欄だけ入れ/u);
   assert.equal(draft.generationConfig.responseMimeType, "application/json");
   assert.deepEqual(draft.generationConfig.thinkingConfig, { thinkingBudget: 0 });
 
@@ -268,7 +275,7 @@ test("finish transcribes only the segments not yet transcribed, then makes one f
   assert.equal(audio.length, 2, "only segments 1 and 2 are transcribed at finish");
   assert.equal(requests.length, 3, "two transcriptions + one final draft");
   // 区間 1 の要求には区間 0 の行が直前の発言として入る
-  assert.match(audio[0].contents[0].parts.at(-1).text, /2: 右眼がかすんで見えにくいです。/u);
+  assert.match(audio[0].contents[0].parts.at(-1).text, /患: 右眼がかすんで見えにくいです。/u);
 
   const audits = await stores.eyeStore.listAuditLogs(session.orgId);
   assert.ok(audits.some((entry) => entry.eventType === "eye.voice_finished"));
@@ -459,8 +466,13 @@ test("caps: segment size, long context text is cut, segment count", async () => 
   const drafted = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/draft`, { context }, doctor);
   assert.equal(drafted.statusCode, 200);
   const text = stores.voiceEngine.requests.at(-1).contents[0].parts[0].text;
-  assert.ok(text.includes("経".repeat(4000)) && !text.includes("経".repeat(4001)));
-  assert.ok(text.includes("薬29") && !text.includes("薬30"));
+  // 文脈は 4000 字・30 件で受け、下書きの要求には各欄 300 字（中を略す）・処方の名前 15 件まで
+  const stored2 = await stores.eyeStore.getVoiceSession(session.orgId, session.sessionId);
+  assert.ok(stored2.transcript.length > 0);
+  const history = text.match(/■history\n今: ([^\n]*)/u)[1];
+  assert.equal(history.length, 300);
+  assert.match(history, /^経+…（略）…経+$/u);
+  assert.ok(text.includes("薬14") && !text.includes("薬15"));
 
   // 区間の番号は 0〜159（チャンクの URL も同じ）
   assert.equal((await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/chunks`, { index: 159, contentType: "audio/webm" }, doctor)).statusCode, 200);
@@ -534,8 +546,8 @@ test("cost guard: a segment transcription request stays small (instruction + hin
   assert.ok(withoutAudio(second).length <= 1400, `request body without audio ${withoutAudio(second).length}`);
   const text = second.contents[0].parts.at(-1).text;
   // 直前の発言は最後の 2 行だけ、各行は後ろ 60 字
-  assert.equal((text.match(/^[1-3]: /gmu) || []).length, 2);
-  assert.match(text, /^2: …ても長い発言です。(?:とても長い発言です。)+3$/mu);
+  assert.equal((text.match(/^[医患家ス]: /gmu) || []).length, 2);
+  assert.match(text, /^患: …ても長い発言です。(?:とても長い発言です。)+3$/mu);
   assert.ok(!text.includes("0\n") && !/とても長い発言です。0/u.test(text), "older lines are not sent");
   // 手がかりは 1 行・重複なし・40 語まで。カルテの薬・病名が先、検査値は入らない
   const hintLine = text.split("\n").at(-1);
@@ -543,8 +555,12 @@ test("cost guard: a segment transcription request stays small (instruction + hin
   assert.ok(words.length <= 40 && new Set(words).size === words.length, `${words.length} hints`);
   assert.equal(words[0], "テスト薬0点眼液");
   assert.ok(!/右22|左16/u.test(text));
-  // 指示: 数は算用数字、途中から始まる音声は最初の音から、聞き取れない所は（不明）
+  // 指示: 役割の印と決め方の 1 行、数は算用数字、途中から始まる音声は最初の音から、聞き取れない所は（不明）
   const system = second.systemInstruction.parts[0].text;
+  assert.match(system, /行の先頭に話し手を付けます: 医:医師、患:患者、家:家族・付き添い、ス:スタッフ。/u);
+  assert.match(system, /医師は質問・説明・指示、患者は症状を話す、家族は患者のことを話す、スタッフは検査値を報告します。/u);
+  // 指示は 2026-12-07.2（290 字）より長くしない
+  assert.ok(system.length <= 290, `transcription instruction ${system.length}`);
   assert.match(system, /数は算用数字で書きます（0\.4、-1\.50、22）/u);
   assert.match(system, /途中から始まることがあります。最初の音から書きます/u);
   assert.match(system, /（不明）/u);
@@ -561,7 +577,8 @@ test("the final draft relabels speakers per line and fixes number notation in th
   await transcribe(stores, doctor, session.sessionId, 0);
   const fake = new FakeVoiceEngine().draft;
   stores.voiceEngine.draft = (body) => {
-    assert.match(body.contents[0].parts[0].text, /#区間0\n\[0\] 1: 今日はどうされましたか。\n\[1\] 2: 右眼がかすみます。\n#区間1\n\[2\] 2: 視力は右丸4です。/u);
+    // 古い番号の行は話者の役割の表で印にして送る（区間の印は付けない）
+    assert.match(body.contents[0].parts[0].text, /\[0\] 医: 今日はどうされましたか。\n\[1\] 患: 右眼がかすみます。\n\[2\] 患: 視力は右丸4です。/u);
     return {
       ...fake,
       speakerMap: { 0: "医師", 1: "患者", 2: "医師", 3: "患者", 4: "医師", 99: "医師" },
@@ -590,7 +607,7 @@ test("the final draft relabels speakers per line and fixes number notation in th
   assert.deepEqual(stored.transcriptRaw.map(({ speaker, text }) => [speaker, text]), [
     ["1", "今日はどうされましたか。"], ["2", "右眼がかすみます。"], ["2", "視力は右丸4です。"], ["1", "そうですか。"], ["2", "屈折はマイナス1 5です。"]
   ]);
-  assert.deepEqual(stored.speakerRolesRaw, { 1: "doctor", 2: "patient", 3: "family" });
+  assert.deepEqual(stored.speakerRolesRaw, { 1: "doctor", 2: "patient", 3: "family", 4: "staff" });
   // 話者の役割を変えても（PATCH）付け直した番号のまま
   const patched = await request(stores, "PATCH", `/v1/eye/voice-sessions/${session.sessionId}`, { speakerRoles: { 4: "family" } }, doctor);
   assert.equal(patched.statusCode, 200, JSON.stringify(patched.body));
@@ -615,7 +632,7 @@ test("a manual draft during recording relabels; segments after it are added to t
   // 最後の下書きには元の番号（話者 2）で送る
   stores.voiceEngine.draft = () => ({ ...fake, speakerMap: { 0: "医師", 1: "患者", 2: "患者", 3: "医師" } });
   const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 2, durationSec: 60, context: chartContext() }, doctor);
-  assert.match(stores.voiceEngine.requests.at(-1).contents[0].parts[0].text, /\[1\] 2: 右眼がかすんで見えにくいです。/u);
+  assert.match(stores.voiceEngine.requests.at(-1).contents[0].parts[0].text, /\[1\] 患: 右眼がかすんで見えにくいです。/u);
   assert.deepEqual(finished.body.session.transcript.map((line) => line.speaker), ["1", "2", "2", "1"]);
 });
 
@@ -640,7 +657,64 @@ test("side guard: a sentence naming the opposite eye of a one-sided memo moves f
   assert.equal(draft.findings.add, "眼圧 右22 左16。");
   assert.deepEqual(draft.findings.conflicts, []);
   // 指示にも 1 行ある
-  assert.match(stores.voiceEngine.requests.at(-1).systemInstruction.parts[0].text, /今の記載と左右・数値が違う内容は add に書かず、その欄の conflicts に書きます/u);
+  assert.match(stores.voiceEngine.requests.at(-1).systemInstruction.parts[0].text, /今の記載と食い違う内容（左右・数値[^）]*）は add に書かず、直さず、conflicts/u);
+});
+
+// --- 2026-12-07.3: 書き起こしで役割の印を付ける（話者の番号は役割で決まる）・下書きの speakerMap は違う行だけ ---
+
+test("role-labelled segments: lines keep their role across segments, the previous lines carry role marks, the draft fixes only the lines it names", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  assert.deepEqual(session.speakerRoles, { 1: "doctor", 2: "patient", 3: "family", 4: "staff" });
+  await uploadSegment(stores, doctor, session.sessionId, 0, ["家: 学校の検診で引っかかりました。", "医: 何年生ですか。"]);
+  // 区間 1 で AI が 1 行（家族の発言）を医師と付け違えた
+  await uploadSegment(stores, doctor, session.sessionId, 1, ["家: 小学4年生です。", "ス: 視力は右0.4、左0.5です。", "医: 眼鏡はかけた方がいいですか。", "医: 授業中は眼鏡をかけましょう。"]);
+  const first = await transcribe(stores, doctor, session.sessionId, 0);
+  assert.deepEqual(first.body.lines, [
+    { i: 0, segment: 0, speaker: "3", role: "family", text: "学校の検診で引っかかりました。" },
+    { i: 1, segment: 0, speaker: "1", role: "doctor", text: "何年生ですか。" }
+  ]);
+  await transcribe(stores, doctor, session.sessionId, 1);
+  // 区間 1 の要求の直前の発言は役割の印付き
+  assert.match(stores.voiceEngine.requests[1].contents[0].parts.at(-1).text, /直前の発言[^\n]*\n家: 学校の検診で引っかかりました。\n医: 何年生ですか。\n/u);
+
+  const fake = new FakeVoiceEngine().draft;
+  stores.voiceEngine.draft = (body) => {
+    assert.match(body.contents[0].parts[0].text, /\[2\] 家: 小学4年生です。\n\[3\] ス: 視力は右0\.4、左0\.5です。\n\[4\] 医: 眼鏡はかけた方がいいですか。/u);
+    // 違う行だけ（短い印）
+    return { ...fake, speakerMap: { 4: "家" } };
+  };
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 2, durationSec: 60, context: chartContext() }, doctor);
+  assert.equal(finished.statusCode, 200, JSON.stringify(finished.body));
+  const ready = finished.body.session;
+  assert.equal(ready.status, "ready");
+  assert.deepEqual(ready.transcript.map(({ speaker, role }) => [speaker, role]), [
+    ["3", "family"], ["1", "doctor"], ["3", "family"], ["4", "staff"], ["3", "family"], ["1", "doctor"]
+  ]);
+  assert.deepEqual(ready.speakerRoles, { 1: "doctor", 2: "patient", 3: "family", 4: "staff" });
+  assert.equal(stores.voiceEngine.requests.length, 3, "two segments + one draft; no extra call for speakers");
+  const stored = await stores.eyeStore.getVoiceSession(session.orgId, session.sessionId);
+  assert.equal(stored.transcriptRaw[4].role, "doctor", "the raw transcript keeps what the AI wrote");
+});
+
+test("a doctor's speaker-role change is kept for lines the draft does not name", async () => {
+  const stores = createStores();
+  const doctor = await signedHeaders(stores.platformStore, "doctor");
+  const { session } = await startSegmented(stores, doctor);
+  await uploadSegment(stores, doctor, session.sessionId, 0, ["医: 今日はどうされましたか。", "患: 右眼がかすみます。", "患: 一か月前からです。"]);
+  await transcribe(stores, doctor, session.sessionId, 0);
+  // 医師が「話者 2」を家族に直した（録音中の表示から）
+  const patched = await request(stores, "PATCH", `/v1/eye/voice-sessions/${session.sessionId}`, { speakerRoles: { 2: "family" } }, doctor);
+  assert.equal(patched.statusCode, 200, JSON.stringify(patched.body));
+  const fake = new FakeVoiceEngine().draft;
+  stores.voiceEngine.draft = (body) => {
+    assert.match(body.contents[0].parts[0].text, /\[1\] 家: 右眼がかすみます。/u, "the draft sees the doctor's role");
+    return { ...fake, speakerMap: { 2: "患" } };
+  };
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 1, durationSec: 30, context: chartContext() }, doctor);
+  assert.deepEqual(finished.body.session.transcript.map(({ speaker, role }) => [speaker, role]), [["1", "doctor"], ["3", "family"], ["2", "patient"]]);
+  assert.deepEqual(finished.body.session.speakerRoles, { 1: "doctor", 2: "patient", 3: "family", 4: "staff" });
 });
 
 // --- helpers ---

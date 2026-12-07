@@ -2,7 +2,7 @@
 // グローバルのエンドポイント・ほかのリージョン・ほかの会社の AI には送らない（設定がそうなっていれば起動しない）。
 // 開発・テストは fake（決まった文を返す。要求の本文は本物と同じものを記録する）。
 // fake は音声が「fake-transcript:」で始まる文なら、その後ろを書き起こしとして返す（区切り録音のテスト・試験台本の再生用）。
-import { normalizeVoiceDraft, normalizeVoiceTranscriptFixes, VOICE_SPEAKERS } from "../../../packages/eye-contracts/src/index.js";
+import { normalizeVoiceDraft, normalizeVoiceTranscriptFixes, VOICE_ROLE_SPEAKERS, VOICE_SPEAKERS } from "../../../packages/eye-contracts/src/index.js";
 
 export const VOICE_LOCATION = "asia-northeast1";
 export const VOICE_DEFAULT_MODEL = "gemini-3.5-flash";
@@ -147,18 +147,33 @@ export function readGenerateResponse(payload = {}) {
   };
 }
 
-// 書き起こし（「1: …」の行）を [{ i, speaker, text }] にする。番号のない行は前の話者の続きとして扱う。
+// 書き起こしの行の話し手の印 → 役割（2026-12-07.3 から「医:」「患:」「家:」「ス:」。長い書き方も読む）
+const SPEAKER_MARK_ROLES = Object.freeze({
+  医: "doctor", 医師: "doctor", 患: "patient", 患者: "patient", 家: "family", 家族: "family",
+  ス: "staff", スタッフ: "staff", 職員: "staff", 看護師: "staff"
+});
+const SPEAKER_LINE = /^(医師|医|患者|患|家族|家|スタッフ|ス|職員|看護師|[1-4１-４])\s*[:：]\s*(.*)$/u;
+
+// 書き起こし（「医: …」の行。古い指示の「1: …」も読む）を [{ i, speaker, role?, text }] にする。番号のない行は前の話者の続きとして扱う。
+// 役割の印の行は、番号を役割で決め（1 医師・2 患者・3 家族・4 スタッフ）、role を付ける。番号の行は番号だけ（役割は話者の役割の表で決まる）。
 export function parseTranscript(text) {
   const lines = [];
   for (const raw of String(text || "").replace(/^```[a-z]*\n?|```$/gmu, "").split(/\r?\n/u)) {
     const line = raw.trim();
     if (!line) continue;
-    const match = line.match(/^([1-3１-３])\s*[:：]\s*(.*)$/u);
+    const match = line.match(SPEAKER_LINE);
     if (match) {
-      const speaker = String.fromCharCode(match[1].charCodeAt(0) > 0xff ? match[1].charCodeAt(0) - 0xfee0 : match[1].charCodeAt(0));
-      if (match[2].trim()) lines.push({ i: lines.length, speaker: VOICE_SPEAKERS.includes(speaker) ? speaker : "1", text: match[2].trim() });
+      if (!match[2].trim()) continue;
+      const role = SPEAKER_MARK_ROLES[match[1]];
+      if (role) {
+        lines.push({ i: lines.length, speaker: VOICE_ROLE_SPEAKERS[role], role, text: match[2].trim() });
+      } else {
+        const speaker = String.fromCharCode(match[1].charCodeAt(0) > 0xff ? match[1].charCodeAt(0) - 0xfee0 : match[1].charCodeAt(0));
+        lines.push({ i: lines.length, speaker: VOICE_SPEAKERS.includes(speaker) ? speaker : "1", text: match[2].trim() });
+      }
     } else if (lines.length) {
-      lines.push({ i: lines.length, speaker: lines.at(-1).speaker, text: line });
+      const previous = lines.at(-1);
+      lines.push({ i: lines.length, speaker: previous.speaker, ...(previous.role ? { role: previous.role } : {}), text: line });
     } else {
       lines.push({ i: 0, speaker: "1", text: line });
     }
@@ -231,14 +246,14 @@ function voiceConfigError(message) {
 }
 
 const FAKE_TRANSCRIPT = [
-  "1: 今日はどうされましたか。",
-  "2: 右眼がかすんで見えにくいです。",
-  "2: 一か月くらい前からです。",
-  "1: 眼圧は右が15、左が16で落ち着いています。",
-  "1: 右眼に軽い白内障がありますね。",
-  "1: 今の点眼はそのまま続けましょう。",
-  "1: 4週後にまた見せてください。",
-  "2: わかりました。"
+  "医: 今日はどうされましたか。",
+  "患: 右眼がかすんで見えにくいです。",
+  "患: 一か月くらい前からです。",
+  "医: 眼圧は右が15、左が16で落ち着いています。",
+  "医: 右眼に軽い白内障がありますね。",
+  "医: 今の点眼はそのまま続けましょう。",
+  "医: 4週後にまた見せてください。",
+  "患: わかりました。"
 ].join("\n");
 
 export const FAKE_AUDIO_PREFIX = "fake-transcript:";

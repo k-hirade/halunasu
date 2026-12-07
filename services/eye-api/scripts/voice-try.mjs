@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 import { createVoiceEngineFromEnv, parseDraft, parseTranscript } from "../src/voice-engine.js";
-import { buildDraftRequest, buildTranscriptionRequest, VOICE_PROMPT_VERSION } from "../src/voice-prompts.js";
+import { VOICE_DEFAULT_SPEAKER_ROLES } from "../../../packages/eye-contracts/src/index.js";
+import { buildDraftRequest, buildTranscriptionRequest, speakerMark, VOICE_PROMPT_VERSION } from "../src/voice-prompts.js";
 import { cutAtSilences, replayRolling, yen } from "./voice-rolling-replay.mjs";
 
 const MIME_BY_EXTENSION = { ".webm": "audio/webm", ".weba": "audio/webm", ".mp4": "audio/mp4", ".m4a": "audio/mp4" };
@@ -44,12 +45,12 @@ async function main() {
   const transcribeMs = Date.now() - started;
   const transcript = parseTranscript(transcribed.text);
   console.log("\n== 文字起こし ==");
-  for (const line of transcript) console.log(`[${line.i}] ${line.speaker}: ${line.text}`);
+  for (const line of transcript) console.log(`[${line.i}] ${speakerMark(line)}: ${line.text}`);
 
   const sex = option("sex");
   const context = { ageBand: option("age"), sex: sex === "male" ? "男性" : sex === "female" ? "女性" : "", exam: "", diagnoses: [] };
   const draftStarted = Date.now();
-  const drafted = await engine.generate(buildDraftRequest({ transcript, speakerRoles: { 1: "doctor", 2: "patient", 3: "family" }, context }));
+  const drafted = await engine.generate(buildDraftRequest({ transcript, speakerRoles: { ...VOICE_DEFAULT_SPEAKER_ROLES }, context }));
   const draftMs = Date.now() - draftStarted;
   console.log("\n== 下書き ==");
   console.log(JSON.stringify(parseDraft(drafted.text, transcript.length), null, 2));
@@ -77,7 +78,7 @@ async function segmented(engine, file, option) {
     log: (line) => console.log(line)
   });
   console.log("\n== 文字起こし ==");
-  for (const line of session.transcript) console.log(`[${line.i}] (区間 ${line.segment}) ${line.speaker}: ${line.text}`);
+  for (const line of session.transcript) console.log(`[${line.i}] (区間 ${line.segment}) ${speakerMark(line)}: ${line.text}`);
   console.log("\n== 下書き ==");
   console.log(JSON.stringify(session.draft, null, 2));
   const transcribeMs = steps.filter((step) => step.kind === "transcribe").map((step) => step.ms);

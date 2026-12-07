@@ -6,6 +6,7 @@ import {
   auditEventCategory,
   isNumberOnlyFix,
   normalizeVoiceTranscriptFixes,
+  VOICE_DEFAULT_SPEAKER_ROLES,
   VOICE_ROLE_SPEAKERS,
   isVoiceConsentActive,
   normalizeVoiceDraft,
@@ -233,4 +234,29 @@ test("transcript fixes from the draft response: speakerMap relabels per line, nu
     { i: 3, segment: 1, speaker: "3", text: "そうですか" }
   ]);
   assert.equal(lines[1].text, "視力は丸4", "the input lines are not changed");
+});
+
+// --- 2026-12-07.3: 役割の印（医/患/家/ス）と、書くことのある欄だけの短い応答 ---
+
+test("speakerMap accepts the short role marks (医/患/家/ス) used since 2026-12-07.3; new sessions default 4 to staff", () => {
+  const fixes = normalizeVoiceTranscriptFixes({ speakerMap: { 0: "医", 1: "患", 2: "家", 3: "ス", 4: "看" } }, { lines: [0, 1, 2, 3, 4] });
+  assert.deepEqual(fixes.speakerMap, { 0: "doctor", 1: "patient", 2: "family", 3: "staff" });
+  assert.deepEqual(VOICE_DEFAULT_SPEAKER_ROLES, { 1: "doctor", 2: "patient", 3: "family", 4: "staff" });
+});
+
+test("a compact draft response: omitted fields mean nothing to add; omitted conflicts / evidence / unchanged are empty", () => {
+  const draft = normalizeVoiceDraft({
+    speakerMap: { 3: "患" },
+    chiefComplaint: { add: "右眼のかすみ", evidence: [1] },
+    findings: { conflicts: [{ text: "左眼の充血", reason: "メモは右眼" }], evidence: [4] },
+    plan: { unchanged: true, evidence: [5] }
+  }, { lines: [0, 1, 2, 3, 4, 5] });
+  assert.deepEqual(draft.chiefComplaint, { add: "右眼のかすみ", conflicts: [], unchanged: false, evidence: [1] });
+  assert.deepEqual(draft.findings, { add: "", conflicts: [{ text: "左眼の充血", reason: "メモは右眼" }], unchanged: false, evidence: [4] });
+  assert.deepEqual(draft.plan, { add: "", conflicts: [], unchanged: true, evidence: [5] });
+  for (const field of ["history", "assessment", "counselling", "nextVisit"]) {
+    assert.deepEqual(draft[field], { add: "", conflicts: [], unchanged: false, evidence: [] }, field);
+  }
+  // 話し手・数の直しが省かれていても読める
+  assert.deepEqual(normalizeVoiceTranscriptFixes({ chiefComplaint: { add: "x" } }), { speakerMap: {}, numberFixes: {} });
 });

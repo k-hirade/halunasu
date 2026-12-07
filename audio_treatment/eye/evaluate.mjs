@@ -6,7 +6,9 @@
 //                        録音中の区間の書き起こし → ［完了］（下書き 1 回。録音中の下書きはない）を本番と同じ voice.js で流す。
 //                        区間ごとの時間、［完了］から下書きまでの時間、費用を出す。区間は audio/segments/<slug>/ に置く。
 //   どちらの流れも、下書きの応答の話し手（speakerMap）と数の直し（numberFixes）を書き起こしに当て、左右の見張りも本番と同じにする。
-//   話者の採点は付け直した後（speakers）と、元の書き起こし（speakersRaw）の両方を出す。
+//   話者の採点は付け直した後（speakers）と、元の書き起こし（speakersRaw）の両方を出す。2026-12-07.3 からは書き起こしが
+//   役割（医/患/家/ス）を付け、番号は役割で決まる（医師 1・患者 2・家族 3・スタッフ 4）ので、speakersRaw は書き起こしだけの正しさ、
+//   speakers は下書きの speakerMap（違う行だけ）で直した後の正しさ。relabeled は下書きで話し手を付け直した行の数。
 //   --context MODE       架空のカルテ（scripts.json の context）を画面と同じ形で渡す。MODE:
 //                          none = 渡さない（既定）、do = 前回の記載を写した状態、memo = 医師のメモだけ、both = 写し＋メモ
 //                        採点: 写した文（Do）を下書きで繰り返していないか、メモを繰り返していないか、
@@ -22,11 +24,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
 const { createVoiceEngineFromEnv, parseDraftResponse, parseTranscript } = await import(join(root, "services/eye-api/src/voice-engine.js"));
 const { buildDraftRequest, buildTranscriptionRequest, mergeVoiceContext, transcriptionHints, VOICE_PROMPT_VERSION } = await import(join(root, "services/eye-api/src/voice-prompts.js"));
+const { completeSpeakerMap } = await import(join(root, "services/eye-api/src/voice.js"));
 const { cutAtSilences, replayRolling, yen } = await import(join(root, "services/eye-api/scripts/voice-rolling-replay.mjs"));
-const { applyVoiceTranscriptFixes, validateVoiceContext, VOICE_DRAFT_FIELDS } = await import(join(root, "packages/eye-contracts/src/index.js"));
+const { applyVoiceTranscriptFixes, validateVoiceContext, VOICE_DEFAULT_SPEAKER_ROLES, VOICE_DRAFT_FIELDS } = await import(join(root, "packages/eye-contracts/src/index.js"));
 const { guardVoiceDraftSides } = await import(join(root, "packages/eye-core/src/index.js"));
 
-// 付け直した後の番号（VOICE_ROLE_SPEAKERS と同じ）
+// 役割の番号（VOICE_ROLE_SPEAKERS と同じ。医師 1・患者 2・家族 3・スタッフ 4。台本の staff は 4 で採点する）
 const ROLE_NUMBER = { doctor: "1", patient: "2", family: "3", staff: "4" };
 const CONTEXT_MODES = ["none", "do", "memo", "both"];
 
@@ -93,12 +96,12 @@ async function wholeFile(scenario, context) {
   const transcribed = await generate(buildTranscriptionRequest({ audioBase64: audio.toString("base64"), mimeType: "audio/webm", hints: transcriptionHints(merged) }));
   const t1 = Date.now();
   const raw = parseTranscript(transcribed.text);
-  const drafted = await generate(buildDraftRequest({ transcript: raw, context: merged }));
+  const drafted = await generate(buildDraftRequest({ transcript: raw, speakerRoles: { ...VOICE_DEFAULT_SPEAKER_ROLES }, context: merged }));
   const t2 = Date.now();
   const parsed = parseDraftResponse(drafted.text, { lines: raw.map((line) => line.i) });
-  // 本番（voice.js の runDraft）と同じ: 左右の見張り、話し手・数の直しを書き起こしに当てる
+  // 本番（voice.js の runDraft）と同じ: 左右の見張り、話し手（違う行だけ → 全行に補う）・数の直しを書き起こしに当てる
   const draft = guardVoiceDraftSides(parsed.draft, merged.fields).draft;
-  const transcript = applyVoiceTranscriptFixes(raw, parsed.fixes);
+  const transcript = applyVoiceTranscriptFixes(raw, { ...parsed.fixes, speakerMap: completeSpeakerMap(raw, parsed.fixes.speakerMap, VOICE_DEFAULT_SPEAKER_ROLES) });
   const cost = yen(transcribed.usage || {}) + yen(drafted.usage || {});
   return { transcript, transcriptRaw: raw, draft, ms: { transcribe: t1 - t0, draft: t2 - t1 }, usage: { transcribe: transcribed.usage, draft: drafted.usage }, cost };
 }
@@ -162,7 +165,7 @@ for (const scenario of scenarios) {
   const draftKeys = Object.entries(scenario.keys.draft).flatMap(([field, patterns]) => patterns.filter((pattern) => !skipped.has(`${field}:${pattern}`)).map((pattern) => ({ field, pattern, ok: hit(merged(field), pattern) })));
   const addAll = VOICE_DRAFT_FIELDS.map((field) => draft[field]?.add || "").join("\n");
   const wrong = scenario.keys.mustNotAppear.filter((pattern) => hit(addAll, pattern));
-  // 話者: 台本の発言数と、話者番号の並び（医師=1、患者=2、家族=3）がどれだけ合うか
+  // 話者: 台本の発言数と、話者番号の並び（医師=1、患者=2、家族=3、スタッフ=4）がどれだけ合うか
   const expected = turns.turns.map((turn) => ROLE_NUMBER[turn.role]);
   const matchOf = (lines) => {
     const got = lines.map((line) => line.speaker);
@@ -170,13 +173,16 @@ for (const scenario of scenarios) {
   };
   const speakerMatch = matchOf(transcript);
   const speakerMatchRaw = matchOf(outcome.transcriptRaw || transcript);
+  // 下書きで話し手を付け直した行の数（元の書き起こしと番号が違う行）
+  const rawSpeakers = new Map((outcome.transcriptRaw || transcript).map((line) => [line.i, line.speaker]));
+  const relabeled = transcript.filter((line) => rawSpeakers.has(line.i) && rawSpeakers.get(line.i) !== line.speaker).length;
   const contextScore = scoreContext(scenario, draft, contextMode);
 
   const result = {
     slug: scenario.slug, segmented, context: contextMode, seconds: Number(turns.seconds.toFixed(1)), lines: { script: turns.turns.length, transcript: transcript.length },
     transcriptKeys: `${transcriptKeys.filter((key) => key.ok).length}/${transcriptKeys.length}`,
     draftKeys: `${draftKeys.filter((key) => key.ok).length}/${draftKeys.length}`,
-    wrong, speakers: `${speakerMatch}/${expected.length}`, speakersRaw: `${speakerMatchRaw}/${expected.length}`,
+    wrong, speakers: `${speakerMatch}/${expected.length}`, speakersRaw: `${speakerMatchRaw}/${expected.length}`, relabeled,
     contextScore,
     numberChecks: draft.numberChecks || {},
     ms: outcome.ms, usage: outcome.usage, yen: Number(outcome.cost.toFixed(2)), yenPer5min: Number((outcome.cost / turns.seconds * 300).toFixed(2)),
@@ -189,7 +195,7 @@ for (const scenario of scenarios) {
   const timing = segmented
     ? `区間 ${outcome.ms.segments.length + 1} 平均 ${average(outcome.ms.segments)}ms・録音中の下書き なし・［完了］→下書き ${outcome.ms.finishToDraft}ms`
     : `${outcome.ms.transcribe + outcome.ms.draft}ms`;
-  console.log(`  文字起こし ${result.transcriptKeys} 下書き ${result.draftKeys} 誤り ${wrong.length} 話者 ${result.speakers}（付け直す前 ${result.speakersRaw}）${timing} ${result.yen}円（5分換算 ${result.yenPer5min}円）`);
+  console.log(`  文字起こし ${result.transcriptKeys} 下書き ${result.draftKeys} 誤り ${wrong.length} 話者 ${result.speakers}（付け直す前 ${result.speakersRaw}・付け直し ${relabeled} 行）${timing} ${result.yen}円（5分換算 ${result.yenPer5min}円）`);
   if (contextScore) {
     const reported = contextScore.conflicts.filter((item) => item.reported).length;
     const kept = contextScore.conflicts.filter((item) => item.memoKept).length;

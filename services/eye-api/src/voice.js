@@ -6,7 +6,8 @@
 // POST /voice-sessions/:id/segments/:index/transcribe で書き起こしを頼む（録音中に進める）。
 // 下書きは［完了］（finish）で 1 回だけ作る（2026-12-07 の調整: 費用を抑えるため画面は録音中に頼まない）。
 // POST /voice-sessions/:id/draft はやり直し・手動用に残す。
-// 下書きの応答は、行ごとの話し手（speakerMap）と数の書き方の直し（numberFixes）も返す。これを書き起こしに当てて保存し
+// 区間の書き起こしは行ごとに役割（医/患/家/ス）を付け、番号は役割で決まる（1 医師・2 患者・3 家族・4 スタッフ。2026-12-07.3）。
+// 下書きの応答は、付け違えた行の話し手（speakerMap）と数の書き方の直し（numberFixes）も返す。これを書き起こしに当てて保存し
 // （transcript）、元の書き起こしは transcriptRaw に残す（監査用。画面へは返さない）。
 // 区切りのない古い録音（segmented なし）は、これまでどおり終了のときに全部をつないで書き起こす。
 import { createHash } from "node:crypto";
@@ -373,7 +374,8 @@ async function transcribeSegment(session, index, merged, deps) {
     const existing = latest.transcript || [];
     const room = Math.max(0, VOICE_MAX_TRANSCRIPT_LINES - existing.length);
     const start = existing.reduce((max, line) => Math.max(max, Number(line.i) + 1), 0);
-    const lines = parsed.slice(0, room).map((line, offset) => ({ i: start + offset, segment: index, speaker: line.speaker, text: line.text }));
+    // 役割の印の行は role も残す（番号は役割で決まっている）
+    const lines = parsed.slice(0, room).map((line, offset) => ({ i: start + offset, segment: index, speaker: line.speaker, ...(line.role ? { role: line.role } : {}), text: line.text }));
     return {
       usage,
       transcript: orderTranscript([...existing, ...lines]),
@@ -416,13 +418,15 @@ async function runDraft(session, merged, deps, { counted }) {
     const patch = { usage: addUsage(latest.usage, result.usage), draftCalls: (latest.draftCalls || 0) + (counted ? 1 : 0) };
     // もっと多くの行から作った下書きが先に入っていれば、そちらを残す
     if ((latest.draftBasedOn || 0) > basedOn) return patch;
-    // 話し手・数の直しを元の書き起こしに当てる（元は transcriptRaw に残す）。話し手を付け直したら番号は役割ごと（1 医師・2 患者・3 家族・4 スタッフ）
+    // 話し手・数の直しを元の書き起こしに当てる（元は transcriptRaw に残す）。話し手を付け直したら番号は役割ごと（1 医師・2 患者・3 家族・4 スタッフ）。
+    // speakerMap は付け違えた行だけなので、ほかの行は今の役割（話者の役割の表 → 行の役割）のまま番号をそろえる
     const raw = latest.transcriptRaw || latest.transcript || [];
+    const rolesRaw = latest.speakerRolesRaw || latest.speakerRoles || { ...VOICE_DEFAULT_SPEAKER_ROLES };
     const transcriptPatch = relabel
       ? {
         transcriptRaw: raw,
-        transcript: applyVoiceTranscriptFixes(raw, fixes),
-        speakerRolesRaw: latest.speakerRolesRaw || latest.speakerRoles || { ...VOICE_DEFAULT_SPEAKER_ROLES },
+        transcript: applyVoiceTranscriptFixes(raw, { ...fixes, speakerMap: completeSpeakerMap(raw, fixes.speakerMap, rolesRaw) }),
+        speakerRolesRaw: rolesRaw,
         ...(Object.keys(fixes.speakerMap).length ? { speakerRoles: Object.fromEntries(Object.entries(VOICE_ROLE_SPEAKERS).map(([role, speaker]) => [speaker, role])) } : {})
       }
       : {};
@@ -438,6 +442,18 @@ async function runDraft(session, merged, deps, { counted }) {
       promptVersion: VOICE_PROMPT_VERSION
     };
   });
+}
+
+// 下書きの話し手の直し（付け違えた行だけ）を全行の表にする。直しのない行は、話者の役割の表 → 行の役割の順で今の役割を使う。
+// 直しがなければ空（番号は変えない）。
+export function completeSpeakerMap(lines, speakerMap = {}, speakerRoles = {}) {
+  if (!Object.keys(speakerMap).length) return {};
+  const full = {};
+  for (const line of lines) {
+    const role = speakerMap[line.i] || speakerRoles?.[line.speaker] || line.role;
+    if (role) full[line.i] = role;
+  }
+  return full;
 }
 
 // 下書きの数値（視力・眼圧・屈折）と今日の検査値の照らし合わせ（監査用に下書きに残す。画面も同じ関数で計算する）
