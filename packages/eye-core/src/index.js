@@ -637,3 +637,4 @@ export * from "./reception.js";
 export * from "./reference-ranges.js";
 export * from "./voice-numbers.js";
 export * from "./voice-sides.js";
+export * from "./voice-repeats.js";

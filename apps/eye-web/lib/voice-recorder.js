@@ -285,7 +285,9 @@ function joinParts(parts, env, mimeType) {
 export function createVoiceRecorder({ api, transfer, encounterId, onChange = () => {}, env = globalThis, now = () => Date.now(), sleep = defaultSleep, getContext = () => undefined }) {
   const state = {
     phase: "idle", elapsedSec: 0, level: 0, levels: [], silent: false, micLabel: "", uploaded: 0, produced: 0, session: null, error: "", autoStopped: false, pending: 0,
-    segmented: false, lineCount: 0
+    segmented: false, lineCount: 0,
+    // Do カルテとして下書きを作るか（録音の窓で医師が選ぶ。既定はしない）。［完了］の時点の値を finish に送る
+    doChart: false
   };
   let stream = null;
   let recorder = null;
@@ -584,6 +586,7 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
         body: withContext({
           chunkCount: segmented ? sequencer.count() : nextIndex,
           durationSec: recordedDurationSec(clock, now()),
+          doChart: Boolean(state.doChart),
           // ［完了］から finish を送るまで（最後の区間の保存など）。処理時間の記録だけに使う
           ...(stoppedAtMs ? { stopToFinishMs: Math.max(0, Date.now() - stoppedAtMs) } : {})
         })
@@ -610,6 +613,8 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     cancel,
     // 送れなかった塊の再送・finish のやり直し
     retryFinish: () => (state.phase === "error" ? finish() : Promise.resolve(state.session)),
+    // Do カルテとして作るか（録音中・一時停止中に切り替えられる）
+    setDoChart: (value) => set({ doChart: Boolean(value) }),
     snapshot: () => ({ ...state }),
     get encounterId() { return encounterId; },
     get sessionId() { return state.session?.sessionId || ""; },

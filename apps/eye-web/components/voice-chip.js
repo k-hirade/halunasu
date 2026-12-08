@@ -336,6 +336,7 @@ export function VoiceChip({ encounterId, patientId, patientName, encounterDate, 
           onFinish={stopClick}
           onPause={() => recorderRef.current?.pause()}
           onResume={() => recorderRef.current?.resume()}
+          onDoChart={(value) => recorderRef.current?.setDoChart(value)}
           rec={rec}
         />
       );

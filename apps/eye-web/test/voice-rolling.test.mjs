@@ -258,7 +258,7 @@ test("区切りの録音: 無音で区切って送り、区切りごとに文字
   // stopToFinishMs は［完了］から finish を送るまでの実時間（記録だけ）
   const [finishMethod, finishPath, { stopToFinishMs, ...finishBody }] = calls.at(-1);
   assert.ok(Number.isInteger(stopToFinishMs) && stopToFinishMs >= 0);
-  assert.deepEqual([finishMethod, finishPath, finishBody], ["POST", "/v1/eye/voice-sessions/vs/finish", { chunkCount: 2, durationSec: 40, context }]);
+  assert.deepEqual([finishMethod, finishPath, finishBody], ["POST", "/v1/eye/voice-sessions/vs/finish", { chunkCount: 2, durationSec: 40, doChart: false, context }]);
   assert.equal(draftRequests, 0, "the draft is made once by finish, not by the web");
 });
 

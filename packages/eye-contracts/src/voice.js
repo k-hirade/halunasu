@@ -181,7 +181,9 @@ export function validateFinishVoiceSessionInput(input = {}) {
     if (!Number.isFinite(stopToFinishMs) || stopToFinishMs < 0 || stopToFinishMs > 10 * 60 * 1000) throw voiceValidationError("stopToFinishMs must be between 0 and 600000", "stopToFinishMs");
     stopToFinishMs = Math.round(stopToFinishMs);
   }
-  return { chunkCount, durationSec: Math.round(durationSec), ...(stopToFinishMs !== null ? { stopToFinishMs } : {}), context };
+  // Do カルテとして下書きを作るか（任意。録音の窓で医師が選ぶ。送られなければ false）
+  if (input.doChart !== undefined && typeof input.doChart !== "boolean") throw voiceValidationError("doChart must be a boolean", "doChart");
+  return { chunkCount, durationSec: Math.round(durationSec), ...(stopToFinishMs !== null ? { stopToFinishMs } : {}), ...(input.doChart !== undefined ? { doChart: input.doChart } : {}), context };
 }
 
 export function validateUpdateVoiceSessionInput(input = {}) {

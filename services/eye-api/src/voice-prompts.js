@@ -13,7 +13,7 @@ import { VOICE_CONTEXT_EYES, VOICE_DRAFT_FIELDS, VOICE_ROLE_SPEAKERS } from "../
 //   3 家族・4 スタッフ）。下書きの speakerMap は控えの直しとして残し、違う行だけを返させる。
 //   下書きの要求を小さくした: 空の欄・今と同じ前回は送らない、各欄は 300 字まで、処方・病名は名前だけ 15 件まで、指示を短く、
 //   応答は書くことのある欄だけ（ない欄は「足すものなし」）。
-export const VOICE_PROMPT_VERSION = "voice-2026-12-07.3";
+export const VOICE_PROMPT_VERSION = "voice-2026-12-08.1";
 
 // 書き起こしの話し手の印と役割（短い印を使う。古い番号の書き起こし・下書きの応答の「医師」なども読む）
 export const VOICE_ROLE_MARKS = Object.freeze({ doctor: "医", patient: "患", family: "家", staff: "ス" });
@@ -88,7 +88,6 @@ const DRAFT_SYSTEM = [
   "決まり:",
   "- 会話で話された内容だけ。言われていない病名・診断・治療・処方・検査を加えず、推測しない。",
   "- 今の記載にある内容は書かない（言い換え・要約も）。今の記載を消す・書き換える提案はしない。add は後ろに足す文だけ。",
-  "- 今の記載のうち前回と同じ部分は前回から写した文（基準）。変わったこと・新しく分かったことだけ書く。",
   "- 今の記載と食い違う内容（左右・数値・薬・回数・期間など）は add に書かず、直さず、conflicts に {\"text\":会話の内容,\"reason\":今の記載の何と違うか}。",
   "- 話題に出たが変わりがない欄は unchanged を true。",
   "- 数値・左右は会話のとおり。参考（年代・性別・検査値・病名・処方）は読み取りの助けだけで、直す・補う根拠にしない。",
@@ -97,6 +96,13 @@ const DRAFT_SYSTEM = [
   "話し手（医/患/家/ス）は短い区間ごとに付けたため誤りがある。内容から決め、違う行だけ speakerMap に {\"行番号\":\"医|患|家|ス\"}。",
   "数の書き方が崩れた行（丸4→0.4、マイナス1 5→-1.50）は numberFixes に {\"行番号\":\"数だけ直した行の全文\"}。数以外は変えない。欄の数もこの書き方。",
   "出力は JSON 1 つ。書くことのある欄だけ入れ、空の add・conflicts・evidence・speakerMap・numberFixes と false は省く。例: {\"speakerMap\":{\"3\":\"患\"},\"chiefComplaint\":{\"add\":\"…\",\"evidence\":[1]},\"findings\":{\"conflicts\":[{\"text\":\"…\",\"reason\":\"…\"}],\"evidence\":[4]},\"plan\":{\"unchanged\":true,\"evidence\":[5]}}"
+].join("\n");
+
+// 「Do カルテ：する」のときだけ足す決まり（2026-12-08。医師が録音の窓で選ぶ。選ばなければ前回の記載は送らない）
+const DRAFT_DO_RULE = [
+  "このカルテは Do カルテ（前回の記載を写して始めた）。前回の記載が土台:",
+  "- add は前回から変わったこと・新しく言われたことだけ。前回と同じ内容は言い換えも書かない。",
+  "- 前回の記載が今日は当てはまらなくなる会話（薬の中止・変更、左右・回数・期間の変更など）は add に書かず、必ず conflicts に（reason に前回の何が変わるか）。新しく加わること（薬の追加など）は add。"
 ].join("\n");
 
 // 行の話し手の印（医/患/家/ス）。役割は話者の役割の表（医師が直したもの）→ 行の役割 → 番号の決まり（1 医師・2 患者・3 家族・4 スタッフ）の順
@@ -175,11 +181,11 @@ export function buildDraftRequest({ transcript, speakerRoles = {}, context = {} 
     prescriptions.length ? `処方: ${prescriptions.join("、")}` : ""
   ].filter(Boolean).join("\n");
   return {
-    systemInstruction: { parts: [{ text: DRAFT_SYSTEM }] },
+    systemInstruction: { parts: [{ text: context.doChart ? `${DRAFT_SYSTEM}\n${DRAFT_DO_RULE}` : DRAFT_SYSTEM }] },
     contents: [{
       role: "user",
       parts: [{
-        text: [reference, chartSection(context.fields), `書き起こし:\n${lines}`].filter(Boolean).join("\n\n")
+        text: [reference, chartSection(context.fields, { doChart: Boolean(context.doChart) }), `書き起こし:\n${lines}`].filter(Boolean).join("\n\n")
       }]
     }],
     generationConfig: { ...VOICE_GENERATION_CONFIG, responseMimeType: "application/json" }
@@ -200,14 +206,14 @@ function namesOnly(items = []) {
   return [...new Set(names)].slice(0, VOICE_DRAFT_LIST_ITEMS);
 }
 
-// カルテの各欄の今の記載と前回の記載。空の欄は送らない。前回が今と同じなら「今と同じ」とだけ書く（前回から写した文だと分かるように）。
-// 長い文は 300 字まで（先頭と末尾を残し、中を「…（略）…」にする）。
-function chartSection(fields) {
+// カルテの各欄の今の記載（Do カルテなら前回の記載も）。空の欄は送らない。前回が今と同じなら「今と同じ」とだけ書く（前回から写した文だと分かるように）。
+// Do カルテでなければ前回の記載は送らない（今の記載だけを土台にする）。長い文は 300 字まで（先頭と末尾を残し、中を「…（略）…」にする）。
+function chartSection(fields, { doChart = false } = {}) {
   // 画面から文脈が届かなかったとき（古い画面・古い録音のやり直し）は、今の記載がないものとして会話の内容を書く
   if (!fields) return "カルテの今の記載: 渡されていない（話された内容を add に書く）";
   const blocks = VOICE_DRAFT_FIELDS.flatMap((field) => {
     const current = String(fields[field]?.current || "").trim();
-    const previous = String(fields[field]?.previous || "").trim();
+    const previous = doChart ? String(fields[field]?.previous || "").trim() : "";
     if (!current && !previous) return [];
     return [[
       `■${field}`,
@@ -216,7 +222,9 @@ function chartSection(fields) {
     ].join("\n")];
   });
   if (!blocks.length) return "カルテの今の記載: すべての欄が空";
-  return `カルテの今の記載（今=いま欄にある文、前回=前回の受診の同じ欄。ない欄は空）:\n${blocks.join("\n")}`;
+  return doChart
+    ? `カルテの今の記載（今=いま欄にある文、前回=前回の受診の同じ欄。ない欄は空）:\n${blocks.join("\n")}`
+    : `カルテの今の記載（今=いま欄にある文。ない欄は空）:\n${blocks.join("\n")}`;
 }
 
 // 長い文の中を略す（先頭 2/3・末尾 1/3 を残す。医師が書き足すのは末尾が多いため末尾も残す）。印を含めて limit 字まで

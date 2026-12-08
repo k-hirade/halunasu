@@ -25,8 +25,8 @@ const SEGMENTS = [
   ["1: 目薬は1日1回です。"]
 ];
 
-test("prompt version is bumped for role labels in the transcription and the smaller draft request", () => {
-  assert.equal(VOICE_PROMPT_VERSION, "voice-2026-12-07.3");
+test("prompt version is bumped for the Do chart flag", () => {
+  assert.equal(VOICE_PROMPT_VERSION, "voice-2026-12-08.1");
 });
 
 test("a segment is transcribed once: a repeated call returns the stored lines without calling the AI", async () => {
@@ -136,11 +136,11 @@ test("the chart context reaches the prompts (current / previous per field, presc
   assert.ok(!/右22|左16|0\.3 \(1\.2\)/u.test(hints), hints);
 
   const text = draft.contents[0].parts[0].text;
-  // 前回が今と同じ欄は「今と同じ」だけ、前回のない欄は前回の行なし、空の欄（今も前回もない）は送らない
-  assert.match(text, /■plan\n今: キサラタン 両眼 1日1回 継続\n前回: 今と同じ\n/u);
+  // Do カルテでなければ（録音中の下書き・既定）今の記載だけ。前回の記載は送らない。空の欄は送らない
+  assert.match(text, /■plan\n今: キサラタン 両眼 1日1回 継続\n\n書き起こし/u);
   assert.match(text, /■chiefComplaint\n今: ＊＊＊さん（＊＊＊、＊＊＊ 生）右眼のかすみの訴え\n■/u);
-  assert.match(text, /■nextVisit\n今: （空）\n前回: 4週後/u);
-  assert.ok(!/■(?:history|findings|assessment|counselling)/u.test(text), "empty fields are not sent");
+  assert.ok(!text.includes("前回"), "no previous without the Do flag");
+  assert.ok(!/■(?:history|findings|assessment|counselling|nextVisit)/u.test(text), "empty fields are not sent");
   // 処方・病名は名前だけ
   assert.match(text, /処方: キサラタン、ヒアレイン\n/u);
   assert.match(text, /検査値: 右眼 視力 0\.3 \(1\.2\) \/ 眼圧 22、左眼 視力 0\.7 \/ 眼圧 16/u);
@@ -154,7 +154,7 @@ test("the chart context reaches the prompts (current / previous per field, presc
   const system = draft.systemInstruction.parts[0].text;
   assert.match(system, /今の記載にある内容は書かない（言い換え・要約も）/u);
   assert.match(system, /今の記載を消す・書き換える提案はしない/u);
-  assert.match(system, /前回と同じ部分は前回から写した文（基準）/u);
+  assert.ok(!system.includes("Do カルテ"), "the Do rule is only for Do charts");
   assert.match(system, /言われていない病名・診断・治療・処方・検査を加えず/u);
   assert.match(system, /食い違う内容（左右・数値[^）]*）は add に書かず、直さず、conflicts/u);
   assert.match(system, /書くことのある欄だけ入れ/u);
@@ -170,6 +170,17 @@ test("the chart context reaches the prompts (current / previous per field, presc
   const audits = await stores.eyeStore.listAuditLogs(orgId);
   const payloads = JSON.stringify(audits.filter((entry) => entry.eventType.startsWith("eye.voice_")).map((entry) => entry.safePayload));
   assert.ok(!payloads.includes("鈴木") && !payloads.includes("キサラタン"));
+
+  // 「Do カルテ：する」で完了: 前回の記載（今と同じなら「今と同じ」・前回だけの欄も）と Do の決まりが入る
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 2, durationSec: 40, doChart: true, context }, doctor);
+  assert.equal(finished.statusCode, 200, JSON.stringify(finished.body));
+  assert.equal(finished.body.session.doChart, true);
+  const final = stores.voiceEngine.requests.at(-1);
+  const finalText = final.contents[0].parts[0].text;
+  assert.match(finalText, /■plan\n今: キサラタン 両眼 1日1回 継続\n前回: 今と同じ\n/u);
+  assert.match(finalText, /■nextVisit\n今: （空）\n前回: 4週後/u);
+  assert.match(final.systemInstruction.parts[0].text, /このカルテは Do カルテ（前回の記載を写して始めた）/u);
+  assert.match(final.systemInstruction.parts[0].text, /前回と同じ内容は言い換えも書かない/u);
 
   // 文脈の形が違えば 400（AI は呼ばない）
   const before = stores.voiceEngine.requests.length;

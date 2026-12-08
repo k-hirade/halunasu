@@ -34,7 +34,7 @@ import {
   VOICE_MAX_SEGMENT_BYTES,
   VOICE_ROLE_SPEAKERS
 } from "../../../packages/eye-contracts/src/index.js";
-import { checkVoiceNumbers, guardVoiceDraftSides } from "../../../packages/eye-core/src/index.js";
+import { checkVoiceNumbers, guardVoiceDraftRepeats, guardVoiceDraftSides } from "../../../packages/eye-core/src/index.js";
 import { japanDate } from "./dates.js";
 import { createId } from "./ids.js";
 import { addUsage, parseDraftResponse, parseTranscript } from "./voice-engine.js";
@@ -213,7 +213,7 @@ export async function handleVoiceRoute({ method, parts, url, input, context, eye
   // 区切り録音は、まだ書き起こしていない区間だけを書き起こし、最後の下書きを作る。
   if (method === "POST" && parts.length === 5 && parts[4] === "finish") {
     write();
-    const { chunkCount, durationSec, stopToFinishMs, context: webContext } = validateFinishVoiceSessionInput(input.body || {});
+    const { chunkCount, durationSec, stopToFinishMs, doChart = false, context: webContext } = validateFinishVoiceSessionInput(input.body || {});
     // 2 回目の終了（画面の再送など）は今の状態を返す
     if (current.status !== "recording") return ok({ session: sessionView(current) });
     const objects = await blobStore.listObjects(current.audioPrefix);
@@ -224,7 +224,7 @@ export async function handleVoiceRoute({ method, parts, url, input, context, eye
       error.details = { missing };
       throw error;
     }
-    const started = await saveSession(eyeStore, orgId, current, { status: "transcribing", chunkCount, durationSec, error: null }, now);
+    const started = await saveSession(eyeStore, orgId, current, { status: "transcribing", chunkCount, durationSec, doChart, error: null }, now);
     return ok({ session: sessionView(await runPipeline(started, deps, { webContext, stopToFinishMs, kind: "finish" })) });
   }
 
@@ -430,6 +430,8 @@ async function runDraft(session, merged, deps, { counted }) {
   }
   // 今の記載が片方の眼だけの欄で、反対の眼だけを書いた文は add に入れず要確認へ移す（決まった規則。AI の指示の取りこぼしを防ぐ）
   draft = guardVoiceDraftSides(draft, merged.fields).draft;
+  // 今の記載（Do カルテなら前回の記載も）と同じ文は add から外す（決まった規則。AI の繰り返しを防ぐ）
+  draft = guardVoiceDraftRepeats(draft, merged.fields, { doChart: merged.doChart }).draft;
   const numberChecks = draftNumberChecks(draft, merged.examValues);
   if (Object.keys(numberChecks).length) draft.numberChecks = numberChecks;
   const relabel = Object.keys(fixes.speakerMap).length > 0 || Object.keys(fixes.numberFixes).length > 0;
@@ -509,7 +511,8 @@ async function chartContext({ eyeStore, platformStore, orgId }, session, webCont
     examValues: Object.values(examValues).some((sides) => sides.R || sides.L) ? examValues : null,
     prescriptions: [...new Set((content.prescriptions || []).map((item) => String(item?.name || "").trim()).filter(Boolean))].slice(0, 30)
   };
-  return mergeVoiceContext(server, redactVoiceContext(webContext, patient || {}));
+  // Do カルテ（録音の窓で医師が選んだもの）。下書きの指示と、前回と同じ文を消す見張りに使う
+  return { ...mergeVoiceContext(server, redactVoiceContext(webContext, patient || {})), doChart: Boolean(session.doChart) };
 }
 
 // まだ書き起こしていない区間（0 〜 chunkCount-1）

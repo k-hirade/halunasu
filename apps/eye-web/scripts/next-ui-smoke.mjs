@@ -3172,6 +3172,11 @@ async function runVoiceFlow() {
       return;
     }
     assert.match(await panel.locator(".voice-rec-save").innerText(), /話の区切りで保存/u);
+    // Do カルテ（既定はしない）。録音中に「する」へ切り替えると、完了の時点の値で下書きを作る
+    const doGroup = panel.getByRole("radiogroup", { name: "Do カルテ" });
+    assert.equal(await doGroup.getByRole("radio", { name: "しない" }).getAttribute("aria-checked"), "true", "Do chart defaults to off");
+    await doGroup.getByRole("radio", { name: "する" }).click();
+    assert.equal(await doGroup.getByRole("radio", { name: "する" }).getAttribute("aria-checked"), "true");
     await page.waitForTimeout(2500);
     assert.match(await panel.locator(".voice-rec-time").innerText(), /^00:0[1-9]\s*\/\s*20:00$/u, "the panel shows elapsed / 20:00");
     assert.match(await recording.innerText(), /00:0[1-9]/u, "the chip shows the elapsed time");
@@ -3245,6 +3250,8 @@ async function runVoiceFlow() {
     const before = (await callApi(page, "GET", sessionsPath)).sessions[0];
     assert.equal(before.status, "ready");
     assert.equal(before.encounterId, encounterId);
+    assert.equal(before.doChart, true, "the Do chart choice reaches the session");
+    assert.match(await panel.locator(".voice-do-made").innerText(), /Do カルテとして作成/u);
     // 下書きはサーバーの finish が 1 回だけ作る（画面は /draft を呼ばない）
     assert.deepEqual(draftRequests, [], "the web never calls /draft; finish makes the draft once");
     assert.equal(before.draftRevision, 1, "one draft, made by finish");
