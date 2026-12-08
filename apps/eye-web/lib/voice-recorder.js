@@ -527,11 +527,13 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
   };
 
   // 止めて、残りを送り、文字起こし・下書きを頼む（同じ録音に何度呼んでも 1 回だけ動く。一時停止中からも止められる）
+  let stoppedAtMs = 0;
   function stop({ auto = false } = {}) {
     if (stopping) return stopping;
     if (state.phase !== "recording" && state.phase !== "paused") return Promise.resolve(state.session);
     stopping = (async () => {
       clock = pauseClock(clock, now());
+      stoppedAtMs = Date.now();
       // 録音しながらの文字起こしは、まだ始めていないものを捨てる（finish が残りの文字起こしと下書きをまとめてする）
       rolling.drop();
       set({ phase: "uploading", autoStopped: auto, elapsedSec: clock.accumulatedMs / 1000, level: 0, silent: false });
@@ -579,7 +581,12 @@ export function createVoiceRecorder({ api, transfer, encounterId, onChange = () 
     try {
       const payload = await api(sessionPath("/finish"), {
         method: "POST",
-        body: withContext({ chunkCount: segmented ? sequencer.count() : nextIndex, durationSec: recordedDurationSec(clock, now()) })
+        body: withContext({
+          chunkCount: segmented ? sequencer.count() : nextIndex,
+          durationSec: recordedDurationSec(clock, now()),
+          // ［完了］から finish を送るまで（最後の区間の保存など）。処理時間の記録だけに使う
+          ...(stoppedAtMs ? { stopToFinishMs: Math.max(0, Date.now() - stoppedAtMs) } : {})
+        })
       });
       set({ phase: "done", session: payload.session });
     } catch (error) {

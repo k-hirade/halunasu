@@ -151,7 +151,9 @@ test("録音: 始める → 30 秒ごとの塊を送る → 止める → 残り
     ["https://storage.example/1", "PUT", "audio/webm", "c1"],
     ["https://storage.example/2", "PUT", "audio/webm", "last"]
   ]);
-  assert.deepEqual(calls.at(-1), ["POST", "/v1/eye/voice-sessions/vs1/finish", { chunkCount: 3, durationSec: 65 }]);
+  const [finishMethod, finishPath, { stopToFinishMs, ...finishBody }] = calls.at(-1);
+  assert.ok(Number.isInteger(stopToFinishMs) && stopToFinishMs >= 0, "stopToFinishMs is recorded");
+  assert.deepEqual([finishMethod, finishPath, finishBody], ["POST", "/v1/eye/voice-sessions/vs1/finish", { chunkCount: 3, durationSec: 65 }]);
   assert.deepEqual(tracks, ["stopped"], "the microphone is released");
   assert.deepEqual([...new Set(states)], ["starting", "recording", "uploading", "transcribing", "done"]);
   assert.equal(recorder.snapshot().phase, "done");
@@ -362,7 +364,8 @@ test("録音: 一時停止 → 再開。止めていた時間は finish の長�
   assert.equal(recorder.snapshot().elapsedSec, 65);
   clock = 900_000;
   await recorder.stop();
-  assert.deepEqual(finishes, [{ chunkCount: 1, durationSec: 65 }]);
+  // stopToFinishMs（［完了］から finish までの実時間。記録だけ）は比べない
+  assert.deepEqual(finishes.map(({ stopToFinishMs, ...body }) => body), [{ chunkCount: 1, durationSec: 65 }]);
   assert.equal(recorder.snapshot().phase, "done");
 });
 

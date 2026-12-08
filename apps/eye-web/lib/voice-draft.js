@@ -136,6 +136,22 @@ export function numberWarningText(warning = {}) {
   return `「${shown}」検査の値と違います（検査：${eye ? `${eye} ` : ""}${warning.examValue ?? ""}）`;
 }
 
+// 数値の警告を短くまとめる（同じ種類は 1 行に）。「検査の欄に記録がない」ものは数値を並べて 1 行、値が違うものは 1 つずつ。
+export function numberWarningLines(warnings = []) {
+  const missing = warnings.filter((warning) => warning.status === "missing");
+  const others = warnings.filter((warning) => warning.status !== "missing");
+  const lines = others.map(numberWarningText);
+  if (missing.length === 1) lines.push(numberWarningText(missing[0]));
+  if (missing.length > 1) {
+    const shown = missing.map((warning) => {
+      const eye = warning.eye === "R" ? "右" : warning.eye === "L" ? "左" : "";
+      return `${eye ? `${eye} ` : ""}${warning.text ?? ""}`;
+    });
+    lines.push(`検査の欄に記録がありません：${shown.join("・")}`);
+  }
+  return lines;
+}
+
 // 取り込める欄（文があるもの）のキー
 export function importableFields(draft) {
   return VOICE_DRAFT_FIELDS.filter((field) => draftText(draft, field.key)).map((field) => field.key);
@@ -152,6 +168,20 @@ export function evidenceLines(session, key) {
 export function speakerLabel(speaker, roles = {}) {
   const role = SPEAKER_ROLES.find((item) => item.value === roles?.[speaker]);
   return role ? role.label : `話者${speaker}`;
+}
+
+// 話者の一覧（出てきた順）。行の数と最初の発言を付ける（どの声かを見分けるため）。
+// 番号は役割ごとに決まっている（1 医師・2 患者・3 家族・4 スタッフ）ので飛ぶことがある。画面では出てきた順に 声A・声B… と呼ぶ。
+export function speakerSummary(transcript = []) {
+  const map = new Map();
+  for (const line of transcript) {
+    const speaker = String(line.speaker || "");
+    if (!speaker) continue;
+    const item = map.get(speaker) || { speaker, lines: 0, first: String(line.text || "") };
+    item.lines += 1;
+    map.set(speaker, item);
+  }
+  return [...map.values()].map((item, index) => ({ ...item, name: `声${String.fromCharCode(65 + (index % 26))}` }));
 }
 
 // 文字起こしに出てくる話者（"1"・"2"・"3" の順）

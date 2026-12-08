@@ -261,10 +261,21 @@ test("finish transcribes only the segments not yet transcribed, then makes one f
   assert.equal(missing.statusCode, 409);
   assert.deepEqual(missing.body.details.missing, [3]);
 
-  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 3, durationSec: 70, context }, doctor);
+  const finished = await request(stores, "POST", `/v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount: 3, durationSec: 70, stopToFinishMs: 600, context }, doctor);
   assert.equal(finished.statusCode, 200, JSON.stringify(finished.body));
   const ready = finished.body.session;
   assert.equal(ready.status, "ready");
+  // 処理時間の記録: 区間ごと（録音中・完了のあと）と、完了から下書きまで
+  assert.deepEqual(Object.keys(ready.timings.segments).sort(), ["0", "1", "2"]);
+  assert.equal(ready.timings.segments[0].phase, "recording");
+  assert.equal(ready.timings.segments[2].phase, "finish");
+  assert.ok(Number.isInteger(ready.timings.segments[1].ms) && ready.timings.segments[1].bytes > 0);
+  const timing = ready.timings.finish;
+  assert.equal(timing.kind, "finish");
+  assert.equal(timing.segmentsAtFinish, 2);
+  assert.equal(timing.stopToFinishMs, 600);
+  assert.equal(timing.totalMs, 600 + timing.serverMs);
+  assert.ok(timing.serverMs >= timing.transcribeMs + timing.draftMs);
   assert.deepEqual(ready.transcribedSegments, [0, 1, 2]);
   assert.equal(ready.transcript.length, 5);
   assert.equal(ready.draftRevision, 2);

@@ -174,7 +174,14 @@ export function validateFinishVoiceSessionInput(input = {}) {
     error.name = "VoiceTooLongError";
     throw error;
   }
-  return { chunkCount, durationSec: Math.round(durationSec), context };
+  // 画面で［完了］を押してから finish を送るまでの時間（任意。処理時間の記録だけに使う）
+  let stopToFinishMs = null;
+  if (input.stopToFinishMs !== undefined && input.stopToFinishMs !== null) {
+    stopToFinishMs = Number(input.stopToFinishMs);
+    if (!Number.isFinite(stopToFinishMs) || stopToFinishMs < 0 || stopToFinishMs > 10 * 60 * 1000) throw voiceValidationError("stopToFinishMs must be between 0 and 600000", "stopToFinishMs");
+    stopToFinishMs = Math.round(stopToFinishMs);
+  }
+  return { chunkCount, durationSec: Math.round(durationSec), ...(stopToFinishMs !== null ? { stopToFinishMs } : {}), context };
 }
 
 export function validateUpdateVoiceSessionInput(input = {}) {

@@ -5,8 +5,9 @@ import { ChevronIcon, MicIcon } from "./chart-icons";
 import { ConfirmBox } from "./modal";
 import { formatDate } from "../lib/format";
 import { formatElapsed, MAX_RECORDING_SEC } from "../lib/voice-recorder";
+import { useFloatingPanel } from "../lib/voice-panel-rect";
 import {
-  doctorEditBase, doctorEditText, draftField, draftText, effectiveDraft, evidenceLines, hasNewerDraft, isStaleSession, mergeImported, nextVisitPlan, numberWarningText, speakerLabel, speakersOf,
+  doctorEditBase, doctorEditText, draftField, draftText, effectiveDraft, evidenceLines, hasNewerDraft, isStaleSession, mergeImported, nextVisitPlan, numberWarningLines, speakerLabel, speakerSummary,
   SPEAKER_ROLES, unchangedFields, VOICE_DRAFT_FIELDS, voiceSteps
 } from "../lib/voice-draft";
 import { checkVoiceNumbers } from "@halunasu/eye-core";
@@ -18,11 +19,17 @@ import { FLAG_LABELS, flagSegments } from "../lib/voice-flags";
 // 文字起こしの途中経過（文）は出さない。録音しながら文字起こしするとき（2026-12）は、できた行の数だけを小さく出す。
 const WORKING = new Set(["transcribing", "drafting"]);
 
+// 窓を引っぱって大きさを変える縁と角（右下基準の窓。lib/voice-panel-rect.js）
+const RESIZE_EDGES = ["top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"];
+
 // 窓の枠。見出しの右の［たたむ］は録音を止めない（Esc も同じ。components/voice-chip.js）
+// 見出しを引っぱると動かせる。縁・角を引っぱると大きさを変えられる（決まった範囲の中）。見出しのダブルクリックで元の位置と大きさに戻す。
 export function VoicePanel({ panelRef, title, tone = "", onCollapse, children }) {
+  const floating = useFloatingPanel();
   return (
-    <section aria-labelledby="voice-panel-title" className={`voice-panel${tone ? ` is-${tone}` : ""}`} id="voice-panel" ref={panelRef} role="region">
-      <header className="voice-panel-head">
+    <section aria-labelledby="voice-panel-title" className={`voice-panel${tone ? ` is-${tone}` : ""}${floating.movable ? " is-movable" : ""}`} id="voice-panel" ref={panelRef} role="region" style={floating.style}>
+      {floating.movable ? RESIZE_EDGES.map((edge) => <span aria-hidden="true" className={`voice-resize is-${edge}`} key={edge} onPointerDown={floating.startResize(edge)} />) : null}
+      <header className="voice-panel-head" onDoubleClick={floating.reset} onPointerDown={floating.startMove} title={floating.movable ? "引っぱって動かせます（ダブルクリックで元の位置）" : undefined}>
         <h2 id="voice-panel-title">{title}</h2>
         <button aria-label="録音の窓をたたむ" className="btn btn-ghost voice-panel-collapse" onClick={onCollapse} title="たたむ（Esc）" type="button">
           <ChevronIcon dir="down" size={18} />
@@ -63,8 +70,8 @@ export function VoiceRecordingView({ rec, onPause, onResume, onCancel, onFinish 
         <VoiceWaveform levels={paused ? [] : rec.levels} />
         <p className="voice-rec-meta small">
           <span className="voice-rec-mic"><MicIcon size={14} /><span>{rec.micLabel || "マイク"}</span></span>
-          <span className={uploaded < produced ? "voice-rec-save is-pending" : "voice-rec-save"}>
-            {produced ? `${uploaded < produced ? "保存中" : "✓ 保存済み"} ${uploaded}/${produced}` : rec.segmented ? "話の区切りで保存" : "30秒ごとに保存"}
+          <span className={uploaded < produced ? "voice-rec-save is-pending" : "voice-rec-save"} title="録音は話の区切り（30〜45秒）ごとにサーバーへ保存し、そのつど裏で文字に起こします">
+            {produced ? (uploaded < produced ? `音声を保存中（${uploaded}/${produced}区切り）` : `✓ 音声 ${produced}区切り 保存済み`) : rec.segmented ? "話の区切りで保存" : "30秒ごとに保存"}
           </span>
           {rec.lineCount ? <span className="voice-rec-lines">話した内容（{rec.lineCount}行）</span> : null}
         </p>
@@ -165,7 +172,7 @@ export function VoiceDraftView({ session, content, exam, encounterId, patientNam
   const mismatch = Boolean(session.encounterId && session.encounterId !== encounterId);
   const roles = session.speakerRoles || {};
   const transcript = session.transcript || [];
-  const speakers = speakersOf(transcript);
+  const speakers = speakerSummary(transcript);
   const weeksOffer = String(flat.nextVisit || "").trim() ? nextVisitPlan(flat.nextVisit, content || {}).weeks : null;
 
   // 直した文を送る（まとめて 1 回の PATCH）。失敗しても取り込みには直した文を使う
@@ -248,7 +255,7 @@ export function VoiceDraftView({ session, content, exam, encounterId, patientNam
                 const text = flat[field.key] || "";
                 const fresh = !done && hasNewerDraft({ touched, base: bases[field.key], add: item.add });
                 const edited = touched && text !== item.add;
-                const warnings = text.trim() ? checkVoiceNumbers(text, exam || {}) : [];
+                const warnings = text.trim() ? numberWarningLines(checkVoiceNumbers(text, exam || {})) : [];
                 const lines = evidenceLines(session, field.key);
                 const inputId = `voice-edit-${field.key}`;
                 return (
@@ -280,7 +287,7 @@ export function VoiceDraftView({ session, content, exam, encounterId, patientNam
                     ) : null}
                     {warnings.length && !done ? (
                       <ul aria-label={`${field.label}の数値の確認`} className="voice-warnings small">
-                        {warnings.map((warning, index) => <li key={index}><span aria-hidden="true">⚠ </span>{numberWarningText(warning)}</li>)}
+                        {warnings.map((warning, index) => <li key={index}><span aria-hidden="true">⚠ </span>{warning}</li>)}
                       </ul>
                     ) : null}
                     {item.conflicts.length ? (
@@ -298,7 +305,7 @@ export function VoiceDraftView({ session, content, exam, encounterId, patientNam
                     ) : null}
                     {lines.length ? (
                       <ul aria-label={`${field.label}の根拠`} className="voice-evidence muted small">
-                        {lines.map((line) => <li key={line.i}><span className="voice-speaker">{speakerLabel(line.speaker, roles)}</span>{line.text}</li>)}
+                        {lines.map((line) => <li key={line.i}><span className="voice-speaker">{speakerLabel(line.speaker, roles)}：</span>{line.text}</li>)}
                       </ul>
                     ) : null}
                   </section>
@@ -310,24 +317,26 @@ export function VoiceDraftView({ session, content, exam, encounterId, patientNam
             ) : null}
           </>
         ) : null}
-        {speakers.length ? (
-          <div className="voice-speakers">
-            {speakers.map((speaker) => (
-              <label className="small" key={speaker}>
-                話者{speaker}
-                <select aria-label={`話者${speaker}の役割`} className="input" disabled={busy} onChange={(event) => run(() => onPatch({ speakerRoles: { ...roles, [speaker]: event.target.value } }))} value={roles[speaker] || ""}>
-                  <option value="">未設定</option>
-                  {SPEAKER_ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-                </select>
-              </label>
-            ))}
-          </div>
-        ) : null}
         {transcript.length ? (
           <details className="voice-transcript">
             <summary>文字起こし（{transcript.length}行）</summary>
+            {speakers.length ? (
+              <div aria-label="話した人" className="voice-speakers" role="group">
+                <p className="small muted">話した人（AIの見立て）。違うときだけ直してください。</p>
+                {speakers.map((item) => (
+                  <label className="voice-speaker-row small" key={item.speaker} title={item.first}>
+                    <span className="voice-speaker-name">{item.name}</span>
+                    <span className="voice-speaker-first muted">「{item.first}」（{item.lines}行）</span>
+                    <select aria-label={`${item.name}の役割`} className="input" disabled={busy} onChange={(event) => run(() => onPatch({ speakerRoles: { ...roles, [item.speaker]: event.target.value } }))} value={roles[item.speaker] || ""}>
+                      <option value="">未設定</option>
+                      {SPEAKER_ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            ) : null}
             <ol>
-              {transcript.map((line) => <li key={line.i}><span className="voice-speaker">{speakerLabel(line.speaker, roles)}</span>{line.text}</li>)}
+              {transcript.map((line) => <li key={line.i}><span className="voice-speaker">{speakerLabel(line.speaker, roles)}：</span>{line.text}</li>)}
             </ol>
           </details>
         ) : null}
