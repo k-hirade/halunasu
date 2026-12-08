@@ -3254,13 +3254,15 @@ async function runVoiceFlow() {
     await panel.locator(".voice-patient").filter({ hasText: "音声 試験" }).waitFor();
     const fields = panel.locator(".voice-field");
     assert.ok(await fields.count() > 0, "the fake engine returns at least one draft field");
-    // 話者の役割を変えると保存される
-    const roleSelect = panel.getByLabel("話者1の役割");
+    // 話者の役割を変えると保存される（話した人の一覧は「文字起こし」を開いた中。出てきた順に 声A・声B…）
+    const transcriptToggle = panel.locator(".voice-transcript > summary");
+    if (await transcriptToggle.count()) await transcriptToggle.click();
+    const roleSelect = panel.getByLabel("声Aの役割");
     if (await roleSelect.count()) {
       await roleSelect.selectOption("doctor");
       await page.waitForFunction(async (path) => {
         const response = await fetch(`/api/eye${path}`, { credentials: "include" });
-        return (await response.json()).sessions?.[0]?.speakerRoles?.["1"] === "doctor";
+        return Object.values((await response.json()).sessions?.[0]?.speakerRoles || {}).includes("doctor");
       }, sessionsPath);
     }
     // 1 欄だけ直して取り込む（取り込むのは直した文。PATCH に edits を添える）→ 取り込み済み

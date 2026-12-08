@@ -213,7 +213,7 @@ export async function handleVoiceRoute({ method, parts, url, input, context, eye
   // 区切り録音は、まだ書き起こしていない区間だけを書き起こし、最後の下書きを作る。
   if (method === "POST" && parts.length === 5 && parts[4] === "finish") {
     write();
-    const { chunkCount, durationSec, context: webContext } = validateFinishVoiceSessionInput(input.body || {});
+    const { chunkCount, durationSec, stopToFinishMs, context: webContext } = validateFinishVoiceSessionInput(input.body || {});
     // 2 回目の終了（画面の再送など）は今の状態を返す
     if (current.status !== "recording") return ok({ session: sessionView(current) });
     const objects = await blobStore.listObjects(current.audioPrefix);
@@ -225,7 +225,7 @@ export async function handleVoiceRoute({ method, parts, url, input, context, eye
       throw error;
     }
     const started = await saveSession(eyeStore, orgId, current, { status: "transcribing", chunkCount, durationSec, error: null }, now);
-    return ok({ session: sessionView(await runPipeline(started, deps, { webContext })) });
+    return ok({ session: sessionView(await runPipeline(started, deps, { webContext, stopToFinishMs, kind: "finish" })) });
   }
 
   // 失敗したものをやり直す（保管している音声から）: POST /voice-sessions/:id/retry { context? }
@@ -240,7 +240,7 @@ export async function handleVoiceRoute({ method, parts, url, input, context, eye
       : current.transcript?.length > 0;
     if (!resumeDraft && current.audioDeletedAt) throw voiceError("VoiceAudioDeletedError", 409, "音声が削除されているため、やり直せません。");
     const started = await saveSession(eyeStore, orgId, current, { status: resumeDraft ? "drafting" : "transcribing", error: null }, now);
-    return ok({ session: sessionView(await runPipeline(started, deps, { webContext })) });
+    return ok({ session: sessionView(await runPipeline(started, deps, { webContext, kind: "retry" })) });
   }
 
   // 話者の役割・医師の直し・取り込み／破棄: PATCH /voice-sessions/:id { speakerRoles?, edits?, status?, importedFields? }
@@ -304,27 +304,41 @@ export async function handleVoiceRoute({ method, parts, url, input, context, eye
 
 // 文字起こし → 下書き。各段階で状態を保存し（再読み込みで進み具合・結果が見える）、失敗は failed とエラーのコードだけを残す。
 // 区切り録音は、まだ書き起こしていない区間だけを順に書き起こす。
-export async function runPipeline(session, deps, { webContext = null } = {}) {
+// 処理時間（ms）は timings.finish に残す（stopToFinishMs は画面で［完了］を押してから finish を送るまで＝最後の区間の保存など）。
+export async function runPipeline(session, deps, { webContext = null, stopToFinishMs = null, kind = "finish" } = {}) {
   const { eyeStore, voiceEngine, orgId, now, audit } = deps;
   let current = session;
   let step = current.status === "drafting" ? "draft" : "transcribe";
+  const startedMs = Date.now();
+  const timing = { kind, startedAt: new Date(startedMs).toISOString(), ...(stopToFinishMs !== null ? { stopToFinishMs } : {}), contextMs: 0, transcribeMs: 0, draftMs: 0, segmentsAtFinish: 0 };
   try {
     const merged = await chartContext(deps, current, webContext);
+    timing.contextMs = Date.now() - startedMs;
     if (step === "transcribe") {
+      const transcribeStart = Date.now();
       if (current.segmented) {
-        for (const index of pendingSegments(current)) current = await transcribeSegment(current, index, merged, deps);
+        const pending = pendingSegments(current);
+        timing.segmentsAtFinish = pending.length;
+        for (const index of pending) current = await transcribeSegment(current, index, merged, deps, { phase: kind });
       } else {
         const audio = await readAudio(deps.blobStore, current);
         const result = await voiceEngine.generate(buildTranscriptionRequest({ audioBase64: audio.toString("base64"), mimeType: current.mimeType, hints: transcriptionHints(merged) }));
         const transcript = parseTranscript(result.text);
         current = await saveSession(eyeStore, orgId, current, { usage: addUsage(current.usage, result.usage), transcript }, now);
       }
+      timing.transcribeMs = Date.now() - transcribeStart;
       if (!current.transcript?.length) throw pipelineError("transcript_empty");
       current = await saveSession(eyeStore, orgId, current, { status: "drafting" }, now);
       step = "draft";
     }
+    const draftStart = Date.now();
     current = await runDraft(current, merged, deps, { counted: false });
-    current = await updateLatest(deps, current.sessionId, () => ({ status: "ready", error: null }));
+    timing.draftMs = Date.now() - draftStart;
+    const doneMs = Date.now();
+    timing.serverMs = doneMs - startedMs;
+    timing.readyAt = new Date(doneMs).toISOString();
+    if (stopToFinishMs !== null) timing.totalMs = stopToFinishMs + timing.serverMs;
+    current = await updateLatest(deps, current.sessionId, (latest) => ({ status: "ready", error: null, timings: { ...(latest.timings || {}), finish: timing } }));
     await audit({
       eventType: "eye.voice_finished", targetType: "voice_session", targetId: current.sessionId, patientId: current.patientId,
       safePayload: { durationSec: current.durationSec, inputTokens: current.usage.inputTokens, audioTokens: current.usage.audioTokens, outputTokens: current.usage.outputTokens }
@@ -341,8 +355,10 @@ export async function runPipeline(session, deps, { webContext = null } = {}) {
 }
 
 // 1 区間を書き起こして、区間の番号を付けて書き起こしに足す。行は「区間の番号 → 区間の中の順」に並べ、i は付けたら変えない。
-async function transcribeSegment(session, index, merged, deps) {
+// phase: "recording"（録音中に頼まれた）・"finish"（完了のあと）・"retry"。かかった時間は timings.segments[区間] に残す。
+async function transcribeSegment(session, index, merged, deps, { phase = "recording" } = {}) {
   const { blobStore, voiceEngine } = deps;
+  const startedMs = Date.now();
   const path = `${session.audioPrefix}${voiceChunkFileName(index, session.mimeType)}`;
   const audio = await blobStore.readObject(path).catch((error) => {
     if (error?.statusCode === 404 || error?.code === 404) {
@@ -367,10 +383,12 @@ async function transcribeSegment(session, index, merged, deps) {
     hints: transcriptionHints(merged)
   }));
   const parsed = parseTranscript(result.text);
+  const segmentTiming = { phase, ms: Date.now() - startedMs, at: new Date().toISOString(), bytes: audio.length, inputTokens: Number(result.usage?.inputTokens) || 0, outputTokens: Number(result.usage?.outputTokens) || 0 };
   return updateLatest(deps, session.sessionId, (latest) => {
     const usage = addUsage(latest.usage, result.usage);
     // 同時に同じ区間が書き起こされていれば、先のものを残す（使った量だけ足す）
     if (segmentDone(latest, index)) return { usage };
+    const timings = { ...(latest.timings || {}), segments: { ...(latest.timings?.segments || {}), [index]: segmentTiming } };
     const existing = latest.transcript || [];
     const room = Math.max(0, VOICE_MAX_TRANSCRIPT_LINES - existing.length);
     const start = existing.reduce((max, line) => Math.max(max, Number(line.i) + 1), 0);
@@ -378,6 +396,7 @@ async function transcribeSegment(session, index, merged, deps) {
     const lines = parsed.slice(0, room).map((line, offset) => ({ i: start + offset, segment: index, speaker: line.speaker, ...(line.role ? { role: line.role } : {}), text: line.text }));
     return {
       usage,
+      timings,
       transcript: orderTranscript([...existing, ...lines]),
       // 下書きで話し手を付け直したあと（手動の下書きのあと）に届いた区間は、元の書き起こしにも足す
       ...(latest.transcriptRaw ? { transcriptRaw: orderTranscript([...latest.transcriptRaw, ...lines]) } : {}),

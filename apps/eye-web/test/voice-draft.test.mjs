@@ -130,3 +130,23 @@ test("止まった文字起こし: transcribing / drafting のまま 6 分を超
   assert.equal(isStaleSession(null, now), false);
 });
 
+
+test("数値の警告をまとめる・話者の一覧", async () => {
+  const { numberWarningLines, speakerSummary } = await import("../lib/voice-draft.js");
+  const lines = numberWarningLines([
+    { text: "22", eye: "R", status: "missing" },
+    { text: "16", eye: "L", status: "missing" },
+    { text: "21", eye: "R", examValue: "22", status: "mismatch" },
+    { text: "0.7", eye: "R", status: "missing" }
+  ]);
+  assert.deepEqual(lines, ["「右 21」検査の値と違います（検査：右 22）", "検査の欄に記録がありません：右 22・左 16・右 0.7"]);
+  assert.deepEqual(numberWarningLines([{ text: "18", eye: null, status: "missing" }]), ["「18」検査の欄に記録がありません"]);
+  assert.deepEqual(numberWarningLines([]), []);
+  const speakers = speakerSummary([
+    { i: 0, speaker: "1", text: "どうですか" },
+    { i: 1, speaker: "4", text: "眼圧は22です" },
+    { i: 2, speaker: "2", text: "少し霞みます" },
+    { i: 3, speaker: "1", text: "続けましょう" }
+  ]);
+  assert.deepEqual(speakers.map((item) => [item.name, item.speaker, item.lines, item.first]), [["声A", "1", 2, "どうですか"], ["声B", "4", 1, "眼圧は22です"], ["声C", "2", 1, "少し霞みます"]]);
+});

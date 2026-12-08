@@ -1158,9 +1158,43 @@ button.phrase-tile:hover:not(:disabled) {
   min-height: 0;
   position: fixed;
   right: 16px;
-  width: min(400px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   z-index: 46;
 }
+
+/* 動かせる窓（641px 以上）: 見出しを引っぱって動かす。縁・角を引っぱって大きさを変える（lib/voice-panel-rect.js） */
+.voice-panel.is-movable .voice-panel-head {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.voice-panel.is-movable .voice-panel-head:active {
+  cursor: grabbing;
+}
+
+.voice-resize {
+  position: absolute;
+  touch-action: none;
+  z-index: 1;
+}
+
+.voice-resize.is-top,
+.voice-resize.is-bottom { height: 8px; left: 12px; right: 12px; cursor: ns-resize; }
+.voice-resize.is-top { top: -4px; }
+.voice-resize.is-bottom { bottom: -4px; }
+.voice-resize.is-left,
+.voice-resize.is-right { bottom: 12px; top: 12px; width: 8px; cursor: ew-resize; }
+.voice-resize.is-left { left: -4px; }
+.voice-resize.is-right { right: -4px; }
+.voice-resize.is-top-left,
+.voice-resize.is-top-right,
+.voice-resize.is-bottom-left,
+.voice-resize.is-bottom-right { height: 14px; width: 14px; }
+.voice-resize.is-top-left { cursor: nwse-resize; left: -5px; top: -5px; }
+.voice-resize.is-bottom-right { bottom: -5px; cursor: nwse-resize; right: -5px; }
+.voice-resize.is-top-right { cursor: nesw-resize; right: -5px; top: -5px; }
+.voice-resize.is-bottom-left { bottom: -5px; cursor: nesw-resize; left: -5px; }
 
 /* 暗室表示は影を背景の色で（文字色の影だと光って見える） */
 :root[data-theme="dark"] .voice-panel {
@@ -1360,7 +1394,7 @@ button.phrase-tile:hover:not(:disabled) {
 
 /* 窓が出ている間、トーストは窓の左に出す（窓のボタンを隠さない） */
 body:has(.voice-panel) .chart-toast-slot {
-  right: calc(min(400px, 100vw - 32px) + 28px);
+  right: calc(var(--voice-panel-right, 16px) + var(--voice-panel-w, min(480px, 100vw - 32px)) + 12px);
 }
 
 /* 640px 以下: 下からの引き出し（操作帯の上・画面の幅いっぱい）。トーストは窓の上に出す */
@@ -1524,23 +1558,36 @@ body:has(.voice-panel) .chart-toast-slot {
 
 .voice-speaker {
   color: var(--muted);
-  display: inline-block;
-  font-size: var(--fs-xs);
-  margin-right: 6px;
-  min-width: 3.5em;
+  font-weight: var(--fw-bold);
 }
 
+/* 話した人（文字起こしの中）: 1 人 1 行。声A「最初の発言」（行数）［役割］ */
 .voice-speakers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 10px;
 }
 
-.voice-speakers label {
+.voice-speakers > p {
+  margin: 0;
+}
+
+.voice-speaker-row {
   align-items: center;
-  display: inline-flex;
-  gap: 6px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr) 7.5em;
+}
+
+.voice-speaker-name {
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+
+.voice-speaker-first {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .voice-transcript summary {
