@@ -1352,6 +1352,29 @@ button.phrase-tile:hover:not(:disabled) {
   margin: 8px 0 0;
 }
 
+/* Do カルテ（する／しない）: 録音の窓の 1 行 */
+.voice-do {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.voice-do > span {
+  color: var(--muted);
+  margin-right: 4px;
+}
+
+.voice-do .btn.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.voice-do-made {
+  margin: -4px 0 8px;
+}
+
 /* 完了のあとの進み具合: ✓録音 → ●文字起こし → ○下書き */
 .voice-steps {
   display: flex;

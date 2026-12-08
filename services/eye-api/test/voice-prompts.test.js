@@ -116,7 +116,13 @@ test("chart section: empty fields are not sent, an identical previous is one sho
   fields.plan = { current: "点眼継続", previous: "点眼継続" };
   fields.history = { current: "", previous: "経過観察" };
   fields.findings = { current: "眼圧 右18\n視野 右上方低下", previous: "眼圧 右18" };
-  const text = buildDraftRequest({ transcript: [], context: { fields } }).contents[0].parts[0].text;
+  // Do カルテのときだけ前回の記載を送る（Do でなければ今の記載だけ）
+  const text = buildDraftRequest({ transcript: [], context: { fields, doChart: true } }).contents[0].parts[0].text;
+  const plain = buildDraftRequest({ transcript: [], context: { fields } });
+  assert.ok(!plain.contents[0].parts[0].text.includes("前回"), "no previous without the Do flag");
+  assert.ok(!/■history/u.test(plain.contents[0].parts[0].text), "a field with only the previous text is not sent without the Do flag");
+  assert.ok(!plain.systemInstruction.parts[0].text.includes("Do カルテ"));
+  assert.match(buildDraftRequest({ transcript: [], context: { fields, doChart: true } }).systemInstruction.parts[0].text, /このカルテは Do カルテ/u);
   assert.match(text, /■history\n今: （空）\n前回: 経過観察\n/u);
   assert.match(text, /■findings\n今: 眼圧 右18\n視野 右上方低下\n前回: 眼圧 右18\n/u);
   assert.match(text, /■plan\n今: 点眼継続\n前回: 今と同じ\n/u);

@@ -55,7 +55,7 @@ export function VoiceWaveform({ levels = [] }) {
 }
 
 // 録音中・一時停止中: 経過 / 上限、波形、マイクの名前、保存できた塊（区切り）、話した内容の行数、無音の警告、［一時停止｜再開］［中止］［完了］
-export function VoiceRecordingView({ rec, onPause, onResume, onCancel, onFinish }) {
+export function VoiceRecordingView({ rec, onPause, onResume, onCancel, onFinish, onDoChart }) {
   const paused = rec.phase === "paused";
   const cancelling = rec.phase === "cancelling";
   const produced = rec.produced || 0;
@@ -75,6 +75,23 @@ export function VoiceRecordingView({ rec, onPause, onResume, onCancel, onFinish 
           </span>
           {rec.lineCount ? <span className="voice-rec-lines">話した内容（{rec.lineCount}行）</span> : null}
         </p>
+        {onDoChart ? (
+          <div aria-label="Do カルテ" className="voice-do small" role="radiogroup">
+            <span>Do カルテ</span>
+            {[[true, "する"], [false, "しない"]].map(([value, label]) => (
+              <button
+                aria-checked={Boolean(rec.doChart) === value}
+                className={`btn btn-chip${Boolean(rec.doChart) === value ? " is-on" : ""}`}
+                disabled={cancelling}
+                key={label}
+                onClick={() => onDoChart(value)}
+                role="radio"
+                title={value ? "前回の記載を土台にして、変わったこと・新しく言われたことだけを下書きにします" : "会話の内容を下書きにします（いまカルテにある文は繰り返しません）"}
+                type="button"
+              >{label}</button>
+            ))}
+          </div>
+        ) : null}
         {rec.silent && !paused ? <p className="alert alert-warn voice-silence" role="alert">音が入っていません。マイクを確かめてください</p> : null}
       </div>
       <div className="voice-panel-actions">
@@ -234,6 +251,7 @@ export function VoiceDraftView({ session, content, exam, encounterId, patientNam
     <>
       <div className="voice-panel-body">
         <p className="voice-patient"><strong>{patientName || "（氏名なし）"}</strong> 様 ・ {formatDate(encounterDate)} のカルテ</p>
+        {typeof session.doChart === "boolean" ? <p className="voice-do-made small muted">{session.doChart ? "Do カルテとして作成（前回からの変化だけ）" : "Do なしで作成"}</p> : null}
         {mismatch ? <p className="alert alert-danger">この下書きは別のカルテの録音です。取り込めません。</p> : null}
         {error ? <p className="alert alert-danger" role="alert">{error}</p> : null}
         {failed ? (
