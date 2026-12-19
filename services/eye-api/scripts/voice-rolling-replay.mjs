@@ -166,9 +166,9 @@ export function createReplay({ engine, patient = {}, encounterContent = {}, onRe
       session = (await call("POST", `v1/eye/voice-sessions/${session.sessionId}/draft`, context ? { context } : {})).session;
       return session;
     },
-    async finish({ lastIndex, lastBytes, chunkCount, durationSec, context }) {
+    async finish({ lastIndex, lastBytes, chunkCount, durationSec, context, doChart }) {
       if (lastBytes) store(lastIndex, lastBytes);
-      session = (await call("POST", `v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount, durationSec, ...(context ? { context } : {}) })).session;
+      session = (await call("POST", `v1/eye/voice-sessions/${session.sessionId}/finish`, { chunkCount, durationSec, ...(typeof doChart === "boolean" ? { doChart } : {}), ...(context ? { context } : {}) })).session;
       return session;
     },
     get session() {
@@ -181,7 +181,7 @@ export function createReplay({ engine, patient = {}, encounterContent = {}, onRe
 
 // 区間を順に流す。録音中は区間ごとに書き起こすだけ（下書きは頼まない）。最後の区間は［完了］のあとに回す。
 // 戻り値: { session, steps: [{ kind, index?, ms, lines? }], finishMs, raw: { transcriptRaw } }
-export async function replayRolling({ engine, segments, context = null, patient = {}, encounterContent = {}, log = () => {} }) {
+export async function replayRolling({ engine, segments, context = null, doChart, patient = {}, encounterContent = {}, log = () => {} }) {
   const replay = createReplay({ engine, patient, encounterContent, onRetry: (attempt) => log(`  429: ${30 * (attempt + 1)} 秒待ってやり直します`) });
   await replay.start();
   const steps = [];
@@ -194,7 +194,7 @@ export async function replayRolling({ engine, segments, context = null, patient 
     log(`  区間 ${segment.index} (${segment.start.toFixed(1)}–${segment.end.toFixed(1)}s) 書き起こし ${Date.now() - t0}ms ${result.lines.length} 行`);
   }
   const t2 = Date.now();
-  const session = await replay.finish({ lastIndex: last.index, lastBytes: last.bytes, chunkCount: segments.length, durationSec: Math.round(last.end), context });
+  const session = await replay.finish({ lastIndex: last.index, lastBytes: last.bytes, chunkCount: segments.length, durationSec: Math.round(last.end), context, doChart });
   const finishMs = Date.now() - t2;
   log(`  ［完了］→ 下書きまで ${finishMs}ms（${session.status}${session.error ? ` ${session.error.code}` : ""}）`);
   const stored = replay.stored();

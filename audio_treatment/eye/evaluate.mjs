@@ -13,6 +13,8 @@
 //                          none = 渡さない（既定）、do = 前回の記載を写した状態、memo = 医師のメモだけ、both = 写し＋メモ
 //                        採点: 写した文（Do）を下書きで繰り返していないか、メモを繰り返していないか、
 //                        メモと会話の食い違いを要確認（conflicts）として出したか、食い違う会話の内容で add を書いていないか（メモを守ったか）。
+//   --do-chart           Do カルテ「する」として流す（前回の記載と Do の決まりを AI に渡し、前回と同じ文をプログラムで消す）。
+//                        付けなければ「しない」（画面の既定）。
 //   --audio-dir DIR      音声の置き場所（既定: このフォルダの audio/）
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,7 +29,7 @@ const { buildDraftRequest, buildTranscriptionRequest, mergeVoiceContext, transcr
 const { completeSpeakerMap } = await import(join(root, "services/eye-api/src/voice.js"));
 const { cutAtSilences, replayRolling, yen } = await import(join(root, "services/eye-api/scripts/voice-rolling-replay.mjs"));
 const { applyVoiceTranscriptFixes, validateVoiceContext, VOICE_DEFAULT_SPEAKER_ROLES, VOICE_DRAFT_FIELDS } = await import(join(root, "packages/eye-contracts/src/index.js"));
-const { guardVoiceDraftSides } = await import(join(root, "packages/eye-core/src/index.js"));
+const { guardVoiceDraftRepeats, guardVoiceDraftSides } = await import(join(root, "packages/eye-core/src/index.js"));
 
 // 役割の番号（VOICE_ROLE_SPEAKERS と同じ。医師 1・患者 2・家族 3・スタッフ 4。台本の staff は 4 で採点する）
 const ROLE_NUMBER = { doctor: "1", patient: "2", family: "3", staff: "4" };
@@ -45,6 +47,7 @@ if (!CONTEXT_MODES.includes(contextMode)) {
   process.exit(1);
 }
 const audioDir = option("audio-dir", join(here, "audio"));
+const doChart = argv.includes("--do-chart");
 const valueOptions = new Set(["--context", "--audio-dir"]);
 const selected = new Set(argv.filter((arg, index) => !arg.startsWith("--") && !valueOptions.has(argv[index - 1])));
 
@@ -91,7 +94,7 @@ function scenarioContext(scenario, mode) {
 // 区切りなし: 全体を 1 回で書き起こし → 下書き（終了のときの古い流れ）
 async function wholeFile(scenario, context) {
   const audio = readFileSync(join(audioDir, `${scenario.slug}.webm`));
-  const merged = mergeVoiceContext({}, context ? validateVoiceContext(context) : null);
+  const merged = { ...mergeVoiceContext({}, context ? validateVoiceContext(context) : null), doChart };
   const t0 = Date.now();
   const transcribed = await generate(buildTranscriptionRequest({ audioBase64: audio.toString("base64"), mimeType: "audio/webm", hints: transcriptionHints(merged) }));
   const t1 = Date.now();
@@ -100,7 +103,8 @@ async function wholeFile(scenario, context) {
   const t2 = Date.now();
   const parsed = parseDraftResponse(drafted.text, { lines: raw.map((line) => line.i) });
   // 本番（voice.js の runDraft）と同じ: 左右の見張り、話し手（違う行だけ → 全行に補う）・数の直しを書き起こしに当てる
-  const draft = guardVoiceDraftSides(parsed.draft, merged.fields).draft;
+  const sided = guardVoiceDraftSides(parsed.draft, merged.fields).draft;
+  const draft = guardVoiceDraftRepeats(sided, merged.fields, { doChart }).draft;
   const transcript = applyVoiceTranscriptFixes(raw, { ...parsed.fixes, speakerMap: completeSpeakerMap(raw, parsed.fixes.speakerMap, VOICE_DEFAULT_SPEAKER_ROLES) });
   const cost = yen(transcribed.usage || {}) + yen(drafted.usage || {});
   return { transcript, transcriptRaw: raw, draft, ms: { transcribe: t1 - t0, draft: t2 - t1 }, usage: { transcribe: transcribed.usage, draft: drafted.usage }, cost };
@@ -110,7 +114,7 @@ async function wholeFile(scenario, context) {
 async function rolling(scenario, context) {
   const segments = cutAtSilences(join(audioDir, `${scenario.slug}.webm`), join(audioDir, "segments", scenario.slug));
   console.log(`  区間 ${segments.length}: ${segments.map((segment) => `${(segment.end - segment.start).toFixed(1)}s`).join(" ")}`);
-  const { session, steps, finishMs, raw } = await replayRolling({ engine, segments, context, log: (line) => console.log(line) });
+  const { session, steps, finishMs, raw } = await replayRolling({ engine, segments, context, doChart, log: (line) => console.log(line) });
   if (session.status !== "ready") throw new Error(`session ${session.status}: ${session.error?.code || ""}`);
   const transcribeSteps = steps.filter((step) => step.kind === "transcribe");
   return {
@@ -145,14 +149,14 @@ function scoreContext(scenario, draft, mode) {
 }
 
 const results = [];
-const out = join(audioDir, `results-${VOICE_PROMPT_VERSION}${segmented ? "-segmented" : ""}-context-${contextMode}${fake ? "-fake" : ""}.json`);
+const out = join(audioDir, `results-${VOICE_PROMPT_VERSION}${segmented ? "-segmented" : ""}-context-${contextMode}${doChart ? "-do-chart" : ""}${fake ? "-fake" : ""}.json`);
 for (const scenario of scenarios) {
   if (selected.size && !selected.has(scenario.slug)) continue;
   const file = join(audioDir, `${scenario.slug}.webm`);
   if (!existsSync(file)) { console.log(`${scenario.slug}: 音声がありません（generate.mjs を先に）`); continue; }
   const turns = JSON.parse(readFileSync(join(audioDir, `${scenario.slug}.turns.json`), "utf8"));
   const context = scenarioContext(scenario, contextMode);
-  console.log(`${scenario.slug}${segmented ? "（区切り）" : ""} 文脈: ${contextMode}`);
+  console.log(`${scenario.slug}${segmented ? "（区切り）" : ""} 文脈: ${contextMode} Do カルテ: ${doChart ? "する" : "しない"}`);
   const outcome = segmented ? await rolling(scenario, context) : await wholeFile(scenario, context);
   const { transcript, draft } = outcome;
   const transcriptText = transcript.map((line) => line.text).join("\n");
@@ -179,7 +183,7 @@ for (const scenario of scenarios) {
   const contextScore = scoreContext(scenario, draft, contextMode);
 
   const result = {
-    slug: scenario.slug, segmented, context: contextMode, seconds: Number(turns.seconds.toFixed(1)), lines: { script: turns.turns.length, transcript: transcript.length },
+    slug: scenario.slug, segmented, context: contextMode, doChart, seconds: Number(turns.seconds.toFixed(1)), lines: { script: turns.turns.length, transcript: transcript.length },
     transcriptKeys: `${transcriptKeys.filter((key) => key.ok).length}/${transcriptKeys.length}`,
     draftKeys: `${draftKeys.filter((key) => key.ok).length}/${draftKeys.length}`,
     wrong, speakers: `${speakerMatch}/${expected.length}`, speakersRaw: `${speakerMatchRaw}/${expected.length}`, relabeled,
