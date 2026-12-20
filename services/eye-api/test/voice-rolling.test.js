@@ -26,7 +26,7 @@ const SEGMENTS = [
 ];
 
 test("prompt version is bumped for the Do chart flag", () => {
-  assert.equal(VOICE_PROMPT_VERSION, "voice-2026-12-20.1");
+  assert.equal(VOICE_PROMPT_VERSION, "voice-2026-12-20.2");
 });
 
 test("a segment is transcribed once: a repeated call returns the stored lines without calling the AI", async () => {
